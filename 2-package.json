@@ -1,0 +1,1 @@
+{"name":"dax","version":"1.0.0","main":"server.js","dependencies":{"puppeteer-core":"^25.19.0"}}

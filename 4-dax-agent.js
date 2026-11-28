@@ -1,0 +1,116 @@
+const crypto=require('crypto'),fs=require('fs'),path=require('path'),puppeteer=require('puppeteer-core');
+const GKEY=process.env.GROQ_API_KEY,DATA=process.env.DATA_DIR||path.join(__dirname,'data'),CHROME=process.env.CHROME_PATH||'/usr/bin/google-chrome';
+const MODEL='openai/gpt-oss-120b',MAXSTEP=8;
+const LIM=require('./lim');const sidRun=new Set();const hits={};let day={d:'',n:0};let running=0;
+function limited(ip){const h=(hits[ip]=(hits[ip]||[]).filter(t=>Date.now()-t<36e5));if(h.length>=15)return true;h.push(Date.now());return false}
+function dayLimited(){return LIM.day('agent',120)}
+const SYS=`You are DAX Agent, a small web agent controlling a headless browser. You get the user's task and the current page (url, title, visible text, numbered clickable links).
+Reply with ONE JSON object only, no other text. Actions:
+{"action":"goto","url":"https://..."}  open a page (use the search action to search (never open a search engine page yourself))
+{"action":"click","id":N}  click link number N from the list
+{"action":"search","q":"keywords"}  web search; returns titles and URLs (use this first to find a site you only know by name)
+{"action":"back"}
+{"action":"done","answer":"final answer to the user, in the user's language (Roman Hinglish if they wrote Hinglish)"}
+Rules: If the user names a site but gives no URL (e.g. "JKBOSE ka site kholo", "open flipkart"), NEVER guess the domain: first use the search action with q=<name> official website, pick the official domain from the results (government/education bodies are usually .gov.in, .nic.in or .ac.in; prefer the official result over news or wiki), then open it. Tasks may be vague Hinglish ("browser kro", "dekh", "check kro", "khol"): understand the intent, open the site, and use done to say briefly what you see on it (title and main sections). Read-only browsing. Never log in, never fill forms or post/buy anything. Never use proxy, reader, cache or API-wrapper sites (like r.jina.ai); only open the real site or search results. If a site blocks you, try another source. Be quick: finish in few steps. If the page text already has the answer, use done. Add a short "thought" field.`;
+async function llm(messages){
+  const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+GKEY},body:JSON.stringify({model:MODEL,messages,response_format:{type:'json_object'},temperature:0.2,reasoning_effort:'low',max_tokens:600})});
+  if(r.status===429&&!(arguments[1]>=5)){await new Promise(z=>setTimeout(z,12000));return llm(messages,(arguments[1]||0)+1)}
+  if(r.status===400&&!(arguments[1]>=1))return llm(messages.slice(0,2).concat(messages.slice(-3)),1);
+  if(!r.ok)throw new Error('model error '+r.status);
+  return JSON.parse((await r.json()).choices[0].message.content);
+}
+let browser;async function getBrowser(){if(!browser||!browser.connected)browser=await puppeteer.launch({executablePath:CHROME,headless:'new',args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});return browser}
+async function state(page){
+  for(let t=0;t<4;t++){try{await page.waitForFunction(()=>document.readyState!=='loading',{timeout:8000}).catch(()=>{});return await state0(page)}catch(e){if(t===3)throw e;await new Promise(r=>setTimeout(r,800))}}
+}
+async function state0(page){
+  return await page.evaluate(()=>{
+    const els=[...document.querySelectorAll('a[href]')].filter(a=>a.offsetParent&&a.innerText.trim()).slice(0,25);
+    window.__els=els;
+    return {url:location.href,title:document.title,text:document.body.innerText.replace(/\s+/g,' ').slice(0,1800),links:els.map((a,i)=>i+': '+a.innerText.trim().slice(0,70)+' -> '+a.href.slice(0,90))};
+  });
+}
+async function run(task,send){
+  const b=await getBrowser(),ctx=await b.createBrowserContext(),page=await ctx.newPage();
+  await page.setViewport({width:620,height:860});
+  page.setDefaultNavigationTimeout(20000);
+  try{
+    const msgs=[{role:'system',content:SYS},{role:'user',content:'Task: '+task+'\nCurrent page: none (blank). Start with goto.'}];
+    let sn=0,fails=0,searches=0;const T0=Date.now();for(let i=1;i<=MAXSTEP+2;i++){
+      if(Date.now()-T0>100000){send({type:'done',answer:'Time limit hit, kaam poora nahi hua. Dobara try karo ya site ka URL batao.',shot:page.url()==='about:blank'?'':await page.screenshot({type:'jpeg',quality:60}).then(x=>x.toString('base64')).catch(()=>'')});return}
+      let a;try{a=await llm(msgs)}catch(e){throw new Error('AI busy')}msgs.push({role:'assistant',content:JSON.stringify(a)});if(!a||!['goto','click','back','search','done'].includes(a.action)){msgs.push({role:'user',content:'Invalid reply. Reply with ONE JSON object with a valid action: goto, click, back or done.'});continue}
+      send({type:'step',n:++sn,thought:a.thought||'',action:a.action,detail:a.url||a.id||a.q||''});
+      if(a.action==='done'){send({type:'done',answer:a.answer||'',shot:(await page.screenshot({type:'jpeg',quality:60})).toString('base64')});return}
+      try{
+        if(a.action==='search'&&searches>=3){msgs.push({role:'user',content:'No more searches. goto the most likely official domain now.'});continue}
+        if(a.action==='search'){const r=await fetch('https://www.bing.com/search?q='+encodeURIComponent(String(a.q||'').slice(0,120))+'&format=rss&count=8',{headers:{'user-agent':'Mozilla/5.0'},signal:AbortSignal.timeout(9000)});const x=await r.text();const it=(x.match(/<item>[\s\S]*?<\/item>/g)||[]).slice(0,8).map(i=>{const g=n=>((i.match(new RegExp('<'+n+'>([\\s\\S]*?)</'+n+'>'))||[])[1]||'').replace(/<!\[CDATA\[|\]\]>/g,'').trim();return g('title').slice(0,80)+' -> '+g('link')});const kw=String(a.q||'').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>=4&&!/^(official|website|site|page|home|portal)$/.test(w));const rel=it.filter(l=>kw.some(w=>l.toLowerCase().includes(w)));searches++;msgs.push({role:'user',content:rel.length?'Search results:\n'+rel.join('\n')+'\nNow goto the official URL.':'The search engine returned nothing relevant'+(searches>=2?' again':'')+'. Do not search again. Use your own best knowledge of the official domain (Indian government/education bodies usually use .nic.in, .gov.in or .ac.in; never .com guesses) and goto it directly.'});send({type:'page',url:'search: '+a.q,title:it.length+' results',shot:''});continue}
+        if(a.action==='goto'){if(!/^https?:\/\//.test(a.url))throw new Error('bad url');if(/jina\.ai|archive\.|webcache|googleusercontent|translate\.goog|\/api\//i.test(a.url))throw new Error('proxy, archive and API sites are not allowed, use the real site');await page.goto(a.url,{waitUntil:'domcontentloaded'})}
+        else if(a.action==='click'){const ok=await page.evaluate(id=>{const e=window.__els&&window.__els[id];if(!e)return false;e.target='_self';e.click();return true},a.id);if(!ok)throw new Error('no such link');await page.waitForNavigation({waitUntil:'domcontentloaded',timeout:15000}).catch(()=>{})}
+        else if(a.action==='back'){await page.goBack({waitUntil:'domcontentloaded'}).catch(()=>{})}
+        else throw new Error('unknown action');
+      }catch(e){const m=String(e.message);const nav=/context was destroyed|detached|Target closed/i.test(m)&&!/timeout/i.test(m);if(!nav){const dns=/ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_CERT|ERR_TIMED|timeout/i.test(m);if(a.action==='goto'&&/timeout|ERR_/i.test(m)&&++fails>=2){send({type:'stepfail',text:'Ye site khul nahi rahi'});send({type:'done',answer:'Ye site abhi mere browser se khul nahi rahi (server slow ya outside-India access block kar raha hai). Site: '+(a.url||'')+'. Aap seedha URL khol ke dekh sakte ho, ya koi dusri site batao.',shot:page.url()==='about:blank'?'':await page.screenshot({type:'jpeg',quality:60}).then(x=>x.toString('base64')).catch(()=>'')});return}msgs.push({role:'user',content:'Action failed: '+(dns?'that address did not load (wrong or unreachable domain). Do NOT guess domains: search Bing for the official site and use a domain from the results.':m)});send({type:'stepfail',text:dns?'Ye address khula nahi':'Fail hua, dobara try'});continue}await new Promise(r=>setTimeout(r,1200))}
+      let s;try{s=await Promise.race([state(page),new Promise((_,j)=>setTimeout(()=>j(new Error('slow')),15000))])}catch(e){msgs.push({role:'user',content:'Page is still loading or changed. Try again or use another action.'});continue}
+      for(let k=msgs.length-1;k>1;k--){if(msgs[k].role==='user'&&msgs[k].content.startsWith('Page:')){msgs.splice(k,1)}}
+      msgs.push({role:'user',content:`Page: ${s.url}\nTitle: ${s.title}\nText: ${s.text}\nLinks:\n${s.links.join('\n')}`});
+      send({type:'page',url:s.url,title:s.title,shot:(await page.screenshot({type:'jpeg',quality:45})).toString('base64')});
+    }
+    send({type:'done',answer:'Maximum steps reached without a final answer. Last page: '+page.url(),shot:(await page.screenshot({type:'jpeg',quality:60})).toString('base64')});
+  }catch(e){let shot='';try{shot=(await page.screenshot({type:'jpeg',quality:60})).toString('base64')}catch{}const m=String(e.message);send({type:'done',answer:/AI busy|429|rate/i.test(m)?'AI abhi busy hai, 1 minute baad dobara try karo.':'Is page par kuch gadbad ho gayi, kaam poora nahi hua. Dobara try karo ya site ka poora naam/URL batao.',shot})}finally{await ctx.close().catch(()=>{})}
+}
+
+// ---- per-user scheduler + notifications (stored per session id, never shared) ----
+const sh=sid=>crypto.createHash('sha256').update(sid).digest('hex');
+const F=path.join(DATA,'sched.json');
+const load=()=>{try{return JSON.parse(fs.readFileSync(F,'utf8'))}catch{return {}}};
+const store=o=>{fs.mkdirSync(DATA,{recursive:true});fs.writeFileSync(F,JSON.stringify(o),{mode:0o600})};
+const user=(db,sid)=>(db[sh(sid)]=db[sh(sid)]||{tasks:[],notifs:[]});
+async function runCollect(task){let ans='',err='';await run(task,o=>{if(o.type==='done')ans=o.answer;if(o.type==='error')err=o.error}).catch(e=>{err=e.message});return {ans,err}}
+let busy=false;
+async function tick(){
+  if(busy)return;busy=true;
+  try{const db=load();const now=Date.now();
+    for(const u of Object.values(db))for(const t of u.tasks){
+      if(!t.next||t.next>now||t.running)continue;
+      if(t.kind==='remind'){u.notifs.unshift({id:crypto.randomBytes(6).toString('hex'),at:Date.now(),title:'Reminder',text:t.task,read:false});u.notifs=u.notifs.slice(0,50);t.runs=(t.runs||0)+1;t.last=Date.now();t.next=t.every>0?Date.now()+t.every*60000:0;store(db);continue}
+      if(dayLimited()){break}
+      t.running=true;store(db);
+      const r=await runCollect(t.task);
+      t.running=false;t.last=Date.now();t.runs=(t.runs||0)+1;
+      u.notifs.unshift({id:crypto.randomBytes(6).toString('hex'),at:Date.now(),title:t.task.slice(0,60),text:r.err?('Failed: '+r.err):r.ans,read:false});u.notifs=u.notifs.slice(0,50);
+      if(t.every>0)t.next=Date.now()+t.every*60000;else t.next=0;
+      store(db);
+    }
+  }catch(e){console.log('sched',e.message)}
+  busy=false;
+}
+setInterval(tick,20000);
+const J=(res,c,o)=>{res.writeHead(c,{'content-type':'application/json'});res.end(JSON.stringify(o))};
+async function handle(req,res,sid,body){
+  const u=req.url.split('?')[0];
+  if(u==='/api/agent'){
+    const ip=LIM.ip(req);
+    if(running>=1)return J(res,429,{error:'Agent abhi busy hai, 1 minute baad try karo.'});
+    if(LIM.hit('a-ip:'+ip,15,36e5)||LIM.day('agent',120))return J(res,429,{error:'Limit reached, thodi der baad try karo.'});
+    if(body.length>4000)return J(res,413,{error:'task too long'});
+    res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});
+    const send=o=>res.write('data: '+JSON.stringify(o)+'\n\n');
+    running++;sidRun.add(sid);try{const {task}=JSON.parse(body||'{}');if(!task||task.length>500)throw new Error('bad task');await run(task,send)}catch(e){send({type:'error',error:String(e.message)})}
+    running--;sidRun.delete(sid);return res.end();
+  }
+  const db=load(),me=user(db,sid);
+  if(u==='/api/sched/list')return J(res,200,{tasks:me.tasks.map(({id,task,every,next,last,runs,kind})=>({id,task,every,next,last,runs,kind}))});
+  if(u==='/api/sched/add'){const b=JSON.parse(body||'{}');const every=[0,60,360,1440].includes(+b.every)?+b.every:null,delay=Math.max(1,Math.min(1440,+b.delay||(every||60)));
+    if(!b.task||String(b.task).length>300||every===null)return J(res,400,{error:'bad task or interval'});
+    if(me.tasks.filter(t=>t.kind!=='remind').length>=3)return J(res,400,{error:'max 3 scheduled tasks'});
+    const t={id:crypto.randomBytes(6).toString('hex'),task:String(b.task),every,next:Date.now()+delay*60000,runs:0};me.tasks.push(t);store(db);return J(res,200,{ok:true,id:t.id,next:t.next})}
+  if(u==='/api/sched/del'){const b=JSON.parse(body||'{}');me.tasks=me.tasks.filter(t=>t.id!==b.id);store(db);return J(res,200,{ok:true})}
+  if(u==='/api/notifs')return J(res,200,{notifs:me.notifs,unread:me.notifs.filter(n=>!n.read).length});
+  if(u==='/api/notifs/read'){me.notifs.forEach(n=>n.read=true);store(db);return J(res,200,{ok:true})}
+  J(res,404,{error:'not found'});
+}
+function addTask(sid,{kind,task,delayMin,every}){const db=load(),me=user(db,sid);
+  if(kind==='remind'){if(me.tasks.filter(t=>t.kind==='remind'&&t.next).length>=20)return {error:'Max 20 active reminders.'}}
+  else if(me.tasks.filter(t=>t.kind!=='remind').length>=3)return {error:'Max 3 scheduled browser tasks.'};
+  const t={id:crypto.randomBytes(6).toString('hex'),kind:kind==='remind'?'remind':'browse',task:String(task).slice(0,300),every:[0,60,360,1440].includes(+every)?+every:0,next:Date.now()+Math.max(0.3,Math.min(10080,delayMin))*60000,runs:0};
+  me.tasks.push(t);store(db);return {ok:true,id:t.id,next:t.next}}
+module.exports={handle,tick,run,addTask};
