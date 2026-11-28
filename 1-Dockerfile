@@ -1,0 +1,11 @@
+FROM node:22-alpine
+RUN apk add --no-cache chromium nss freetype harfbuzz ca-certificates ttf-freefont
+RUN ln -sf "$(command -v chromium || command -v chromium-browser)" /usr/local/bin/chrome
+WORKDIR /app
+COPY . /src
+RUN cd /src && for d in . public public/get-b9ff652126a8; do for f in $(ls $d 2>/dev/null | grep -E '^[0-9]+-' | sort -t- -k1,1n); do mv "$d/$f" "$d/$(echo $f | sed 's/^[0-9]*-//')"; done; done; cp -r /src/. /app/
+ENV PUPPETEER_SKIP_DOWNLOAD=1
+RUN npm install --omit=dev
+ENV CHROME_PATH=/usr/local/bin/chrome DATA_DIR=/tmp/data
+RUN mkdir -p /tmp/data
+CMD ["node","server.js"]

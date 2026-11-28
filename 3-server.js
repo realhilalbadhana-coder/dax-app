@@ -3,6 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const PORT = process.env.PORT || 3000;
 const PASSCODE = process.env.APP_PASSCODE || '';
 const GH = require('./github');
+const CN = require('./connectors');
 const LIM = require('./lim');
 const AG = require('./dax-agent');
 const hits = new Map(); // ip -> [timestamps]
@@ -65,6 +66,10 @@ http.createServer((req, res) => {
     const sid = GH.getSid(req, res); let ab = ''; req.on('data', c => ab += c);
     return req.on('end', () => AG.handle(req, res, sid, ab).catch(e => { try { res.writeHead(500); res.end(JSON.stringify({ error: e.message })); } catch {} }));
   }
+  if (req.url.startsWith('/auth/') || req.url.startsWith('/api/conn/')) {
+    const sidc = GH.getSid(req, res); let cb = ''; req.on('data', c => cb += c);
+    return new Promise(r => req.on('end', r)).then(() => CN.handle(req, res, sidc, cb)).catch(e => { try { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message) })); } catch {} });
+  }
   if (req.url.startsWith('/api/gh/')) {
     const sid = GH.getSid(req, res); 
     let gb=''; req.on('data',c=>gb+=c); return new Promise(r=>req.on('end',r)).then(()=>GH.handle(req, res, sid, req.url.startsWith('/api/gh/start')?JSON.parse(gb||'{}'):gb)).catch(e => { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message) })); });
@@ -87,7 +92,7 @@ http.createServer((req, res) => {
         const { model, messages, search } = JSON.parse(body);
         let ctx=null,srcs=[],ghc=null,prop=null;const sid0b=sid1;
         const lu=[...messages].reverse().find(x=>x.role==='user');
-        try{const sid0=sid1;ghc=lu?await GH.context(sid0,lu.content):null;
+        try{const sid0=sid1;ghc=lu?((await GH.context(sid0,lu.content))||(await CN.context(sid0,lu.content))):null;
         if(lu&&GH.WRITE.test(lu.content)){const t=GH.tokenFor(sid0);if(!t||!t.token)ghc={text:'The user wants a GitHub write action but has not connected GitHub. Tell them to press the GitHub button first.',src:[]};
           else{const sp=GH.validate(await extractAction(messages));if(sp){prop=GH.propose(sid0,sp);ghc={text:'A GitHub write action is prepared and shown to the user as a confirmation card: '+prop.summary+'. NOTHING has been done yet. Briefly tell them to review the card and press Confirm or Cancel. Never say it is done.',src:[]}}
           else ghc={text:'The user may want a GitHub write action but repo or details are unclear. Ask which owner/repo and exact details. Nothing was done.',src:[]}}}}catch{}
