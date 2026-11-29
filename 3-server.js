@@ -1,0 +1,176 @@
+// DAX: tiny proxy so API keys stay on the server, never in the browser.
+const http = require('http'), fs = require('fs'), path = require('path');
+const PORT = process.env.PORT || 3000;
+const PASSCODE = process.env.APP_PASSCODE || '';
+const GH = require('./github');
+const CN = require('./connectors');
+const WX = require('./weather');
+const LIM = require('./lim');
+const AG = require('./dax-agent');
+const hits = new Map(); // ip -> [timestamps]
+function limited(ip){ const now=Date.now(), a=(hits.get(ip)||[]).filter(t=>now-t<3600e3); a.push(now); hits.set(ip,a); return a.length>40; }
+let dayCount=0, dayStart=Date.now(); const DAILY_MAX=+(process.env.DAILY_MAX||300);
+function dayLimited(){ if(Date.now()-dayStart>864e5){dayStart=Date.now();dayCount=0;} return ++dayCount>DAILY_MAX; }
+const KEYS = { groq: process.env.GROQ_API_KEY, openrouter: process.env.OPENROUTER_API_KEY };
+
+const RU=process.env.UPSTASH_REDIS_REST_URL,RT=process.env.UPSTASH_REDIS_REST_TOKEN;
+let RLAST='',RDOWN=0;
+async function rc(args){if(!RU||!RT)throw new Error('no redis');if(RDOWN>Date.now())throw new Error('redis cooldown');const t0=Date.now();try{const r=await fetch(RU,{method:'POST',headers:{authorization:'Bearer '+RT,'content-type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(2500)});const j=await r.json();if(j.error)throw new Error(j.error);RDOWN=0;RLAST='ok '+args[0]+' '+(Date.now()-t0)+'ms';return j.result}catch(e){RLAST='fail '+args[0]+' '+(Date.now()-t0)+'ms '+(e.cause&&e.cause.code||'')+' '+e.message+' urlLen='+String(RU).length+' tokLen='+String(RT).length;console.log('rc',RLAST);RDOWN=Date.now()+20000;throw e}}
+const IDC=new Map(),MIGD=new Set();
+async function ident(sid){const sk='sid:'+require('crypto').createHash('sha256').update(sid).digest('hex').slice(0,32);
+ try{const t=GH.tokenFor(sid);if(t&&t.login){const v='gh:'+String(t.login).toLowerCase();if(!MIGD.has(v)){MIGD.add(v);try{for(const p of ['mem','chats']){const has=await rc(['EXISTS',p+':'+v]);if(!has){const old=await rc(['GET',p+':'+sk]);if(old)await rc(['SET',p+':'+v,old])}}}catch{MIGD.delete(v)}}return v}}catch{}
+ return sk}
+async function memGet(id){try{const v=await rc(['GET','mem:'+id]);const a=v?JSON.parse(v):[];return Array.isArray(a)?a:[]}catch{return[]}}
+
+async function rcp(cmds){if(!RU||!RT)throw new Error('no redis');if(RDOWN>Date.now())throw new Error('redis cooldown');try{const r=await fetch(RU+'/pipeline',{method:'POST',headers:{authorization:'Bearer '+RT,'content-type':'application/json'},body:JSON.stringify(cmds),signal:AbortSignal.timeout(4000)});const j=await r.json();if(!Array.isArray(j))throw new Error('pipe');RDOWN=0;return j.map(x=>x.result)}catch(e){RDOWN=Date.now()+20000;throw e}}
+const SW=new Set('the and for that this with have from your what when where which about kya hai hain mera meri mere tum aap main hum nahi nhi kuch yeh woh kaise kaun kitna please bata batao mujhe tujhe usko isko aur bhi ko ka ki ke se me mein par ye wo hi tha thi the was are you can will'.split(' '));
+const kw=t=>[...new Set(String(t||'').toLowerCase().replace(/[^a-z0-9\u0900-\u097f ]+/g,' ').split(/\s+/).filter(w=>w.length>3&&!SW.has(w)))].slice(0,12);
+async function histCtx(uid,ch,userText){const out={recent:null,summary:'',recall:'',n:0};if(!ch)return out;
+ const [n,rec,sm,al]=await rcp([['LLEN','c:'+uid+':'+ch],['LRANGE','c:'+uid+':'+ch,-30,-1],['GET','sum:'+uid+':'+ch],['LRANGE','all:'+uid,-600,-1]]);
+ out.n=n||0;out.recent=(rec||[]).map(x=>{try{return JSON.parse(x)}catch{return null}}).filter(Boolean).map(m=>({role:m.r,content:m.c}));
+ if(sm){try{out.summary=JSON.parse(sm).t||''}catch{}}
+ const ks=kw(userText);if(ks.length&&al){const sc=[];for(const x of al){let m;try{m=JSON.parse(x)}catch{continue}if(m.h===ch)continue;const t=String(m.c||'').toLowerCase();let k=0;for(const w of ks)if(t.includes(w))k++;if(k>=2||(k===1&&ks.length<=2))sc.push([k,m])}
+  sc.sort((a,b)=>b[0]-a[0]);out.recall=sc.slice(0,5).map(([k,m])=>(m.r==='user'?'User: ':'DAX: ')+String(m.c).slice(0,300)).join('\n')}
+ return out}
+async function histSave(uid,ch,clientMsgs,u,a){try{const key='c:'+uid+':'+ch;const have=await rc(['LLEN',key]);const prior=(clientMsgs||[]).slice(0,-1);
+ const cmds=[];if(have<prior.length&&have===0){for(const m of prior)cmds.push(['RPUSH',key,JSON.stringify({r:m.role,c:String(m.content).slice(0,4000)})]);for(const m of prior)cmds.push(['RPUSH','all:'+uid,JSON.stringify({h:ch,r:m.role,c:String(m.content).slice(0,300)})])}
+ cmds.push(['RPUSH',key,JSON.stringify({r:'user',c:String(u).slice(0,4000)})],['RPUSH','all:'+uid,JSON.stringify({h:ch,r:'user',c:String(u).slice(0,300)})]);
+ if(a){cmds.push(['RPUSH',key,JSON.stringify({r:'assistant',c:String(a).slice(0,4000)})],['RPUSH','all:'+uid,JSON.stringify({h:ch,r:'assistant',c:String(a).slice(0,300)})])}
+ cmds.push(['LTRIM','all:'+uid,-3000,-1],['LTRIM',key,-3000,-1]);await rcp(cmds);
+ const n=await rc(['LLEN',key]);const sk='sum:'+uid+':'+ch;let st=await rc(['GET',sk]);let so={t:'',upto:0};try{if(st)so=JSON.parse(st)}catch{}
+ const edge=n-30;if(edge-so.upto>=10&&KEYS.groq){const seg=(await rc(['LRANGE',key,so.upto,edge-1])).map(x=>{try{return JSON.parse(x)}catch{return null}}).filter(Boolean).map(m=>(m.r==='user'?'User: ':'DAX: ')+String(m.c).slice(0,600)).join('\n').slice(0,9000);
+  const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+KEYS.groq},signal:AbortSignal.timeout(20000),body:JSON.stringify({model:'openai/gpt-oss-20b',reasoning_effort:'low',max_tokens:900,temperature:0,messages:[{role:'system',content:'Update a running summary of a chat between a user and the assistant DAX. Keep names, numbers, decisions, tasks, preferences and open questions. Max 250 words, plain text, same language mix as the chat.'},{role:'user',content:'Previous summary:\n'+(so.t||'(none)')+'\n\nNew messages:\n'+seg}]})});
+  if(r.ok){const t=(await r.json()).choices[0].message.content;if(t)await rc(['SET',sk,JSON.stringify({t:String(t).slice(0,3000),upto:edge})])}}}catch(e){console.log('hist err',e.message)}}
+async function memExtract(id,u,a){try{if(!KEYS.groq||String(u||'').length<3)return;let facts=await memGet(id);
+ const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+KEYS.groq},signal:AbortSignal.timeout(12000),body:JSON.stringify({model:'openai/gpt-oss-20b',reasoning_effort:'low',max_tokens:900,temperature:0,response_format:{type:'json_object'},messages:[{role:'system',content:'You maintain a short list of durable facts about the user of a chat assistant (name, location, job/study, preferences, projects, people, language, goals, things they ask to remember). Given the current list and the newest user message, return JSON {"facts":[...]} with the FULL updated list (max 40 short items, each under 120 chars, in English). Add only stable personal facts the user stated about themself or explicitly asked to remember. Never store passwords, tokens, card numbers, OTPs or one-off questions. If the user asks to forget something or corrects a fact, remove or fix it; if they ask to forget everything return {"facts":[]}. If nothing changes return the list unchanged.'},{role:'user',content:'Current list: '+JSON.stringify(facts)+'\nNewest user message: '+String(u).slice(0,1500)}]})});
+ if(!r.ok)return;const k=JSON.parse((await r.json()).choices[0].message.content);if(Array.isArray(k.facts)){const f=k.facts.map(x=>String(x).slice(0,200)).filter(Boolean).slice(0,40);await rc(['SET','mem:'+id,JSON.stringify(f)]);console.log('mem saved',id.slice(0,8),f.length)}}catch(e){console.log('mem err',e.message)}}
+const MODELS = {
+  'groq:openai/gpt-oss-120b': { name: 'DAX Fast', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', id: 'openai/gpt-oss-120b' },
+  'groq:qwen/qwen3.8-27b': { name: 'DAX Think', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', id: 'qwen/qwen3.8-27b' },
+  'or:nvidia/nemotron-3-ultra-550b-a55b:free': { name: 'DAX Ultra', url: 'https://openrouter.ai/api/v1/chat/completions', key: 'openrouter', id: 'nvidia/nemotron-3-ultra-550b-a55b:free' },
+  'groq:openai/gpt-oss-20b': { name: 'DAX Lite', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', id: 'openai/gpt-oss-20b' },
+};
+
+const UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
+const un=t=>t.replace(/<!\[CDATA\[|\]\]>/g,'').replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").trim();
+const tag=(x,n)=>{const m=x.match(new RegExp('<'+n+'[^>]*>([\\s\\S]*?)</'+n+'>'));return m?un(m[1]):''};
+async function feed(url,kind,max){
+  try{const r=await fetch(url,{headers:{'user-agent':UA},signal:AbortSignal.timeout(8000)});if(!r.ok)return[];
+    const x=await r.text();return (x.match(/<item>[\s\S]*?<\/item>/g)||[]).slice(0,max).map(i=>({kind,title:tag(i,'title'),url:tag(i,'link'),snippet:tag(i,'description').slice(0,220),date:tag(i,'pubDate'),source:tag(i,'source')}));}catch{return[]}
+}
+async function rewriteQ(q){
+  try{const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+KEYS.groq},signal:AbortSignal.timeout(8000),body:JSON.stringify({model:'openai/gpt-oss-20b',reasoning_effort:'low',max_tokens:60,temperature:0,messages:[{role:'system',content:'If the user message needs fresh or factual web information (news, events, prices, people, sports, products, weather, anything recent or checkable), turn it (maybe Roman Hinglish) into a short English web search query of 3-7 keywords. If it is a greeting, small talk, opinion, writing, rewriting, translation, math, coding, or advice that needs no web lookup, output exactly NONE. Today is '+new Date().toDateString()+'. Output only the query or NONE, no quotes.'},{role:'user',content:q.slice(0,300)}]})});
+    if(!r.ok)return q;const t=((await r.json()).choices[0].message.content||'').trim().replace(/["\n]/g,' ');return t&&t.length<120?t:q}catch{return q}
+}
+async function extractAction(messages){
+  try{const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+KEYS.groq},signal:AbortSignal.timeout(12000),body:JSON.stringify({model:'openai/gpt-oss-120b',reasoning_effort:'low',max_tokens:1500,temperature:0,response_format:{type:'json_object'},messages:[{role:'system',content:'From the chat, extract ONE GitHub write action the user explicitly asked for. Reply JSON only: {"type":"create_issue","repo":"owner/name","title":"","body":""} or {"type":"add_comment","repo":"owner/name","number":1,"body":""} or {"type":"commit_file","repo":"owner/name","path":"relative/path","content":"full file text","message":"commit message"}. or {"type":"create_repo","name":"repo-name","description":"","private":false} (only when the user gave or clearly implied a repo name) or {"type":"create_branch","repo":"owner/name","branch":"branch-name"}. If the repo or required fields are not clearly given by the user, reply {"type":"none"}. Never invent a repo.'},...messages.slice(-6).map(m=>({role:m.role,content:String(m.content).slice(0,3000)}))]})});
+    if(!r.ok)return null;return JSON.parse((await r.json()).choices[0].message.content)}catch{return null}
+}
+async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];console.log('search q:',q);
+  q=q.replace(/\s+/g,' ').slice(0,160);const e=encodeURIComponent(q);
+  const [news,web]=await Promise.all([
+    feed('https://news.google.com/rss/search?q='+e+'+when:7d&hl=en-IN&gl=IN&ceid=IN:en','news',5),
+    feed('https://www.bing.com/search?q='+e+'&format=rss&count=6','web',4)]);
+  news.sort((a,b)=>new Date(b.date)-new Date(a.date));
+  const kw=q.toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter(w=>w.length>=4&&!/^(latest|news|today|about|what|with|from|this|that|have|live|update|updates)$/.test(w));
+  const rel=r=>!kw.length||kw.some(w=>(r.title+' '+r.snippet).toLowerCase().includes(w));
+  return [...news.filter(rel),...web.filter(rel)].filter(r=>r.title&&r.url);
+}
+
+async function route(messages){
+  const last=[...messages].reverse().find(x=>x.role==='user');if(!last)return {route:'chat'};
+  const now=new Date(Date.now()+19800000);const ist=now.toISOString().slice(0,16).replace('T',' ');const wd=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][now.getUTCDay()];
+  const ctx=messages.slice(-5,-1).map(m=>m.role+': '+String(m.content||'').slice(0,160)).join('\n');
+  const sys='You are the router of DAX, an assistant app. Current time in India (IST): '+ist+' ('+wd+'). Pick ONE route for the user\'s latest message (Roman Hinglish, typos possible). Reply JSON only: {"route":"chat|search|browse|remind|message_other","query":"","task":"","remind_text":"","at":"","in_minutes":null,"repeat":"none"}.\n'+
+  'search (BE EAGER, prefer this when unsure): anything about news, events, prices, scores, weather, people, companies, products, releases, laws, exams, results, dates, "latest", "today", "aaj", "abhi", any fact or name you may not know or that can change. query = 3-8 English keywords.\n'+
+  'browse: the user wants a website opened/visited/checked, or needs information read from a specific website page, or an action on the web ("jkbose ka site kholo", "flipkart pe iphone ka price dekh", "browser me ... kro"). task = clear English instruction including the site name.\n'+
+  'remind: the user asks to be reminded or to do something at a time/after a delay ("remind me at 8", "10 min baad yaad dila"). remind_text = only WHAT to remind (short, in the user\'s language, without the time words), e.g. "chai peena", "meeting hai". Give "at" as IST local time "YYYY-MM-DDTHH:MM" (if only a clock time is given, use the next occurrence) OR in_minutes. repeat none|hourly|daily.\n'+
+  'message_other: the user wants a message/email/call/WhatsApp sent to another person.\n'+
+  'Examples of search: "isro chairman kaun hai", "who is the PM of Japan", "iphone 16 price india", "kal ka match score", "jkbose class 10 result date", "tell me about <any person/company/place>". Any who/what/when/where/how-much question about the real world is search.\n'+
+  'chat: ONLY greetings, small talk, opinions, writing/rewriting/translation, code, math, brainstorming, advice or explaining timeless concepts (science, math, grammar, programming). If in doubt between chat and search, choose search.';
+  try{const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+KEYS.groq},signal:AbortSignal.timeout(9000),body:JSON.stringify({model:'openai/gpt-oss-20b',reasoning_effort:'low',max_tokens:300,temperature:0,response_format:{type:'json_object'},messages:[{role:'system',content:sys},{role:'user',content:(ctx?'Earlier:\n'+ctx+'\n\n':'')+'Latest message: '+String(last.content).slice(0,400)}]})});
+    if(!r.ok)return {route:'search',query:String(last.content).slice(0,100)};const j=JSON.parse((await r.json()).choices[0].message.content);
+    if(!['chat','search','browse','remind','message_other'].includes(j.route))j.route='search';return j}catch{return {route:'search',query:String(last.content).slice(0,100)}}
+}
+const SYSTEM = 'You are DAX, a helpful assistant made by Asterion. Understand Roman Hinglish (mixed Hindi-English, typos) and reply in the same language and style the user writes in. Be clear, friendly and concise.';
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.apk': 'application/vnd.android.package-archive' };
+http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
+  if (/^\/api\/(agent|sched|notifs)/.test(req.url)) {
+    const sid = GH.getSid(req, res); let ab = ''; req.on('data', c => ab += c);
+    return req.on('end', () => AG.handle(req, res, sid, ab).catch(e => { try { res.writeHead(500); res.end(JSON.stringify({ error: e.message })); } catch {} }));
+  }
+  if (req.url.startsWith('/auth/') || req.url.startsWith('/api/conn/')) {
+    const sidc = GH.getSid(req, res); let cb = ''; req.on('data', c => cb += c);
+    return new Promise(r => req.on('end', r)).then(() => CN.handle(req, res, sidc, cb)).catch(e => { try { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message) })); } catch {} });
+  }
+  if (req.url.startsWith('/api/gh/')) {
+    const sid = GH.getSid(req, res); 
+    let gb=''; req.on('data',c=>gb+=c); return new Promise(r=>req.on('end',r)).then(()=>GH.handle(req, res, sid, req.url.startsWith('/api/gh/start')?JSON.parse(gb||'{}'):gb)).catch(e => { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message) })); });
+  }
+  if (req.url === '/favicon.ico') return res.writeHead(204), res.end();
+  if (req.url === '/api/sync') {
+    const sid = GH.getSid(req, res); try{GH.hydrate(req, sid)}catch{} const idc = await ident(sid);
+    if (req.method === 'GET') { let d = null; try { d = await rc(['GET', 'chats:' + idc]) } catch {} res.writeHead(200, { 'content-type': 'application/json' }); return res.end(d || '[]') }
+    if (req.method === 'PUT') { let b = ''; let big = false; req.on('data', c => { b += c; if (b.length > 900000) { big = true; req.destroy() } }); return req.on('end', async () => { if (big) return; try { const j = JSON.parse(b); if (!Array.isArray(j)) throw 0; await rc(['SET', 'chats:' + idc, JSON.stringify(j.slice(0, 40))]); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') } catch { res.writeHead(400); res.end('{"error":"bad"}') } }) }
+  }
+  if (req.method === 'GET' && req.url === '/api/models')
+    return res.writeHead(200, { 'content-type': 'application/json' }), res.end(JSON.stringify(Object.entries(MODELS).map(([id, m]) => ({ id, name: m.name }))));
+  if (req.url === '/api/mem') {
+    const sidm = GH.getSid(req, res); try{GH.hydrate(req, sidm)}catch{} const idm = await ident(sidm);
+    if (req.method === 'GET') { const f = await memGet(idm); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ facts: f, persistent: !!RU })) }
+    if (req.method === 'POST') { let b = ''; req.on('data', c => { b += c; if (b.length > 5000) req.destroy() }); return req.on('end', async () => { try { const j = JSON.parse(b || '{}'); if (j.clear) await rc(['SET', 'mem:' + idm, '[]']); else if (typeof j.remove === 'number') { const f = await memGet(idm); f.splice(j.remove, 1); await rc(['SET', 'mem:' + idm, JSON.stringify(f)]) } } catch {} res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') }) }
+  }
+  if (req.method === 'POST' && req.url === '/api/chat') {
+    const ip = LIM.ip(req); const sid1 = GH.getSid(req, res); CN.hydrate(req, sid1); GH.hydrate(req, sid1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sid1); return _wh(...a); }; }
+    if (LIM.hit('c-ip:'+ip,40,3600e3)) return res.writeHead(429, { 'content-type': 'application/json' }), res.end(JSON.stringify({ error: 'Bahut zyada messages, thodi der baad try karo.' }));
+    if (dayLimited()) return res.writeHead(429, { 'content-type': 'application/json' }), res.end(JSON.stringify({ error: 'daily free limit reached, try tomorrow' }));
+    let body = ''; let big=false; req.on('data', c => { body += c; if (body.length > 60000) { big=true; req.destroy(); } });
+    req.on('end', async () => { if (big) return;
+      try {
+        const { model, messages: _m0, search, chatId } = JSON.parse(body);const chS=String(chatId||'').replace(/[^a-z0-9]/gi,'').slice(0,20);const uid0=await ident(sid1);const mem=await memGet(uid0);let hc={recent:null,summary:'',recall:'',n:0};try{if(chS&&lu0)hc=await histCtx(uid0,chS,lu0.content)}catch(e){}const messages=(Array.isArray(_m0)?_m0:[]).map(m=>({role:m.role,content:String(m.content||'').slice(0,6000)}));const lu0=[...messages].reverse().find(x=>x.role==='user');
+        let ctx=null,srcs=[],ghc=null,prop=null;const sid0b=sid1;
+        const lu=[...messages].reverse().find(x=>x.role==='user');
+        const lastA=[...messages].reverse().find(x=>x.role==='assistant'),prevU=[...messages].slice(0,messages.lastIndexOf(lu)).reverse().find(x=>x.role==='user');
+        const luT=(lu&&lastA&&prevU&&String(lastA.content||'').length<300&&messages.lastIndexOf(lastA)>messages.lastIndexOf(prevU))?(String(prevU.content)+'. '+String(lu.content)):(lu?lu.content:'');
+        try{const sid0=sid1;ghc=null;if(lu){const a=await GH.context(sid0,lu.content),b=await CN.context(sid0,luT),w=(a||b)?null:await WX.context(lu.content);const l=[a,b,w].filter(Boolean);ghc=l.length?(l.length===1?l[0]:{text:l.map(x=>x.text).join('\n'),src:[].concat(...l.map(x=>x.src||[]))}):null;}
+        if(lu&&/\b(delete|remove|hata|hatao|hata do|mita|mitao|mita do|overwrite|replace|public kar|make public)\b/i.test(String(lu.content))&&/notion|trello|dropbox|canva|github|hugging|cloudflare|repo|page|card|file|design/i.test(String(lu.content))){ghc={text:'The user asked to delete, overwrite or make something public. DAX has these switched OFF on purpose for safety (it only creates and appends). The service itself is NOT read-only. Tell the user in one short Hinglish sentence that delete/overwrite/make-public is not enabled in DAX, and that they can ask you to create something new instead. Do not give manual steps.',src:[]}}
+        if(lu&&(GH.WRITE.test(lu.content)||(()=>{const r=messages.slice(-5,-1);const la=r.filter(m=>m.role==='assistant').pop();return !!la&&String(la.content||'').length<300&&r.some(m=>m.role==='user'&&GH.WRITE.test(String(m.content||'')))})())){const t=GH.tokenFor(sid0);if(!t||!t.token)ghc={text:'The user wants a GitHub write action but has not connected GitHub. Tell them to press the GitHub button first.',src:[]};
+          else if(!/public_repo|\brepo\b/.test(t.scope||'')){ghc={text:'GitHub is connected READ-ONLY on this device. Tell the user in short Hinglish: open Connections, tap GitHub, tap Enable write access (it opens the browser), then ask again. Do not give manual steps or CLI instructions.',src:[]}}
+          else{const sp=GH.validate(await extractAction(messages));if(sp){prop=GH.propose(sid0,sp);ghc={text:'A GitHub write action is prepared and shown to the user as a confirmation card: '+prop.summary+'. NOTHING has been done yet. Briefly tell them to review the card and press Confirm or Cancel. Never say it is done.',src:[]}}
+          else ghc={text:'The user wants a GitHub write action (you CAN do it) but a detail is missing, e.g. the repo name for a new repo, owner/repo for an issue, or file content. Ask ONLY for that missing detail in one short Hinglish line. Do NOT give manual web or CLI steps. Nothing was done yet.',src:[]}}}}catch{}
+        let rt={route:'chat'};if(!ghc&&lu){rt=await route(messages);console.log('route:',rt.route,JSON.stringify(rt).slice(0,200));}
+        const sse=(o)=>res.write('data: '+JSON.stringify(o)+'\n\n');
+        const say=(t)=>{res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});res.write('data: '+JSON.stringify({choices:[{delta:{content:t}}]})+'\n\n');res.write('data: [DONE]\n\n');res.end()};
+        if(rt.route==='browse'&&rt.task){res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});sse({route:'agent',task:String(rt.task).slice(0,300)});return res.end()}
+        if(rt.route==='message_other')return say('Main abhi kisi aur ko message, email ya call nahi bhej sakta, kyunki koi messaging connector DAX me connected nahi hai. Aap text yahan likhwa lo, main draft bana deta hoon, aur aap khud bhej sakte ho.');
+        if(rt.route==='remind'){let mins=null;const rx=String(lu.content).toLowerCase().match(/(\d+(?:\.\d+)?)\s*(sec|second|seconds|min|mins|minute|minutes|ghanta|ghante|ghanta|hour|hours|hr|hrs)\b/);if(rx){const n=+rx[1];mins=/^s/.test(rx[2])?n/60:/^(m)/.test(rx[2])?n:n*60}if(mins===null&&rt.in_minutes&&+rt.in_minutes>0)mins=+rt.in_minutes;else if(rt.at){const d=new Date(String(rt.at).slice(0,16)+':00+05:30');if(!isNaN(d))mins=(d-Date.now())/60000}
+          if(!mins||mins<0.3)return say('Reminder ka time clear nahi hai ya nikal chuka hai. Kitne baje (ya kitne minute baad) yaad dilaun?');
+          const rr=AG.addTask(sid0b,{kind:'remind',task:rt.remind_text||String(lu.content).slice(0,200),delayMin:mins,every:rt.repeat==='daily'?1440:rt.repeat==='hourly'?60:0});
+          if(rr.error)return say(rr.error);const when=new Date(rr.next+19800000).toISOString().slice(0,16).replace('T',' ');
+          return say('Done, reminder set: "'+(rt.remind_text||lu.content)+'" at '+when+' IST'+(rt.repeat&&rt.repeat!=='none'?' ('+rt.repeat+')':'')+'. Yaad dilane par DAX ke bell me notification aayegi. Dhyan rahe: phone push abhi live nahi hai, to app khula ya bell check karna hoga. Task list me Scheduled tasks se dekh/hata sakte ho.')}
+        if(rt.route==='search'&&rt.query){srcs=await webSearch(String(rt.query).slice(0,150),true);if(srcs.length<3){const y=new Date().getFullYear();const more=await webSearch(String(rt.query).slice(0,120)+' '+y+' latest official',true);const seen=new Set(srcs.map(x=>x.url));for(const m of more)if(!seen.has(m.url))srcs.push(m)}srcs=srcs.slice(0,8);if(srcs.length)ctx='Live web search results fetched just now ('+new Date().toUTCString()+'). Use ONLY what the titles and snippets say. Do not add details, numbers or claims that are not in them; news snippets are often just headlines, so say that. Cite as [n] and give the date shown. If they do not clearly state the answer, say "Mujhe search me pakka jawab nahi mila" and do NOT fill the gap from your own memory (your memory is outdated, e.g. office holders change); suggest a more specific query or the official site instead.\n'+srcs.map((r,i)=>'['+(i+1)+'] '+r.title+(r.date?' ('+r.date+')':'')+' - '+r.snippet+' <'+r.url+'>').join('\n');else ctx='A live web search was tried but returned nothing useful. Say clearly that you could not verify live and do NOT state current facts (office holders, prices, scores, dates) from memory; offer to retry with a more specific query. Only give timeless background, labelled as possibly outdated.'}
+        if (!MODELS[model]) throw new Error('unknown model');
+        const order=[model,...Object.keys(MODELS).filter(k=>k!==model)];
+        let capTxt='';try{const cs=CN.status(sid1).filter(x=>x.connected&&!/^g(drive|mail|cal|docs|sheets)$/.test(x.s)).map(x=>x.s),gt=GH.tokenFor(sid1);const nm={notion:'Notion',dropbox:'Dropbox',canva:'Canva',trello:'Trello',huggingface:'Hugging Face',cloudflare:'Cloudflare'};const have=cs.map(x=>nm[x]||x);if(gt&&gt.token)have.push('GitHub'+(/repo/.test(gt.scope||'')?' (read+write)':' (read-only)'));capTxt='YOU HAVE LIVE TOOL ACCESS. This server connects to the user\'s own accounts for you and performs actions; you are NOT a plain chatbot. Connected for this user right now: '+(have.length?have.join(', '):'none')+', plus live Weather. Possible actions: GitHub (read repos/issues/PRs; create repo, branch, issue, comment, commit file or PR, via a Confirm card), Notion (read, create page), Trello (read, create or move card), Dropbox (read, upload text file), Canva (read, create design), Hugging Face and Cloudflare (read), Weather. The server fetches data or runs the action BEFORE you answer and tells you the result in a system note. RULES: (1) NEVER say you cannot access or do something with these services, and NEVER give manual website, app, CLI, curl or API steps for them. (2) If a system note says ACTION DONE, confirm it; if it shows data, answer from it; if it says a card is prepared, tell the user to press Confirm. (3) If details are missing, ask ONE short question for exactly that detail. (4) If a service is not connected, tell the user to open Connections and tap it. (5) NEVER invent links, URLs, IDs or file names: only give a link that appears in a system note; if none, say the action is done without a link. (6) Delete, overwrite and make-public actions are switched off for safety; say exactly that, and do NOT claim the service is read-only if it can create things. (7) A link may ONLY be copied from a system note or the sources list. Never build or guess a URL yourself, not even for GitHub or Notion.'}catch{}
+        const memTxt=Array.isArray(mem)&&mem.length?'WHAT YOU REMEMBER ABOUT THIS USER (saved from earlier chats; use naturally, never list unless asked): '+mem.slice(0,30).map(x=>String(x).slice(0,200)).join(' | '):'';
+        const msgsOut=[{ role: 'system', content: SYSTEM },...(memTxt?[{ role: 'system', content: memTxt }]:[]),...(capTxt?[{ role: 'system', content: capTxt }]:[]), ...(ctx?[{ role: 'system', content: ctx }]:[]), ...(ghc?[{ role: 'system', content: ghc.text }]:[]), ...(hc.summary?[{ role: 'system', content: 'SUMMARY OF THE EARLIER PART OF THIS CHAT: '+hc.summary }]:[]), ...(hc.recall?[{ role: 'system', content: 'RELATED THINGS FROM THE USER\'S OTHER CHATS (use only if relevant): \n'+hc.recall }]:[]), ...((hc.recent&&hc.recent.length&&hc.n>=messages.length-1)?[...hc.recent,{role:'user',content:lu0.content}]:messages.slice(-((ctx||ghc)?16:40)))];
+        let up=null,used=null,lastErr='';
+        for(const k of order){const m=MODELS[k];if(!KEYS[m.key])continue;
+          try{const r=await fetch(m.url,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+KEYS[m.key]},signal:AbortSignal.timeout(20000),body:JSON.stringify({model:m.id,stream:true,messages:msgsOut})});
+            if(r.ok){up=r;used=k;break}lastErr=m.name+' '+r.status;if(!(r.status===429||r.status>=500||r.status===404||r.status===400))break}catch(e){lastErr=m.name+' '+e.message}}
+        if(!up){res.writeHead(502,{'content-type':'application/json'});return res.end(JSON.stringify({error:'Saare models abhi busy hain ('+lastErr+'). 1 minute baad try karo.'}))}
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        if(used!==model) res.write('data: '+JSON.stringify({fallback:MODELS[used].name})+'\n\n');
+        if(prop) res.write('data: '+JSON.stringify({action:prop})+'\n\n');
+        if(rt.route==='search'||ghc) res.write('data: '+JSON.stringify({sources:[...srcs,...(ghc?ghc.src:[])].map(r=>({t:r.title,u:r.url,d:r.date,s:r.source,k:r.kind})),searched:true})+'\n\n');
+        let acc='',sb='';for await (const chunk of up.body) { res.write(chunk); sb+=Buffer.from(chunk).toString('utf8'); }
+        res.end();
+        for(const l of sb.split('\n')){if(!l.startsWith('data:')||l.includes('[DONE]'))continue;try{const j=JSON.parse(l.slice(5));const d=j.choices&&j.choices[0]&&j.choices[0].delta;if(d&&d.content)acc+=d.content}catch{}}
+        if(lu){memExtract(uid0,lu.content);if(chS)histSave(uid0,chS,messages,lu.content,acc)}
+      } catch (e) { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message) })); }
+    });
+    return;
+  }
+  const f = path.join(__dirname, 'public', req.url.split('?')[0] === '/' ? 'index.html' : req.url.split('?')[0].replace(/\.\./g, ''));
+  fs.readFile(f, (e, d) => e ? (res.writeHead(404), res.end('not found')) : (res.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }), res.end(d)));
+}).listen(PORT, () => console.log('DAX on :' + PORT));
