@@ -133,8 +133,9 @@ async function writeContext(sid, text) {
   try { const t = await refresh(sid, svc, t0); const msg = await WA[plan.action](t, plan.args || {}); return { text: 'ACTION DONE just now (' + P[svc].name + '): ' + msg + '. The action is COMPLETE. Reply with ONE short Hinglish line confirming exactly what was created (title, where, link if present). Do NOT ask any question (no team, project, channel or details): everything was already chosen and done. Do not say you cannot do it.', src: [], direct: '\u2705 ' + msg }; }
   catch (e) { const m = String(e.message); return { direct: '\u26a0\ufe0f ' + P[svc].name + ' mein action nahi ho paya: ' + m.slice(0, 160) + (/scope|permission|forbidden|unauthor|403|401|restricted/i.test(m) ? ' (shayad reconnect chahiye: Connections mein disconnect karke dobara connect karo)' : ''), text: 'ACTION FAILED (' + P[svc].name + '): ' + m.slice(0, 160) + '. Tell the user honestly in Hinglish.' + (/scope|permission|forbidden|unauthor|403|401|restricted/i.test(m) ? ' Probably needs re-connect: ask them to disconnect and connect ' + P[svc].name + ' again to grant write access.' : ''), src: [] }; }
 }
-async function context(sid, text) {
-  { const w = await writeContext(sid, text); if (w) return w; }
+async function context(sid, text, latest) {
+  { const lt = String(latest || ''); const w = await writeContext(sid, lt.length > 25 ? lt : text); if (w) return w; }
+  if (latest && String(latest).length > 25) text = latest;
   let hits = Object.keys(P).filter(s => P[s].re.test(text)); if (!hits.length && /\b(sab kuch|everything|all my|sab connectors|summary|summarize|overview|aaj|today|pending|kya chal)\b/i.test(text || '')) hits = Object.keys(P).filter(s => tok(sid, s)); if (!hits.length) return null; const out = [], src = []; let lastItems = null;
   for (const s of hits) {
     let t = tok(sid, s);
