@@ -1,0 +1,771 @@
+/* DAX social: forced profile setup, unique @username, People (requests/contacts/find), @mention a contact's AI. */
+(function () {
+  'use strict';
+  var $ = function (s, r) { return (r || document).querySelector(s) };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] }) };
+  function api(path, body) {
+    var o = body === undefined ? { credentials: 'same-origin' } : { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+    return fetch(path, o).then(function (r) { return r.json().catch(function () { return {} }).then(function (j) { return { ok: r.ok, st: r.status, j: j } }) }).catch(function () { return { ok: false, st: 0, j: { error: 'Network error' } } });
+  }
+  var css = '.sx-ov{position:fixed;inset:0;z-index:9000;background:#fff;color:#262626;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}' +
+    '.sx-card{width:100%;max-width:470px;padding:calc(env(safe-area-inset-top) + 8px) 0 40px}' +
+    '.sx-gate{padding:calc(env(safe-area-inset-top) + 28px) 24px 40px}.sx-gate h1{font:600 24px/1.2 inherit;text-align:center;margin:10px 0 6px;letter-spacing:-.2px}.sx-sub{color:#737373;font-size:14px;text-align:center;margin:0 0 22px;line-height:1.4}' +
+    '.sx-logo{display:block;width:44px;height:44px;margin:0 auto;border-radius:12px}' +
+    '.sx-f{margin:0 0 12px}.sx-f label{display:block;font-size:12px;font-weight:600;color:#737373;margin:0 0 4px 2px}.sx-f input,.sx-f textarea{width:100%;border:1px solid #dbdbdb;background:#fafafa;border-radius:10px;padding:12px 13px;font-size:15px;outline:none;color:#262626;font-family:inherit}' +
+    '.sx-f input:focus,.sx-f textarea:focus{border-color:#a8a8a8;background:#fff}.sx-hint{font-size:12.5px;margin-top:5px;min-height:16px;color:#737373}.sx-hint.ok{color:#2e9e5b}.sx-hint.bad{color:#ed4956}' +
+    '.sx-chips{display:flex;gap:8px;flex-wrap:wrap}.sx-chip{padding:9px 16px;border-radius:999px;border:1px solid #dbdbdb;background:#fff;font-size:14px;font-weight:600;color:#262626}.sx-chip.on{background:#262626;border-color:#262626;color:#fff}' +
+    '.sx-btn{width:100%;border-radius:10px;padding:12px;font-size:14.5px;font-weight:600;background:#0095f6;color:#fff;margin-top:8px;border:0}.sx-btn[disabled]{opacity:.5}.sx-btn.sec{background:#efefef;color:#262626}.sx-btn.sm{width:auto;padding:7px 16px;font-size:13.5px;margin:0;border-radius:8px}' +
+    '.sx-dpw{display:flex;flex-direction:column;align-items:center;gap:10px;margin:0 0 20px}.sx-dpr{padding:3px;border-radius:50%;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5)}.sx-dp{width:96px;height:96px;border-radius:50%;background:#efefef center/cover;display:grid;place-items:center;color:#8e8e8e;font-size:13px;border:3px solid #fff}' +
+    '.sx-dob{display:flex;gap:8px}.sx-sel{position:relative;flex:1}.sx-sel.wide{flex:1.7}.sx-sel select{width:100%;appearance:none;-webkit-appearance:none;border:1px solid #dbdbdb;background:#fafafa;border-radius:10px;padding:12px 26px 12px 12px;font-size:15px;color:#262626;font-family:inherit;outline:none}.sx-sel:after{content:"";position:absolute;right:12px;top:50%;width:7px;height:7px;border:solid #8e8e8e;border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}.sx-sel select:focus{border-color:#0095f6;background:#fff}'+
+    '.sx-link{background:none;border:0;color:#0095f6;font-weight:600;font-size:14px;padding:4px}' +
+    '.sx-top{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid #efefef;position:sticky;top:0;background:#fff;z-index:2}.sx-top b{font-size:17px;flex:1;text-align:center;font-weight:700}.sx-x{width:38px;height:38px;border-radius:50%;font-size:26px;line-height:1;color:#262626}' +
+    '.sx-head{display:flex;align-items:center;gap:22px;padding:18px 18px 6px}.sx-head .sx-ring{flex:none}.sx-stats{display:flex;flex:1;justify-content:space-around;text-align:center}.sx-stats b{display:block;font-size:17px}.sx-stats span{font-size:13px;color:#737373}' +
+    '.sx-bio{padding:4px 18px 12px;font-size:14px;line-height:1.35}.sx-bio b{display:block;font-size:14.5px}.sx-bio .sx-pill{display:inline-block;margin-top:4px;padding:2px 10px;border-radius:999px;background:#efefef;font-size:12px;color:#555;text-transform:capitalize}' +
+    '.sx-acts2{display:flex;gap:8px;padding:0 18px 14px}.sx-acts2 .sx-btn{margin:0;flex:1}' +
+    '.sx-tabs{display:flex;border-top:1px solid #dbdbdb;border-bottom:1px solid #efefef;margin:0}.sx-tab{flex:1;padding:12px 6px;font-size:13px;font-weight:600;letter-spacing:.3px;text-transform:uppercase;color:#8e8e8e;border-top:1px solid transparent;margin-top:-1px;position:relative}.sx-tab.on{color:#262626;border-top-color:#262626}.sx-n{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:#ed4956;color:#fff;font-size:11.5px;line-height:18px}' +
+    '.sx-list{padding:6px 0}.sx-row{display:flex;align-items:center;gap:12px;padding:9px 16px}.sx-ring{padding:2px;border-radius:50%;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5);flex:none;display:block}.sx-ring.off{background:#dbdbdb}.sx-av{width:48px;height:48px;border-radius:50%;background:#efefef center/cover;flex:none;display:grid;place-items:center;font-weight:700;color:#8e8e8e;border:2px solid #fff}' +
+    '.sx-who{flex:1;min-width:0}.sx-who b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14.5px}.sx-who small{color:#737373;font-size:13px}.sx-acts{display:flex;gap:6px}.sx-empty{color:#737373;text-align:center;padding:36px 20px;font-size:14px;line-height:1.45}.sx-empty i{display:block;font-style:normal;font-size:32px;margin-bottom:6px}' +
+    '.sx-sw{display:flex;align-items:center;gap:12px;background:#fafafa;border:1px solid #efefef;border-radius:12px;padding:11px 13px;margin:0 16px 12px}.sx-sw span{flex:1;font-size:13px;color:#555;line-height:1.35}.sx-sw input{width:20px;height:20px;accent-color:#0095f6}' +
+    '.sx-sec{font-size:13px;font-weight:600;color:#737373;padding:14px 16px 4px}.sx-srch{margin:12px 16px 4px}.sx-srch input{width:100%;border:0;background:#efefef;border-radius:10px;padding:11px 14px;font-size:15px;outline:none}' +
+    '.sx-kv{display:flex;justify-content:space-between;gap:12px;padding:12px 18px;border-top:1px solid #efefef;font-size:14px}.sx-kv span:first-child{color:#737373}.sx-kv span:last-child{text-align:right;overflow-wrap:anywhere}.sx-pad{padding:0 18px}' +
+    '#sx-pop{position:fixed;z-index:8000;left:12px;right:12px;max-width:420px;background:#fff;border:1px solid #dbdbdb;border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.14);overflow:hidden}.sx-pi{display:flex;align-items:center;gap:10px;padding:9px 12px;width:100%;text-align:left}.sx-pi:hover,.sx-pi.on{background:#f5f5f5}.sx-pi .sx-av{width:32px;height:32px;font-size:13px}' +
+    '.m.bot .sx-tag{font:600 12px system-ui,sans-serif;color:#d62976;margin:0 0 4px;display:block}.sx-bd{white-space:pre-wrap;overflow-wrap:anywhere}.sx-dot{position:absolute;top:6px;right:8px;min-width:17px;height:17px;border-radius:9px;background:#ed4956;color:#fff;font-size:11px;line-height:17px;text-align:center;padding:0 4px}#d-people{position:relative}';
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+  var gcss = 'html body button{-webkit-tap-highlight-color:transparent;transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .25s ease,background-color .25s ease,opacity .2s ease,filter .2s ease}' +
+    'html body button:not(:disabled):active{transform:scale(.955);filter:brightness(.97)}' +
+    '@media (hover:hover){html body button:not(:disabled):hover{filter:brightness(1.03)}}' +
+    'html body .ib,html body .cplus,html body .dbtn,html body .sx-x,html body .sx-chip,html body .sx-btn.sec,html body .sx-tab,html body #model{-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -1px 0 rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.05)}' +
+    'html body .sx-btn.sec,html body .sx-chip:not(.on){background:rgba(120,120,128,.13)}' +
+    'html body .sx-btn:not(.sec){position:relative;overflow:hidden;background-image:linear-gradient(180deg,rgba(255,255,255,.38) 0,rgba(255,255,255,.06) 48%,rgba(255,255,255,0) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(0,0,0,.12),0 4px 14px rgba(0,149,246,.28)}' +
+    'html body .sx-btn:not(.sec)::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.45),transparent);transform:skewX(-18deg);opacity:0;pointer-events:none}' +
+    'html body .sx-btn:not(.sec):not(:disabled):active::after{opacity:1;left:130%;transition:left .55s ease,opacity .1s}' +
+    'html body .sx-chip.on{box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 3px 10px rgba(0,0,0,.18)}' +
+    'html body .sx-tab{box-shadow:none;background:none}' +
+    '@media (prefers-reduced-motion:reduce){html body button{transition:none}html body button:not(:disabled):active{transform:none}html body .sx-btn::after{display:none}}';
+  var gs = document.createElement('style'); gs.id = 'sx-glass'; gs.textContent = gcss; document.head.appendChild(gs);
+
+  var v2 = '@keyframes sxUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}@keyframes sxFade{from{opacity:0}to{opacity:1}}' +
+    'html body #sx-gate{background:radial-gradient(120% 60% at 50% 0,#f3e9ff 0,#fff3ea 38%,#fff 70%);animation:sxFade .25s ease both}' +
+    'html body .sx-gate{padding:calc(env(safe-area-inset-top) + 20px) 18px 0;max-width:440px;display:flex;flex-direction:column;min-height:100%}' +
+    'html body .sx-gate .sx-logo{width:34px;height:34px;border-radius:10px;margin:0 0 14px;box-shadow:0 4px 14px rgba(0,0,0,.12)}' +
+    'html body .sx-gate h1{font:800 30px/1.1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;text-align:left;margin:0 0 8px;letter-spacing:-.8px;color:#111}' +
+    'html body .sx-gate .sx-sub{text-align:left;font-size:15px;line-height:1.45;color:#6b6b73;margin:0 0 22px}' +
+    'html body .sx-gate>*{animation:sxUp .45s cubic-bezier(.2,.8,.2,1) both}html body .sx-gate>*:nth-child(2){animation-delay:.04s}html body .sx-gate>*:nth-child(3){animation-delay:.08s}html body .sx-gate>*:nth-child(4){animation-delay:.12s}html body .sx-gate>*:nth-child(5){animation-delay:.16s}html body .sx-gate>*:nth-child(6){animation-delay:.2s}html body .sx-gate>*:nth-child(7){animation-delay:.24s}html body .sx-gate>*:nth-child(8){animation-delay:.28s}html body .sx-gate>*:nth-child(9){animation-delay:.32s}' +
+    'html body .sx-gate .sx-dpw{background:#fff;border-radius:24px;padding:22px 16px 16px;margin:0 0 14px;box-shadow:0 1px 0 rgba(0,0,0,.03),0 10px 30px rgba(60,20,120,.08);gap:6px;position:relative}' +
+    'html body .sx-gate .sx-dpr{padding:4px;position:relative;cursor:pointer;box-shadow:0 8px 24px rgba(214,41,118,.28)}html body .sx-gate .sx-dp{width:112px;height:112px;font-size:14px;font-weight:600;border-width:4px;background-color:#f2f2f5;color:#8a8a93}' +
+    'html body .sx-gate .sx-dpr:after{content:"+";position:absolute;right:2px;bottom:4px;width:34px;height:34px;border-radius:50%;background:#0095f6;color:#fff;font:400 24px/32px system-ui;text-align:center;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,149,246,.4)}' +
+    'html body .sx-gate .sx-link{font-size:15px;font-weight:700;color:#0a84ff}html body .sx-gate .sx-dpw .sx-hint{margin:0;min-height:0}' +
+    'html body .sx-gate .sx-f{position:relative;margin:0 0 10px;background:#fff;border-radius:18px;box-shadow:0 1px 0 rgba(0,0,0,.03),0 6px 20px rgba(60,20,120,.06);padding:0;transition:box-shadow .2s}' +
+    'html body .sx-gate .sx-f:focus-within{box-shadow:0 0 0 2px #0a84ff,0 8px 24px rgba(10,132,255,.15)}' +
+    'html body .sx-gate .sx-f>label{position:absolute;left:16px;top:10px;margin:0;font-size:11.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#8a8a93;pointer-events:none}' +
+    'html body .sx-gate .sx-f input:not([type=hidden]),html body .sx-gate .sx-f textarea{border:0;background:transparent;border-radius:18px;padding:30px 16px 11px;font-size:17px;line-height:1.25;color:#111;min-height:62px;resize:none;box-shadow:none}' +
+    'html body .sx-gate .sx-f textarea{display:block;min-height:86px}html body .sx-gate .sx-f input::placeholder,html body .sx-gate .sx-f textarea::placeholder{color:#b4b4bb}' +
+    'html body .sx-gate .sx-f .sx-hint{padding:0 16px 12px;margin:-4px 0 0;font-size:12.5px;line-height:1.4;min-height:0}html body .sx-gate .sx-f .sx-hint:empty{display:none}' +
+    'html body .sx-gate .sx-f.sx-dobf{padding:30px 10px 4px}html body .sx-gate .sx-dobf>label{left:16px}html body .sx-gate .sx-dobf .sx-hint{padding:6px 6px 10px;margin:0}' +
+    'html body .sx-gate .sx-dob{gap:8px}html body .sx-gate .sx-sel select{border:0;background:#f2f3f7;border-radius:14px;padding:0 28px 0 14px;height:48px;font-size:16px;font-weight:600;color:#111}html body .sx-gate .sx-sel select:focus{background:#e8f2ff;box-shadow:0 0 0 2px #0a84ff}' +
+    'html body .sx-gate .sx-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:34px 10px 12px}html body .sx-gate .sx-catf>label{top:12px}' +
+    'html body .sx-gate .sx-chip{padding:13px 4px;border-radius:14px;border:0;background:#f2f3f7;font-size:14.5px;font-weight:700;color:#3a3a42;box-shadow:none;position:relative;transition:all .22s cubic-bezier(.2,.8,.2,1)}' +
+    'html body .sx-gate .sx-chip:not(.on){background:#f2f3f7}html body .sx-gate .sx-chip.on{background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;box-shadow:0 6px 16px rgba(10,132,255,.35);transform:translateY(-1px)}html body .sx-gate .sx-chip.on:before{content:"\\2713";margin-right:5px;font-weight:800}' +
+    'html body .sx-gate .sx-bar{position:sticky;bottom:0;margin:auto -18px 0;padding:12px 18px calc(env(safe-area-inset-bottom) + 14px);background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.92) 26%,#fff);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);z-index:3}' +
+    'html body .sx-gate .sx-bar .sx-hint{text-align:center;margin:0 0 8px;min-height:0}html body .sx-gate .sx-bar .sx-hint:empty{display:none}' +
+    'html body .sx-gate .sx-btn{margin:0;height:56px;border-radius:18px;font-size:17px;font-weight:700;letter-spacing:.1px;background-color:#0a84ff;background-image:linear-gradient(135deg,#0a84ff,#5e5ce6);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 10px 24px rgba(10,132,255,.38)}' +
+    'html body .sx-top{padding:10px 12px;background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:0;box-shadow:0 1px 0 rgba(0,0,0,.05)}html body .sx-top b{font-size:18px;font-weight:800;letter-spacing:-.3px}' +
+    'html body #sx-panel .sx-card{animation:sxUp .3s cubic-bezier(.2,.8,.2,1) both}html body .sx-head{padding:22px 20px 8px;gap:24px}html body .sx-stats b{font-size:20px;font-weight:800}html body .sx-stats span{font-size:13px;font-weight:500}' +
+    'html body .sx-bio{padding:6px 20px 14px}html body .sx-bio b{font-size:16px;font-weight:800}html body .sx-bio .sx-pill{background:linear-gradient(135deg,#eaf3ff,#f0eaff);color:#4a4ac8;font-weight:700;padding:3px 12px}' +
+    'html body .sx-sw{background:#f6f7fb;border:0;border-radius:16px;padding:13px 14px;margin:0 18px 14px}' +
+    'html body .sx-tabs{border-top:0;border-bottom:1px solid #ececf1;margin:0 0 4px}html body .sx-tab{font-size:12.5px;padding:14px 6px;border-top:0;margin-top:0;color:#9a9aa3;font-weight:700}html body .sx-tab.on{color:#111;box-shadow:inset 0 -2px 0 #111}' +
+    'html body .sx-row{padding:10px 18px;transition:background .15s}html body .sx-row:active{background:#f6f7fb}html body .sx-av{width:54px;height:54px}html body .sx-who b{font-size:15.5px;font-weight:700}html body .sx-who small{font-size:13.5px}' +
+    'html body .sx-srch input{background:#f2f3f7;border-radius:14px;padding:14px 16px;font-size:16px}html body .sx-btn.sm{border-radius:12px;padding:9px 18px;font-weight:700}html body .sx-acts2 .sx-btn{height:46px;border-radius:14px}' +
+    'html body .sx-acts{flex:none}html body .sx-acts .sx-btn.sm{padding:8px 13px;font-size:13.5px}html body .sx-who small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    'html body .sx-dpbt{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}html body .sx-dpd{font:11px/1.4 ui-monospace,Menlo,monospace;color:#8a8a93;text-align:left;max-width:100%;word-break:break-word;white-space:pre-wrap}html body .sx-fo{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:2;font-size:0;border-radius:50%}html body button.sx-link{background:none;border:0;color:#0a84ff;font:700 15px -apple-system,Roboto,sans-serif;cursor:pointer;padding:8px 12px}html body .sx-fi{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}html body label.sx-link{display:inline-block;cursor:pointer;padding:6px 10px;-webkit-tap-highlight-color:transparent}html body label.sx-dpr{display:block}' +
+    '@media (prefers-reduced-motion:reduce){html body .sx-gate>*,html body #sx-panel .sx-card,html body #sx-gate{animation:none}html body .sx-gate .sx-chip{transition:none}}';
+  var vs = document.createElement('style'); vs.id = 'sx-v2'; vs.textContent = v2; document.head.appendChild(vs);
+
+  var S = { me: null, lists: { incoming: [], outgoing: [], contacts: [] }, complete: false };
+  function avatar(p, big) { return '<span class="sx-ring"><span class="sx-av"' + (p && p.dp ? ' style="background-image:url(' + esc(p.dp) + ')"' : '') + '>' + (p && p.dp ? '' : esc(((p && p.name) || '?').charAt(0).toUpperCase())) + '</span></span>' }
+
+  /* ---------- forced profile ---------- */
+  function initDob(ov) {
+    var dd = $('#sx-dd', ov), dm = $('#sx-dm', ov), dy = $('#sx-dy', ov), hid = $('#sx-dob', ov), hh = $('#sx-dobh', ov);
+    var M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], now = new Date(), Y = now.getFullYear();
+    dd.innerHTML = '<option value="">Day</option>'; for (var d = 1; d <= 31; d++) dd.innerHTML += '<option value="' + d + '">' + d + '</option>';
+    dm.innerHTML = '<option value="">Month</option>' + M.map(function (m, i) { return '<option value="' + (i + 1) + '">' + m + '</option>' }).join('');
+    dy.innerHTML = '<option value="">Year</option>'; for (var y = Y - 5; y >= Y - 100; y--) dy.innerHTML += '<option value="' + y + '">' + y + '</option>';
+    function upd() {
+      hid.value = ''; var d = +dd.value, m = +dm.value, y = +dy.value; if (!d || !m || !y) { hh.textContent = 'Only you can see this'; hh.className = 'sx-hint'; return }
+      var dt = new Date(y, m - 1, d); if (dt.getMonth() !== m - 1 || dt.getDate() !== d) { hh.textContent = 'That date does not exist'; hh.className = 'sx-hint bad'; return }
+      var age = Y - y - ((now.getMonth() < m - 1 || (now.getMonth() === m - 1 && now.getDate() < d)) ? 1 : 0); if (age < 5) { hh.textContent = 'Check the year'; hh.className = 'sx-hint bad'; return }
+      hid.value = y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); hh.textContent = M[m - 1] + ' ' + d + ', ' + y + ' (age ' + age + ')'; hh.className = 'sx-hint ok';
+    }
+    dd.onchange = dm.onchange = dy.onchange = upd;
+  }
+  var gateOpen = false;
+  try { var mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.setAttribute('content', '#fcfcfc'); var vp = document.querySelector('meta[name=viewport]'); if (vp && !/viewport-fit/.test(vp.content)) vp.setAttribute('content', vp.content + ',viewport-fit=cover') } catch (e) { }
+  var _rawU = window.__uname, _fn = '';
+  try { Object.defineProperty(window, '__uname', { configurable: true, get: function () { return _rawU === '' ? '' : (_fn || _rawU) }, set: function (v) { _rawU = v } }) } catch (e) { }
+  function fnSet() { var n = String((S.profile && S.profile.name) || '').trim().split(/\s+/)[0]; if (n && n !== _fn) { _fn = n; try { if (typeof cur !== 'undefined' && (!cur || !cur.m.length) && typeof renderAll === 'function') renderAll() } catch (e) { } } }
+  function openGate(edit) {
+    if (gateOpen) return; gateOpen = true; var EP = edit ? (S.profile || {}) : null;
+    var ov = document.createElement('div'); ov.className = 'sx-ov'; ov.id = 'sx-gate';
+    ov.innerHTML = '<div class="sx-card sx-gate"><img class="sx-logo" src="logo.png" alt="DAX"><h1>Set up your profile</h1><p class="sub sx-sub">Complete your profile to start using DAX. Your date of birth, contact number and address stay private. Only you can see them.</p>' +
+      '<div class="sx-dpw"><button type="button" class="sx-dpr" id="sx-dpo" aria-label="Change profile photo"><div class="sx-dp" id="sx-dpv">Photo</div></button><button type="button" class="sx-link" id="sx-dpb">Add profile photo</button><div class="sx-hint" id="sx-dph">A profile photo is required</div><div class="sx-hint" id="sx-dpw2" style="display:none"></div><details class="sx-dpdt"><summary>Photo details</summary><div class="sx-dpd" id="sx-dpd"></div></details></div>' +
+      '<div class="sx-f"><label>Full name</label><input id="sx-name" maxlength="60" autocomplete="name" placeholder="Your full name"></div>' +
+      '<div class="sx-f"><label>Username</label><input id="sx-un" maxlength="20" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. hilal_k"><div class="sx-hint" id="sx-unh">3-20 letters, numbers or _. It is unique to you. Others use it to find and @mention you.</div></div>' +
+      '<div class="sx-f sx-dobf"><label>Date of birth</label><div class="sx-dob"><div class="sx-sel"><select id="sx-dd" aria-label="Day"></select></div><div class="sx-sel wide"><select id="sx-dm" aria-label="Month"></select></div><div class="sx-sel"><select id="sx-dy" aria-label="Year"></select></div></div><input id="sx-dob" type="hidden"><div class="sx-hint" id="sx-dobh">Only you can see this</div></div>' +
+      '<div class="sx-f"><label>Contact number</label><input id="sx-ph" type="tel" autocomplete="tel" placeholder="+91 ..."></div>' +
+      '<div class="sx-f"><label>Address</label><textarea id="sx-ad" rows="2" maxlength="200" autocomplete="street-address" placeholder="Home or office address"></textarea></div>' +
+      '<div class="sx-f sx-catf"><label>Category</label><div class="sx-chips" id="sx-cat"><button type="button" class="sx-chip" data-c="personal">Personal</button><button type="button" class="sx-chip" data-c="organization">Organization</button><button type="button" class="sx-chip" data-c="student">Student</button></div></div>' +
+      '<div class="sx-bar"><div class="sx-hint bad" id="sx-err"></div><button type="button" class="sx-btn" id="sx-save">Save and continue</button></div></div>';
+    if (edit) {
+      $('h1', ov).textContent = 'Edit profile'; $('.sx-sub', ov).textContent = 'Update your details. Your date of birth, contact number and address stay private. Only you can see them.';
+      var xb = document.createElement('button'); xb.type = 'button'; xb.className = 'sx-x'; xb.id = 'sx-ecl'; xb.setAttribute('aria-label', 'Close'); xb.innerHTML = '&times;'; xb.style.cssText = 'position:absolute;right:14px;top:14px;z-index:3'; $('.sx-card', ov).style.position = 'relative'; $('.sx-card', ov).appendChild(xb);
+      xb.onclick = function () { ov.remove(); gateOpen = false };
+      $('#sx-dph', ov).textContent = 'Tap the photo to change it'; $('#sx-dpb', ov).textContent = 'Change photo'; $('#sx-save', ov).textContent = 'Save changes';
+      $('#sx-name', ov).value = EP.name || ''; $('#sx-un', ov).value = EP.username || ''; $('#sx-ph', ov).value = EP.phone || ''; $('#sx-ad', ov).value = EP.address || '';
+      if (EP.dp) { var pv0 = $('#sx-dpv', ov); pv0.style.backgroundImage = 'url(' + EP.dp + ')'; pv0.textContent = '' }
+    }
+    document.body.appendChild(ov);
+    initDob(ov);
+    if (edit && EP.dob && /^\d{4}-\d{2}-\d{2}$/.test(EP.dob)) { var ps = EP.dob.split('-'); $('#sx-dy', ov).value = String(+ps[0]); $('#sx-dm', ov).value = String(+ps[1]); $('#sx-dd', ov).value = String(+ps[2]); $('#sx-dd', ov).dispatchEvent(new Event('change')) }
+    var dp = '', cat = edit ? (EP.category || '') : '', unOk = !!edit, tmr = null, seq = 0;
+    if (edit && cat) Array.prototype.forEach.call(ov.querySelectorAll('.sx-chip'), function (x) { x.classList.toggle('on', x.getAttribute('data-c') === cat) });
+    (function () {
+      var h = $('#sx-dph', ov), pv = $('#sx-dpv', ov), lb = $('#sx-dpb', ov), dgb = $('#sx-dpd', ov), dtl = $('.sx-dpdt', ov), t0 = Date.now(), lines = [];
+      function say(m, c) { h.textContent = m; h.className = 'sx-hint ' + (c || '') }
+      function dg(m) { lines.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + m); if (lines.length > 10) lines.shift(); dgb.textContent = lines.join('\n') }
+      var INAPP = /FBAN|FBAV|Instagram|WhatsApp|Line\/|Snapchat|Telegram|GSA\/|; wv\)|MiuiBrowser|UCBrowser|HeyTap|SamsungBrowser/i, ua = navigator.userAgent;
+      dg('browser: Chrome ' + ((/Chrome\/(\d+)/.exec(ua) || [0, '?'])[1]) + (INAPP.test(ua) ? ' (in-app or alternate: ' + INAPP.exec(ua)[0] + ')' : ''));
+      if (INAPP.test(ua)) { var w2 = $('#sx-dpw2', ov); w2.style.display = 'block'; w2.className = 'sx-hint bad'; w2.innerHTML = 'This looks like an in-app or alternate browser. Photo pickers can be blocked here. If it does not work, open this page in Chrome: <a href="intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end" style="color:#0a84ff;font-weight:700">Open in Chrome</a>' }
+      function done(src) { dg('result: ok, ' + Math.round(src.length / 1024) + ' KB'); dp = src; try { localStorage.setItem('sx.dpdraft', src) } catch (e) { } pv.style.backgroundImage = 'url(' + src + ')'; pv.textContent = ''; lb.textContent = 'Change photo'; say('Photo added', 'ok') }
+      function fit(el, w, hh) { if (!w || !hh) throw new Error('empty'); var s = Math.min(1, 1600 / Math.max(w, hh)), c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(hh * s); c.getContext('2d').drawImage(el, 0, 0, c.width, c.height); return c }
+      function viaBitmap(f) { if (!window.createImageBitmap) return Promise.reject(new Error('nobitmap')); return createImageBitmap(f, { imageOrientation: 'from-image' }).catch(function () { return createImageBitmap(f) }).then(function (b) { var o = fit(b, b.width, b.height); if (b.close) b.close(); return o }) }
+      function viaImage(f) { return new Promise(function (ok, no) { var u = URL.createObjectURL(f), im = new Image(); im.onload = function () { try { ok(fit(im, im.naturalWidth || im.width, im.naturalHeight || im.height)) } catch (e) { no(e) } URL.revokeObjectURL(u) }; im.onerror = function () { URL.revokeObjectURL(u); no(new Error('decode')) }; im.src = u }) }
+      function viaReader(f) { return new Promise(function (ok, no) { var fr = new FileReader(); fr.onerror = function () { no(new Error('read')) }; fr.onload = function () { var im = new Image(); im.onload = function () { try { ok(fit(im, im.naturalWidth || im.width, im.naturalHeight || im.height)) } catch (e) { no(e) } }; im.onerror = function () { no(new Error('decode')) }; im.src = fr.result }; fr.readAsDataURL(f) }) }
+      function loadSrc(f) { var why = []; function rec(n) { return function (e) { why.push(n + ':' + (e && e.message || 'err')); dg('step failed ' + n + ': ' + (e && e.message || 'err')); throw e } } return viaBitmap(f).catch(rec('bitmap')).catch(function () { return viaImage(f) }).catch(rec('image')).catch(function () { return viaReader(f) }).catch(function (e) { why.push('reader:' + (e && e.message || 'err')); var er = new Error(why.join(' | ')); throw er }) }
+      /* circular crop screen */
+      function openCrop(src, ok, cancel) {
+        var W = window.innerWidth, H = window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, 2), D = Math.max(160, Math.min(W - 24, H - 280, 440)), iw = src.width, ih = src.height, minK = D / Math.min(iw, ih), k = minK, x = 0, y = 0;
+        var el = document.createElement('div'); el.className = 'sx-crop';
+        el.innerHTML = '<canvas></canvas><div class="sx-ctop"><button type="button" class="sx-cx" aria-label="Cancel">&times;</button><b>Move and zoom</b><button type="button" class="sx-ck" aria-label="Use this photo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div><div class="sx-cbot"><input type="range" min="0" max="100" value="0" aria-label="Zoom"><small>Drag to move. Pinch or use the slider to zoom.</small></div>';
+        document.body.appendChild(el);
+        var cv = $('canvas', el), cx = cv.getContext('2d'), sl = $('input', el); cv.width = W * dpr; cv.height = H * dpr;
+        function clamp() { var mx = Math.max(0, iw * k / 2 - D / 2), my = Math.max(0, ih * k / 2 - D / 2); x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y)) }
+        function draw() {
+          clamp(); cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); cx.drawImage(src, W / 2 + x - iw * k / 2, H / 2 + y - ih * k / 2, iw * k, ih * k);
+          cx.fillStyle = 'rgba(0,0,0,.66)'; cx.beginPath(); cx.rect(0, 0, W, H); cx.arc(W / 2, H / 2, D / 2, 0, Math.PI * 2, true); cx.fill('evenodd');
+          cx.strokeStyle = 'rgba(255,255,255,.9)'; cx.lineWidth = 2; cx.beginPath(); cx.arc(W / 2, H / 2, D / 2, 0, Math.PI * 2); cx.stroke();
+        }
+        function setK(nk) { nk = Math.max(minK, Math.min(minK * 4, nk)); var r = nk / k; x *= r; y *= r; k = nk; sl.value = Math.round((k / minK - 1) / 3 * 100); draw() }
+        var ptr = {}, last = 0;
+        cv.style.touchAction = 'none';
+        cv.onpointerdown = function (e) { try { cv.setPointerCapture(e.pointerId) } catch (z) { } ptr[e.pointerId] = [e.clientX, e.clientY]; last = 0 };
+        cv.onpointermove = function (e) {
+          var p = ptr[e.pointerId]; if (!p) return; var ids = Object.keys(ptr);
+          if (ids.length >= 2) { var a = ptr[ids[0]], b = ptr[ids[1]], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); ptr[e.pointerId] = [e.clientX, e.clientY]; a = ptr[ids[0]]; b = ptr[ids[1]]; var d1 = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d0 > 0) setK(k * d1 / d0) }
+          else { x += e.clientX - p[0]; y += e.clientY - p[1]; ptr[e.pointerId] = [e.clientX, e.clientY]; draw() }
+        };
+        cv.onpointerup = cv.onpointercancel = function (e) { delete ptr[e.pointerId] };
+        cv.onwheel = function (e) { e.preventDefault(); setK(k * Math.exp(-e.deltaY * .0015)) };
+        sl.oninput = function () { setK(minK * (1 + (+sl.value) / 100 * 3)) };
+        function close() { el.remove() }
+        $('.sx-cx', el).onclick = function () { close(); cancel() };
+        $('.sx-ck', el).onclick = function () {
+          var o = document.createElement('canvas'); o.width = o.height = 320; var c = o.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 320, 320);
+          var sw = D / k; c.drawImage(src, iw / 2 - x / k - sw / 2, ih / 2 - y / k - sw / 2, sw, sw, 0, 0, 320, 320);
+          var out = o.toDataURL('image/jpeg', .85); try { var px = c.getImageData(0, 0, 320, 320).data, sum = 0, nn = 0; for (var q = 0; q < px.length; q += 400) { sum += px[q] + px[q + 1] + px[q + 2]; nn += 3 } if (sum / nn < 4) { close(); cancel('This photo looks completely black. Please choose another photo.'); return } } catch (z) { } close(); if (!out || out.length < 200) { cancel('The photo came out blank. Please try again.'); return } ok(out)
+        };
+        draw(); window.__crop = { el: el, set: function (a, b, z) { x = a; y = b; if (z) setK(minK * z); else draw() } };
+      }
+      function handleFile(f) {
+        if (!f) return; dg('file: ' + (f.type || 'no type') + ', ' + Math.round((f.size || 0) / 1024) + ' KB');
+        function bad(m) { say(m, 'bad'); dtl.open = true }
+        if (f.size < 1000) return bad('This file is empty or too small to be a photo. Please choose another photo or take a new one.');
+        if (f.type && !/^image\//i.test(f.type) && !/\.(jpe?g|png|webp|heic|heif|gif|bmp)$/i.test(f.name || '')) return bad('Please choose an image file (JPG or PNG).');
+        if (f.size > 40 * 1024 * 1024) return bad('This photo is too large. Please choose one under 40 MB.');
+        say('Loading photo...', ''); lb.textContent = 'Loading...';
+        loadSrc(f).then(function (src) { lb.textContent = dp ? 'Change photo' : 'Add profile photo'; say('Adjust your photo', ''); openCrop(src, done, function (m) { say(m || (dp ? 'Photo not changed' : 'A profile photo is required'), m ? 'bad' : '') }) }, function (e) {
+          lb.textContent = dp ? 'Change photo' : 'Add profile photo';
+          bad(/hei[cf]/i.test((f.type || '') + (f.name || '')) ? 'HEIC photos are not supported on this device. Please choose a JPG or PNG photo.' : 'This photo could not be opened. Please try another photo (JPG or PNG). Details: ' + (f.type || 'unknown type') + ', ' + Math.round((f.size || 0) / 1024) + ' KB, ' + (e && e.message || ''));
+        });
+      }
+      /* Instagram-style glass sheet: Choose from library / Take photo */
+      function openPicker() {
+        if ($('.sx-psh')) return; dg('photo tapped, sheet opened');
+        var sh = document.createElement('div'); sh.className = 'sx-psh';
+        var ic1 = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.8"/><path d="M21 16l-5-5-8 9"/></svg>', ic2 = '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>';
+        sh.innerHTML = '<div class="sx-pbk"></div><div class="sx-pp"><i class="sx-pg"></i><b>Profile photo</b><div class="sx-prow">' + ic1 + '<span>Choose from library</span><input type="file" accept="image/*" id="sx-pf1" aria-label="Choose from library"></div><div class="sx-prow">' + ic2 + '<span>Take photo</span><input type="file" accept="image/*" capture="user" id="sx-pf2" aria-label="Take photo"></div><button type="button" class="sx-pcn">Cancel</button></div>';
+        document.body.appendChild(sh); requestAnimationFrame(function () { sh.classList.add('on') });
+        function close() { sh.classList.remove('on'); setTimeout(function () { sh.remove() }, 220) }
+        $('.sx-pbk', sh).onclick = $('.sx-pcn', sh).onclick = close;
+        ['sx-pf1', 'sx-pf2'].forEach(function (id) {
+          var i = $('#' + id, sh), busy = false; ['touchstart', 'click'].forEach(function (ev) { i.addEventListener(ev, function () { dg(id === 'sx-pf1' ? 'library tapped' : 'camera tapped') }, { passive: true }) });
+          function go(e) { dg('file event: ' + e.type); var f = i.files && i.files[0]; if (!f || busy) return; busy = true; close(); handleFile(f); setTimeout(function () { try { i.value = '' } catch (z) { } }, 300) }
+          i.onchange = go; i.oninput = go;
+        });
+        window.addEventListener('focus', function onf() { window.removeEventListener('focus', onf); dg('returned to page'); setTimeout(function () { ['sx-pf1', 'sx-pf2'].forEach(function (id) { var i = $('#' + id); if (i && i.files && i.files[0]) i.dispatchEvent(new Event('change')) }) }, 800) });
+      }
+      pv.onclick = openPicker; lb.onclick = openPicker; pv.parentNode.onclick = openPicker;
+    })();
+    Array.prototype.forEach.call(ov.querySelectorAll('.sx-chip'), function (b) { b.onclick = function () { cat = b.getAttribute('data-c'); Array.prototype.forEach.call(ov.querySelectorAll('.sx-chip'), function (x) { x.classList.toggle('on', x === b) }) } });
+    var un = $('#sx-un', ov), unh = $('#sx-unh', ov);
+    un.oninput = function () {
+      un.value = un.value.toLowerCase().replace(/[^a-z0-9_]/g, ''); unOk = false; clearTimeout(tmr);
+      if (un.value.length < 3) { unh.textContent = 'At least 3 characters'; unh.className = 'sx-hint'; return }
+      unh.textContent = 'Checking...'; unh.className = 'sx-hint'; var my = ++seq;
+      tmr = setTimeout(function () { api('/api/social/check?u=' + encodeURIComponent(un.value)).then(function (r) { if (my !== seq) return; if (r.j.available) { unOk = true; unh.textContent = '@' + un.value + ' is available'; unh.className = 'sx-hint ok' } else { unh.textContent = r.j.reason || r.j.error || 'Not available'; unh.className = 'sx-hint bad' } }) }, 350);
+    };
+    if (!edit) try { var _d = localStorage.getItem('sx.dpdraft'); if (_d && /^data:image\//.test(_d)) { dp = _d; $('#sx-dpv', ov).style.backgroundImage = 'url(' + _d + ')'; $('#sx-dpv', ov).textContent = ''; $('#sx-dpb', ov).textContent = 'Change photo'; $('#sx-dph', ov).textContent = 'Photo restored'; $('#sx-dph', ov).className = 'sx-hint ok' } } catch (e) { }
+    $('#sx-save', ov).onclick = function () {
+      var err = $('#sx-err', ov), b = $('#sx-save', ov); err.textContent = '';
+      var body = { name: $('#sx-name', ov).value, username: un.value, dob: $('#sx-dob', ov).value, phone: $('#sx-ph', ov).value, address: $('#sx-ad', ov).value, category: cat, dp: dp };
+      if (!dp && !edit) return err.textContent = 'Add a profile photo';
+      if (!body.name.trim()) return err.textContent = 'Enter your full name';
+      if (!unOk) return err.textContent = 'Choose an available username';
+      if (!body.dob) return err.textContent = 'Select a valid date of birth';
+      if (!body.phone.trim()) return err.textContent = 'Enter your contact number';
+      if (!body.address.trim()) return err.textContent = 'Enter your address';
+      if (!cat) return err.textContent = 'Choose a category';
+      b.disabled = true; b.textContent = 'Saving...';
+      if (edit && !dp) delete body.dp;
+      api('/api/social/profile', body).then(function (r) { b.disabled = false; b.textContent = edit ? 'Save changes' : 'Save and continue'; if (!r.ok) { err.textContent = (r.j.error || 'Could not save. Try again.') + (r.st ? ' (code ' + r.st + ')' : ''); return } try { localStorage.removeItem('sx.dpdraft') } catch (e) { } ov.remove(); gateOpen = false; if (edit) { try { toast('Profile updated') } catch (e) { } refresh(); setTimeout(function () { if (panel) drawPanel() }, 700); return } S.complete = true; S.profile = { username: body.username, mention: true, name: body.name, category: cat, dp: dp }; refresh() });
+    };
+  }
+
+  /* ---------- state ---------- */
+  var poll = null;
+  function sheetOpen() { var s = $('#sheet'); return s && !s.hidden }
+  function boot() {
+    api('/api/auth/me').then(function (r) {
+      var u = r.j && r.j.user; if (!u) { S.me = null; S.complete = false; return }
+      S.me = u; if (S.complete) return;
+      api('/api/social/profile').then(function (p) {
+        S.complete = !!p.j.complete; S.profile = p.j.profile; try { fnSet() } catch (e) { }
+        if (!S.complete) { if (!sheetOpen() && !$('.sx-ov')) openGate() } else refresh();
+      });
+    });
+  }
+  function refresh() {
+    if (!S.complete) return;
+    api('/api/social/lists').then(function (r) { if (!r.ok) return; S.lists = r.j; var n = (r.j.incoming || []).length, d = $('#d-people'); if (d) { var b = d.querySelector('.sx-dot'); if (n) { if (!b) { b = document.createElement('span'); b.className = 'sx-dot'; d.appendChild(b) } b.textContent = n } else if (b) b.remove() } if (panel) drawPanel() });
+  }
+  function addNav() {
+    var nav = $('.dnav'); if (!nav || $('#d-people')) return;
+    var b = document.createElement('button'); b.className = 'dbtn'; b.id = 'd-people';
+    b.innerHTML = '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.7a3.5 3.5 0 010 6.6M18 14.3c2.2.6 3.7 2.5 3.7 5.7"/></svg><span>People</span>';
+    b.onclick = function () { var sc = $('#scrim'); if (sc) sc.click(); if (!S.me) { var a = $('#d-acc'); if (a) a.click(); return } if (!S.complete) { boot(); return } openPanel('contacts') };
+    var anchor = $('#d-conn'); nav.insertBefore(b, anchor || null);
+  }
+
+  /* ---------- People panel ---------- */
+  var panel = null, tab = 'contacts', view = null;
+  function openPanel(t) { tab = t || tab; view = null; if (!panel) { panel = document.createElement('div'); panel.className = 'sx-ov'; panel.id = 'sx-panel'; document.body.appendChild(panel) } drawPanel(); refresh() }
+  function closePanel() { if (panel) { panel.remove(); panel = null } if (typeof barHome === 'function') barHome() }
+  function stat(n, l) { return '<div><b>' + n + '</b><span>' + l + '</span></div>' }
+  function rqRow(p) { return '<div class="sx-row sx-rq">' + avatar(p) + '<div class="sx-who"><b>' + esc(p.name) + '</b><span class="sx-h">@' + esc(p.username) + '</span><small>Wants to connect with you</small></div><div class="sx-acts"><button class="sx-btn sm" data-acc="' + esc(p.username) + '">Accept</button><button class="sx-btn sec sm" data-rem="' + esc(p.username) + '">Decline</button></div></div>' }
+  var vtab = 'about';
+  function avb(p) { return '<span class="sx-ring"><span class="sx-av sx-avb"' + (p && p.dp ? ' style="background-image:url(' + esc(p.dp) + ')"' : '') + '>' + (p && p.dp ? '' : esc(((p && p.name) || '?').charAt(0).toUpperCase())) + '</span></span>' }
+  function igHead(p, stats) {
+    return '<div class="sx-ig">' + avb(p) + '<div class="sx-igr"><div class="sx-ign">' + esc(p.name || '') + '</div><div class="sx-igu">@' + esc(p.username || '') + '</div><span class="sx-pill">' + esc(p.category || 'member') + '</span></div></div>' +
+      '<div class="sx-stats sx-igs">' + stats + '</div>';
+  }
+  var TI = { about: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>', friends: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 010 6.4M18 14.4c2.2.7 3.5 2.6 3.5 5.6"/></svg>', req: '<svg viewBox="0 0 24 24"><path d="M3 7l9 6 9-6M4 5h16a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z"/></svg>', find: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5l-4.2-4.2"/></svg>', chat: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>' };
+  function tabsHtml(list, cur, attr, badge) {
+    return '<div class="sx-tabs sx-igt">' + list.map(function (t) { return '<button class="sx-tab' + (cur === t[0] ? ' on' : '') + '" ' + attr + '="' + t[0] + '" aria-label="' + t[1] + '">' + TI[t[2]] + '<span>' + t[1] + '</span>' + (t[0] === 'requests' && badge ? '<i class="sx-n">' + badge + '</i>' : '') + '</button>' }).join('') + '</div>';
+  }
+  function drawPanel() {
+    if (!panel) return; var L = S.lists, inc = L.incoming || [], con = L.contacts || [], out = L.outgoing || [], P = S.profile || {};
+    var h = '<div class="sx-card">';
+    if (view) {
+      var msgs = lsGet(view.username), kv = function (l, v) { return '<div class="sx-kv"><span>' + l + '</span><span>' + (v ? esc(v) : 'Not shared') + '</span></div>' };
+      h += '<div class="sx-top"><button class="sx-x" id="sx-back" aria-label="Back">&larr;</button><b>@' + esc(view.username) + '</b><button class="sx-x" id="sx-close" aria-label="Close">&times;</button></div>' +
+        igHead(view, stat(msgs.length, 'AI messages') + stat('Friends', 'Status')) +
+        '<div class="sx-btns"><button class="sx-btn" id="sx-msg">Message</button><button class="sx-btn sec" id="sx-chat">Ask AI</button><button class="sx-btn sec" id="sx-rm">Remove</button></div>' +
+        tabsHtml([['about', 'About', 'about'], ['chat', 'AI chat', 'chat']], vtab, 'data-vt');
+      if (vtab === 'about') h += '<div class="sx-sec">Public details</div>' + kv('Name', view.name) + kv('Username', '@' + view.username) + kv('Category', view.category) + kv('Email', view.email) + '<div class="sx-note2">Birthday, phone and address are private and never shown to others.</div>';
+      else h += '<div class="sx-sec">Recent messages</div>' + (msgs.length ? msgs.slice(-5).map(bub).join('').replace(/class="sx-m /g, 'class="sx-m sx-mp ') : '<div class="sx-empty"><i>&#128172;</i>No messages yet.</div>') + '<div class="sx-pad" style="margin-top:12px"><button class="sx-btn" id="sx-msg2">Open chat</button></div>';
+      panel.innerHTML = h + '</div>'; bindPanel(); bindIg(); return;
+    }
+    var ab = function (l, v) { return '<div class="sx-kv"><span>' + l + '</span><span>' + (v ? esc(v) : 'Not added') + '</span></div>' };
+    h += '<div class="sx-top"><b style="text-align:left;padding-left:8px"><button id="sx-sw" class="sx-swb" aria-label="Switch account">' + esc(P.username || 'profile') + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#262626" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></b><button class="sx-x sx-hb" id="sx-menu" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#262626" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><button class="sx-x" id="sx-close" aria-label="Close">&times;</button></div>' +
+      igHead(P, stat(con.length, 'Friends') + stat(inc.length, 'Requests') + stat(out.length, 'Pending')) +
+      '<div class="sx-btns"><button class="sx-btn sec" id="sx-editp">Edit profile</button><button class="sx-btn sec" id="sx-share">Share profile</button><button class="sx-btn sec" id="sx-addf">Add friends</button></div>' +
+      tabsHtml([['about', 'About', 'about'], ['contacts', 'Friends', 'friends'], ['requests', 'Requests', 'req'], ['find', 'Find', 'find']], tab, 'data-t', inc.length) + '<div class="sx-list">';
+    if (tab === 'about') h += '<div class="sx-sec">Private details &middot; only you can see these</div>' + ab('Email', P.email || (S.me && S.me.email)) + ab('Contact number', P.phone) + ab('Address', P.address) + ab('Birthday', P.dob) +
+      '<div class="sx-sec">Privacy</div><div class="sx-sw"><span>Let people find me and @mention me by <b>@' + esc(P.username || '') + '</b></span><input type="checkbox" id="sx-mt"' + (P.mention === false ? '' : ' checked') + '></div><div class="sx-note2">Friends only see your name, photo, category and email. Birthday, phone and address stay private.</div>';
+    if (tab === 'contacts') h += con.length ? con.map(function (p) { return '<div class="sx-row" data-open="' + esc(p.username) + '" style="cursor:pointer">' + avatar(p) + '<div class="sx-who"><b>' + esc(p.name) + '</b><small>@' + esc(p.username) + ' &middot; <span style="text-transform:capitalize">' + esc(p.category || '') + '</span></small></div><div class="sx-acts"><button class="sx-btn sec sm" data-ask="' + esc(p.username) + '">Ask AI</button></div></div>' }).join('') : '<div class="sx-empty"><i>&#128100;</i>No contacts yet.<br>Go to Find, search a username and send a request.</div>';
+    if (tab === 'requests') {
+      h += inc.length ? '<div class="sx-sec">Requests &middot; ' + inc.length + '</div>' + inc.map(rqRow).join('') : '<div class="sx-empty"><i>&#128236;</i>No new requests.</div>';
+      if (out.length) h += '<div class="sx-sec">Sent requests</div>' + out.map(function (p) { return '<div class="sx-row">' + avatar(p) + '<div class="sx-who"><b>' + esc(p.name) + '</b><small>@' + esc(p.username) + ' &middot; pending</small></div><div class="sx-acts"><button class="sx-btn sec sm" data-rem="' + esc(p.username) + '">Cancel</button></div></div>' }).join('');
+    }
+    if (tab === 'find') h += '<div class="sx-srch"><input id="sx-q" placeholder="Search by exact @username" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div id="sx-res"></div>';
+    panel.innerHTML = h + '</div></div>'; bindPanel(); bindIg();
+  }
+  function menuClose() { var m = document.getElementById('sx-mn'); if (m) m.remove() }
+  function openMenu() {
+    menuClose(); var P = S.profile || {};
+    var I = function (d) { return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#262626" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>' };
+    var items = [
+      ['General', 'General', I('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')],
+      ['Connections', 'Plugins', I('<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>')],
+      ['Appearance', 'Appearance', I('<circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="#262626"/>')],
+      ['Personalization', 'Personalization', I('<path d="M12 3l2.4 5.6 6.1.5-4.6 4 1.4 6-5.3-3.2L6.7 19l1.4-6-4.6-4 6.1-.5z"/>')],
+      ['Data controls', 'Data controls', I('<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>')],
+      ['Archived chats', 'Archived chats', I('<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/>')],
+      ['Personalization', 'Memory', I('<path d="M9 3a4 4 0 0 0-4 4 4 4 0 0 0-2 4 4 4 0 0 0 2 3.5A4 4 0 0 0 9 19a3 3 0 0 0 3 2V3a3 3 0 0 0-3 0zM15 3a4 4 0 0 1 4 4 4 4 0 0 1 2 4 4 4 0 0 1-2 3.5A4 4 0 0 1 15 19a3 3 0 0 1-3 2"/>')]
+    ];
+    var m = document.createElement('div'); m.id = 'sx-mn'; m.className = 'sx-fp';
+    m.innerHTML = '<div class="sx-fph"><button class="sx-fb" id="sx-fb" aria-label="Back"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#262626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><b>Settings and activity</b><span class="sx-fb"></span></div><div class="sx-fl">' +
+      items.map(function (it, i) { return '<button class="sx-mi" data-i="' + i + '">' + it[2] + '<span>' + it[1] + '</span></button>' }).join('') +
+      '<div class="sx-fsep"></div><button class="sx-mi sx-red" data-lo="1"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e0245e" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>Log out</span></button></div>';
+    document.body.appendChild(m);
+    m.querySelector('#sx-fb').onclick = menuClose;
+    Array.prototype.forEach.call(m.querySelectorAll('.sx-mi'), function (b) {
+      b.onclick = function () {
+        if (b.getAttribute('data-lo')) { logoutSheet(); return }
+        var it = items[+b.getAttribute('data-i')]; menuClose(); ovClose(); setTab('home');
+        if (window.openSettings) window.openSettings(it[0]);
+      };
+    });
+  }
+  function logoutSheet(sw) {
+    menuClose(); var P = S.profile || {}, nm = P.username || (S.me && S.me.name) || 'your account';
+    var m = document.createElement('div'); m.id = 'sx-mn';
+    m.innerHTML = '<div class="sx-mscr"></div><div class="sx-msh"><span class="sx-pg"></span><div class="sx-lt">' + (sw ? 'Switch account' : 'Log out from @' + esc(nm) + '?') + '</div><div class="sx-ls">' + (sw ? 'DAX keeps one account signed in on this device. Log out to sign in with another account. Your chats and memory stay saved.' : 'Your chats and memory stay saved on your account.') + '</div><button class="sx-lb sx-lbr" id="sx-lo">Log out</button><button class="sx-lb" id="sx-lc">Cancel</button></div>';
+    document.body.appendChild(m);
+    m.querySelector('.sx-mscr').onclick = menuClose; m.querySelector('#sx-lc').onclick = menuClose;
+    m.querySelector('#sx-lo').onclick = function () { var b = this; b.disabled = true; b.textContent = 'Logging out...'; fetch('/api/auth/logout', { method: 'POST' }).then(function () { location.reload() }).catch(function () { b.disabled = false; b.textContent = 'Log out'; try { toast('Could not log out. Check your connection.') } catch (e) { } }) };
+  }
+  function bindIg() {
+    var P = S.profile || {};
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-vt]'), function (b) { b.onclick = function () { vtab = b.getAttribute('data-vt'); drawPanel() } });
+    function toMsg() { var v = view; if (!v) return; ovClose(); setTab('chat'); drawThread(v) }
+    var m1 = $('#sx-msg', panel); if (m1) m1.onclick = toMsg; var m2 = $('#sx-msg2', panel); if (m2) m2.onclick = toMsg;
+    var sh = $('#sx-share', panel); if (sh) sh.onclick = function () { var txt = 'Find me on DAX: @' + (P.username || ''), b = sh; if (navigator.share) { navigator.share({ title: 'DAX', text: txt, url: location.origin }).catch(function () { }) } else if (navigator.clipboard) { navigator.clipboard.writeText(txt + ' ' + location.origin).then(function () { b.textContent = 'Link copied'; setTimeout(function () { b.textContent = 'Share profile' }, 1600) }) } };
+    var mn = $('#sx-menu', panel); if (mn) mn.onclick = openMenu; var swb = $('#sx-sw', panel); if (swb) swb.onclick = function () { logoutSheet(true) };
+    var ep = $('#sx-editp', panel); if (ep) ep.onclick = function () { openGate(true) };
+    var cu = $('#sx-copyu', panel); if (cu) cu.onclick = function () { var b = cu; if (navigator.clipboard) navigator.clipboard.writeText('@' + (P.username || '')).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy username' }, 1600) }) };
+    var af = $('#sx-addf', panel); if (af) af.onclick = function () { tab = 'find'; drawPanel() };
+  }
+  function bindPanel() {
+    var c = $('#sx-close', panel); if (c) c.onclick = closePanel;
+    var bk = $('#sx-back', panel); if (bk) bk.onclick = function () { view = null; vtab = 'about'; drawPanel() };
+    var ch = $('#sx-chat', panel); if (ch) ch.onclick = function () { var u = view.username; closePanel(); var i = $('#in'); if (i) { i.value = '@' + u + ' '; i.focus(); i.dispatchEvent(new Event('input')) } };
+    var rm = $('#sx-rm', panel); if (rm) rm.onclick = function () { if (!confirm('Remove @' + view.username + ' from your contacts?')) return; api('/api/social/remove', { username: view.username }).then(function () { view = null; tab = 'contacts'; refresh(); drawPanel() }) };
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-ask]'), function (b) { b.onclick = function (e) { e.stopPropagation(); var u = b.getAttribute('data-ask'); closePanel(); var i = $('#in'); if (i) { i.value = '@' + u + ' '; i.focus(); i.dispatchEvent(new Event('input')) } } });
+    var mt = $('#sx-mt', panel); if (mt) mt.onchange = function () { api('/api/social/mention', { on: mt.checked }).then(function (r) { if (r.ok && S.profile) S.profile.mention = r.j.mention }) };
+    Array.prototype.forEach.call(panel.querySelectorAll('.sx-tab'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); drawPanel() } });
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-open]'), function (r) { r.onclick = function () { var u = r.getAttribute('data-open'); var p = (S.lists.contacts || []).filter(function (x) { return x.username === u })[0]; if (p) { view = p; drawPanel() } } });
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-acc]'), function (b) { b.onclick = function () { b.disabled = true; api('/api/social/accept', { username: b.getAttribute('data-acc') }).then(function () { refresh() }) } });
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-rem]'), function (b) { b.onclick = function () { b.disabled = true; api('/api/social/remove', { username: b.getAttribute('data-rem') }).then(function () { refresh() }) } });
+    var q = $('#sx-q', panel); if (q) { var t = null; q.oninput = function () { clearTimeout(t); t = setTimeout(function () { doFind(q.value) }, 350) }; q.focus() }
+  }
+  function doFind(v) {
+    var box = $('#sx-res', panel); if (!box) return; v = String(v || '').trim().replace(/^@/, '').toLowerCase();
+    if (v.length < 3) { box.innerHTML = '<div class="sx-empty">Enter the full username (at least 3 characters).</div>'; return }
+    api('/api/social/find?q=' + encodeURIComponent(v)).then(function (r) {
+      if (!$('#sx-res', panel)) return; var p = r.j.results && r.j.results[0];
+      if (!p) { box.innerHTML = '<div class="sx-empty">No user found with this username.</div>'; return }
+      var act = p.state === 'contact' ? '<small>Contact</small>' : p.state === 'sent' ? '<small>Requested</small>' : p.state === 'incoming' ? '<button class="sx-btn sm" data-fa="1">Accept</button>' : '<button class="sx-btn sm" data-fr="1">Send request</button>';
+      box.innerHTML = '<div class="sx-row">' + avatar(p) + '<div class="sx-who"><b>' + esc(p.name) + '</b><small>@' + esc(p.username) + '</small></div><div class="sx-acts">' + act + '</div></div>';
+      var b = box.querySelector('[data-fr]'); if (b) b.onclick = function () { b.disabled = true; api('/api/social/request', { username: p.username }).then(function (x) { b.outerHTML = '<small>' + (x.ok ? (x.j.state === 'contact' ? 'Connected' : 'Request sent') : esc(x.j.error || 'Failed')) + '</small>'; refresh() }) };
+      var a = box.querySelector('[data-fa]'); if (a) a.onclick = function () { a.disabled = true; api('/api/social/accept', { username: p.username }).then(function () { a.outerHTML = '<small>Connected</small>'; refresh() }) };
+    });
+  }
+
+  /* ---------- @mention ---------- */
+  var pop = null, popIdx = 0, popList = [];
+  function hidePop() { if (pop) { pop.remove(); pop = null } }
+  function onInput() {
+    var i = $('#in'); if (!i || !S.complete) return hidePop();
+    var before = i.value.slice(0, i.selectionStart || 0), m = /(?:^|\s)@([a-z0-9_]*)$/i.exec(before); if (!m) return hidePop();
+    var q = m[1].toLowerCase(); popList = (S.lists.contacts || []).filter(function (p) { return p.username.indexOf(q) === 0 || p.name.toLowerCase().indexOf(q) === 0 }).slice(0, 5);
+    if (!popList.length) return hidePop(); popIdx = 0;
+    if (!pop) { pop = document.createElement('div'); pop.id = 'sx-pop'; document.body.appendChild(pop) }
+    var r = i.getBoundingClientRect(); pop.style.bottom = (window.innerHeight - r.top + 8) + 'px'; pop.style.left = Math.max(12, r.left) + 'px'; pop.style.right = 'auto'; pop.style.width = Math.min(380, window.innerWidth - 24) + 'px';
+    pop.innerHTML = popList.map(function (p, k) { return '<button type="button" class="sx-pi' + (k === 0 ? ' on' : '') + '" data-k="' + k + '">' + avatar(p) + '<span class="sx-who"><b>' + esc(p.name) + '</b><small>@' + esc(p.username) + '</small></span></button>' }).join('');
+    Array.prototype.forEach.call(pop.querySelectorAll('.sx-pi'), function (b) { b.onmousedown = b.ontouchstart = function (e) { e.preventDefault(); pick(+b.getAttribute('data-k')) } });
+  }
+  function pick(k) {
+    var p = popList[k], i = $('#in'); if (!p || !i) return; var pos = i.selectionStart || 0, before = i.value.slice(0, pos), after = i.value.slice(pos);
+    before = before.replace(/@[a-z0-9_]*$/i, '@' + p.username + ' '); i.value = before + after; i.setSelectionRange(before.length, before.length); hidePop(); i.focus(); i.dispatchEvent(new Event('input'));
+  }
+  function mentionOf(txt) {
+    if (!S.complete) return null; var re = /(^|\s)@([a-z0-9_]{3,20})(?![a-z0-9_])/gi, m;
+    while ((m = re.exec(txt || ''))) { var h = m[2].toLowerCase(); var ok = (S.lists.contacts || []).filter(function (p) { return p.username === h })[0]; if (ok) { var t = ((txt || '').slice(0, m.index) + ' ' + (txt || '').slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(); return { to: ok, text: t || ('@' + h) } } }
+    return null;
+  }
+  function addBubble(cls, html) { var box = $('#msgs'); if (!box) return null; document.body.classList.remove('home'); var d = document.createElement('div'); d.className = 'm ' + cls; d.innerHTML = html; box.appendChild(d); var ch = $('#chat'); if (ch) ch.scrollTop = ch.scrollHeight; return d }
+  function sendMention(mn) {
+    var i = $('#in'); var orig = i.value.trim(); i.value = ''; i.style.height = 'auto'; hidePop();
+    addBubble('user', '<div class="bub">' + esc(orig) + '</div>');
+    var bot = addBubble('bot', '<div class="body"><span class="sx-tag">@' + esc(mn.to.username) + "'s AI</span><div class=\"sx-bd\">...</div></div>");
+    api('/api/social/ask', { username: mn.to.username, message: mn.text }).then(function (r) {
+      var el = bot && bot.querySelector('.sx-bd'); if (!el) return;
+      el.textContent = r.ok ? (r.j.reply || '(no reply)') : (r.j.error || 'Failed');
+      var ch = $('#chat'); if (ch) ch.scrollTop = ch.scrollHeight;
+    });
+  }
+  function hook() {
+    var i = $('#in'), s = $('#send'); if (!i || !s || i.__sx) return; i.__sx = 1;
+    i.addEventListener('input', onInput); i.addEventListener('blur', function () { setTimeout(hidePop, 150) });
+    i.addEventListener('keydown', function (e) {
+      if (pop) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); popIdx = (popIdx + (e.key === 'ArrowDown' ? 1 : popList.length - 1)) % popList.length; Array.prototype.forEach.call(pop.querySelectorAll('.sx-pi'), function (b, k) { b.classList.toggle('on', k === popIdx) }); return } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pick(popIdx); return } if (e.key === 'Escape') { hidePop(); return } }
+      if (e.key === 'Enter' && !e.shiftKey && !/Android|iPhone/i.test(navigator.userAgent)) { var mn = mentionOf(i.value); if (mn) { e.preventDefault(); e.stopImmediatePropagation(); sendMention(mn) } }
+    }, true);
+    s.addEventListener('click', function (e) { var mn = mentionOf(i.value); if (mn) { e.preventDefault(); e.stopImmediatePropagation(); sendMention(mn) } }, true);
+  }
+
+  function start() { addNav(); hook(); boot(); setInterval(function () { addNav(); hook(); if (!S.complete) boot(); else refresh() }, 45000); setInterval(function () { if (!S.complete) boot() }, 6000) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(start, 400) }); else setTimeout(start, 400);
+
+  /* ===== floating bottom bar (mobile) ===== */
+  var bar = null, barOn = 'home', fview = null;
+  var IC = {
+    home: '<svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>',
+    hist: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 108.5-8.5A8.5 8.5 0 005.8 6M3.5 3.5V7H7M12 7.5V12l3 2"/></svg>',
+    chat: '<svg viewBox="0 0 24 24"><path d="M21.5 2.5L10.5 13.5M21.5 2.5l-7 19-4-8.5-8.5-4z"/></svg>',
+    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5l-4.2-4.2"/></svg>'
+  };
+  var TABS = [['home', 'Home'], ['hist', 'Chat history'], ['chat', 'Friends'], ['search', 'Search friends'], ['me', 'Your profile']];
+  function lsKey(u) { return 'sx.fc.' + ((S.profile && S.profile.username) || (S.me && S.me.username) || 'me') + '.' + u }
+  function lsGet(u) { try { return JSON.parse(localStorage.getItem(lsKey(u)) || '[]') } catch (e) { return [] } }
+  function lsSet(u, a) { try { localStorage.setItem(lsKey(u), JSON.stringify(a.slice(-60))) } catch (e) { } }
+  function ovClose() { ['sx-v-hist', 'sx-v-friends', 'sx-v-search'].forEach(function (id) { var e = document.getElementById(id); if (e) e.remove() }); fview = null; if (panel) { panel.remove(); panel = null } }
+  function setTab(n) {
+    barOn = n; if (!bar) return; var idx = 0;
+    Array.prototype.forEach.call(bar.querySelectorAll('.sx-bt'), function (b, i) { var on = b.getAttribute('data-n') === n; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); if (on) idx = i });
+    var ind = $('.sx-bi', bar); if (ind) ind.style.transform = 'translateX(' + (idx * 100) + '%)';
+  }
+  function barHome() { setTab('home') }
+  function needAcct() { if (!S.me) { var a = $('#d-acc'); if (a) a.click(); return true } if (!S.complete) { boot(); return true } return false }
+  function ovMake(id, inner) {
+    ovClose(); var o = document.createElement('div'); o.className = 'sx-ov sx-vo'; o.id = id; o.innerHTML = '<div class="sx-card">' + inner + '</div>'; document.body.appendChild(o); return o;
+  }
+  function go(n) {
+    if (n === 'home') { ovClose(); setTab('home'); return }
+    if ((n === 'chat' || n === 'search' || n === 'me') && needAcct()) return;
+    setTab(n);
+    if (n === 'hist') drawHist(); else if (n === 'chat') drawFriends(); else if (n === 'search') drawSearch(); else { ovClose(); tab = 'about'; openPanel('about') }
+  }
+  function topBar(t, right) { return '<div class="sx-top"><span style="width:38px"></span><b>' + t + '</b>' + (right || '<span style="width:38px"></span>') + '</div>' }
+  var IBX = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5l-4.2-4.2"/></svg>';
+  function ago(ts) { if (!ts) return ''; var s = Math.max(0, (Date.now() - ts) / 1000); return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd' }
+  S.dmu = {}; function unGet(u) { if (S.dmu && S.dmu[u] > 0) return true; try { return localStorage.getItem(lsKey(u) + '.un') === '1' } catch (e) { return false } }
+  function unSet(u, v) { try { if (v) localStorage.setItem(lsKey(u) + '.un', '1'); else localStorage.removeItem(lsKey(u) + '.un') } catch (e) { } }
+  function inboxHead(title, rightIcon, rid) { return '<div class="sx-inh"><b>' + title + '</b><button type="button" class="sx-inb" id="' + rid + '" aria-label="' + (rid === 'sx-hnew' ? 'New chat' : 'Find friends') + '">' + rightIcon + '</button></div>' }
+  function drawHist() {
+    var items = Array.prototype.slice.call(document.querySelectorAll('#hist .h1')), data = null, fl = 'all';
+    try { if (typeof chats !== 'undefined' && Array.isArray(chats)) data = chats } catch (e) { }
+    var o = ovMake('sx-v-hist', inboxHead('Chats', '<svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>', 'sx-hnew') +
+      '<div class="sx-isr">' + IBX + '<input id="sx-hq" placeholder="Search or ask DAX" autocomplete="off"></div>' +
+      '<div class="sx-pills" id="sx-hp"><button type="button" class="on" data-f="all">All</button><button type="button" data-f="pin">Pinned</button></div><div class="sx-list" id="sx-hl"></div>');
+    function paint() {
+      var q = ($('#sx-hq', o).value || '').toLowerCase(), box = $('#sx-hl', o), h = '', n = 0;
+      items.forEach(function (el, i) {
+        var s = el.querySelector('span'), raw = s ? s.textContent : el.textContent, pin = raw.indexOf('\ud83d\udccc') >= 0, ttl = raw.replace('\ud83d\udccc', '').trim();
+        if (fl === 'pin' && !pin) return; var c = null, pv = ''; if (data) { var id = el.getAttribute('data-id'); for (var k = 0; k < data.length; k++) if (data[k].id === id) c = data[k] }
+        if (c && c.m && c.m.length) { var m = c.m[c.m.length - 1], tx = String((m && m.content) || (m && m.task) || '').replace(/\s+/g, ' ').trim(); pv = (m && m.role === 'user' ? 'You: ' : '') + tx.slice(0, 70) }
+        if (q && (ttl + ' ' + pv).toLowerCase().indexOf(q) < 0) return; n++; var cur = el.classList.contains('on');
+        h += '<div class="sx-row sx-ir' + (cur ? ' cur' : '') + '" data-i="' + i + '"><span class="sx-ring"><span class="sx-av sx-avb sx-ia"><img src="logo.png" alt=""></span></span><div class="sx-who"><b>' + esc(ttl) + '</b><small>' + (cur ? 'Current chat' + (pv ? ' &middot; ' : '') : '') + esc(pv || (cur ? '' : 'No messages yet')) + '</small></div>' + (pin ? '<span class="sx-pn">&#128204;</span>' : '') + '</div>';
+      });
+      box.innerHTML = n ? h : '<div class="sx-empty"><i>&#128172;</i>' + (items.length ? 'No chats match.' : 'No chats yet. Tap the pencil to start one.') + '</div>';
+      Array.prototype.forEach.call(box.querySelectorAll('[data-i]'), function (r) { r.onclick = function () { var el = items[+r.getAttribute('data-i')]; ovClose(); setTab('home'); if (el) el.click() } });
+    }
+    paint(); $('#sx-hq', o).oninput = paint;
+    Array.prototype.forEach.call(o.querySelectorAll('#sx-hp button'), function (b) { b.onclick = function () { fl = b.getAttribute('data-f'); Array.prototype.forEach.call(o.querySelectorAll('#sx-hp button'), function (x) { x.classList.toggle('on', x === b) }); paint() } });
+    $('#sx-hnew', o).onclick = function () { ovClose(); setTab('home'); var b = $('#new'); if (b) b.click() };
+  }
+  var ffl = 'chats';
+  function drawFriends() {
+    var L = S.lists || {}, con = L.contacts || [], inc = L.incoming || [];
+    var o = ovMake('sx-v-friends', inboxHead('Friends', IBX, 'sx-fsr') + '<div class="sx-isr">' + IBX + '<input id="sx-fq" placeholder="Search friends" autocomplete="off"></div>' +
+      '<div class="sx-pills" id="sx-fp"><button type="button" data-f="chats">Chats</button><button type="button" data-f="req">Requests' + (inc.length ? ' <i>' + inc.length + '</i>' : '') + '</button></div><div class="sx-list" id="sx-fl"></div>');
+    function paint() {
+      var q = ($('#sx-fq', o).value || '').toLowerCase(), box = $('#sx-fl', o), h = '';
+      Array.prototype.forEach.call(o.querySelectorAll('#sx-fp button'), function (x) { x.classList.toggle('on', x.getAttribute('data-f') === ffl) });
+      if (ffl === 'req') {
+        h = inc.length ? inc.map(rqRow).join('') : '<div class="sx-empty"><i>&#128236;</i>No new requests.</div>';
+      } else {
+        var rows = con.filter(function (p) { return !q || (p.name + ' ' + p.username).toLowerCase().indexOf(q) >= 0 }).map(function (p) { var m = lsGet(p.username), last = m[m.length - 1]; return { p: p, last: last, ts: last && last.ts || 0, un: unGet(p.username) } });
+        rows.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0) });
+        h = rows.length ? rows.map(function (r) { var p = r.p, last = r.last; return '<div class="sx-row sx-ir' + (r.un ? ' unr' : '') + '" data-f="' + esc(p.username) + '">' + avatar(p) + '<div class="sx-who"><b>' + esc(p.name) + '</b><small>' + (last ? esc((last.r === 'u' ? 'You: ' : '') + last.t.slice(0, 60)) + (last.ts ? ' &middot; ' + ago(last.ts) : '') : 'Say hi to @' + esc(p.username) + "'s AI") + '</small></div>' + (r.un ? '<span class="sx-udot"></span>' : '') + '</div>' }).join('') :
+          '<div class="sx-empty"><i>&#128101;</i>' + (con.length ? 'No friends match.' : 'No friends yet.<br>Tap the search icon to find people by username.') + '</div>';
+      }
+      box.innerHTML = h;
+      Array.prototype.forEach.call(box.querySelectorAll('[data-f]'), function (r) { r.onclick = function () { var u = r.getAttribute('data-f'); var p = con.filter(function (x) { return x.username === u })[0]; if (p) drawThread(p) } });
+      Array.prototype.forEach.call(box.querySelectorAll('[data-acc]'), function (b) { b.onclick = function () { b.disabled = true; api('/api/social/accept', { username: b.getAttribute('data-acc') }).then(function () { refresh(); setTimeout(drawFriends, 400) }) } });
+      Array.prototype.forEach.call(box.querySelectorAll('[data-rem]'), function (b) { b.onclick = function () { b.disabled = true; api('/api/social/remove', { username: b.getAttribute('data-rem') }).then(function () { refresh(); setTimeout(drawFriends, 400) }) } });
+    }
+    paint(); $('#sx-fq', o).oninput = paint;
+    Array.prototype.forEach.call(o.querySelectorAll('#sx-fp button'), function (b) { b.onclick = function () { ffl = b.getAttribute('data-f'); paint() } });
+    $('#sx-fsr', o).onclick = function () { go('search') };
+  }
+  function bub(m) { return '<div class="sx-m ' + (m.r === 'u' ? 'me' : 'ai') + (m.e ? ' err' : '') + '">' + esc(m.t) + '</div>' }
+  function drawAiThread(p) {
+    fview = p.username; unSet(p.username, 0); var msgs = lsGet(p.username);
+    var o = ovMake('sx-v-friends', '<div class="sx-top"><button class="sx-x" id="sx-tb" aria-label="Back">&larr;</button><div class="sx-th">' + avatar(p) + '<div><b>' + esc(p.name) + '</b><small>@' + esc(p.username) + '</small></div></div><span style="width:38px"></span></div>' +
+      '<div class="sx-tnote">You are chatting with @' + esc(p.username) + "'s AI assistant. It only knows their public profile. Your messages stay private to you and are not shown to them.</div>" +
+      '<div class="sx-tm" id="sx-tm"></div><form class="sx-tc" id="sx-tf"><input id="sx-ti" placeholder="Message @' + esc(p.username) + "'s AI\" autocomplete=\"off\" maxlength=\"1000\"><button class=\"sx-send\" type=\"submit\" aria-label=\"Send\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg></button></form>");
+    var box = $('#sx-tm', o);
+    function paint() { box.innerHTML = msgs.length ? msgs.map(bub).join('') : '<div class="sx-empty"><i>&#128075;</i>Say hi to @' + esc(p.username) + "'s AI.<br>Ask about their work, interests or public details.</div>"; box.scrollTop = box.scrollHeight }
+    paint(); $('#sx-tb', o).onclick = drawFriends;
+    $('#sx-tf', o).onsubmit = function (e) {
+      e.preventDefault(); var i = $('#sx-ti', o), t = i.value.trim(); if (!t) return; i.value = '';
+      msgs.push({ r: 'u', t: t, ts: Date.now() }); lsSet(p.username, msgs); paint();
+      var wait = document.createElement('div'); wait.className = 'sx-m ai typing'; wait.innerHTML = '<i></i><i></i><i></i>'; box.appendChild(wait); box.scrollTop = box.scrollHeight;
+      api('/api/social/ask', { username: p.username, message: t }).then(function (r) {
+        if (fview !== p.username) { msgs.push(r.ok ? { r: 'b', t: r.j.reply || '(no reply)', ts: Date.now() } : { r: 'b', t: r.j.error || 'Something went wrong. Please try again.', e: 1 }); lsSet(p.username, msgs.filter(function (x) { return !x.e })); if (r.ok) { unSet(p.username, 1); barUpdate() } return }
+        msgs.push(r.ok ? { r: 'b', t: r.j.reply || '(no reply)', ts: Date.now() } : { r: 'b', t: r.j.error || 'Something went wrong. Please try again.', e: 1 }); lsSet(p.username, msgs.filter(function (x) { return !x.e })); paint();
+      });
+    };
+  }
+
+  var dmPoll = null;
+  function dmTime(ts) { try { return new Date(ts).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }).toUpperCase() } catch (e) { return '' } }
+  function drawThread(p) {
+    fview = p.username; unSet(p.username, 0); var msgs = [], last = '', replyTo = null, un = p.username;
+    var o = ovMake('sx-v-friends', '<div class="sx-top sx-dmh"><button class="sx-x" id="sx-tb" aria-label="Back">&larr;</button><div class="sx-th">' + avatar(p) + '<div><b>' + esc(p.name) + '</b><small>@' + esc(p.username) + '</small></div></div><button class="sx-aib" id="sx-ai" aria-label="Ask their AI">Ask AI</button></div>' +
+      '<div class="sx-tm" id="sx-tm"></div><div class="sx-rpb" id="sx-rpb" hidden></div><form class="sx-tc sx-dmc" id="sx-tf"><input id="sx-ti" placeholder="Message..." autocomplete="off" maxlength="2000"><button class="sx-send" type="submit" aria-label="Send">Send</button></form>');
+    fview = un;
+    var box = $('#sx-tm', o), ti = $('#sx-ti', o), snd = $('.sx-send', o);
+    function sync() { snd.style.display = ti.value.trim() ? 'block' : 'none' } ti.oninput = sync; sync();
+    function paint(force) {
+      var sig = JSON.stringify(msgs); if (sig === last && !force) return; last = sig;
+      var near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+      var pins = msgs.filter(function (m) { return m.pin });
+      box.innerHTML = (pins.length ? '<div class="sx-pinb">&#128204; ' + esc(pins[pins.length - 1].t.slice(0, 80)) + '</div>' : '') + (msgs.length ? msgs.map(function (m) {
+        var rx = {}; (m.rx || []).forEach(function (r) { rx[r.e] = (rx[r.e] || 0) + 1 });
+        return '<div class="sx-dm ' + (m.me ? 'me' : 'them') + '" data-id="' + m.id + '">' + (m.fw ? '<small class="sx-fwd">Forwarded</small>' : '') + (m.re ? '<div class="sx-q">' + esc(m.re.t) + '</div>' : '') + esc(m.t) + (m.pin ? ' <i class="sx-pn">&#128204;</i>' : '') +
+          (Object.keys(rx).length ? '<span class="sx-rx">' + Object.keys(rx).map(function (e) { return e + (rx[e] > 1 ? rx[e] : '') }).join(' ') + '</span>' : '') + '</div>';
+      }).join('') : '<div class="sx-empty"><i>&#128075;</i>Say hi to ' + esc(p.name) + '.<br>Only you two can see this chat.</div>');
+      if (near || force) box.scrollTop = box.scrollHeight;
+    }
+    function load(force) { api('/api/social/dm/list?u=' + encodeURIComponent(un)).then(function (r) { if (!document.getElementById('sx-tm') || fview !== un) return; if (r.ok) { msgs = r.j.messages || []; paint(force); S.dmu[un] = 0 } else if (force) box.innerHTML = '<div class="sx-empty">' + esc(r.j.error || 'Could not load messages') + '</div>' }) }
+    load(true); if (dmPoll) clearInterval(dmPoll); dmPoll = setInterval(function () { if (!document.getElementById('sx-tm') || fview !== un) { clearInterval(dmPoll); dmPoll = null; return } if (!document.querySelector('#sx-lp')) load(false) }, 3000);
+    $('#sx-tb', o).onclick = function () { clearInterval(dmPoll); dmPoll = null; drawFriends() };
+    $('#sx-ai', o).onclick = function () { clearInterval(dmPoll); dmPoll = null; drawAiThread(p) };
+    function setReply(m) { replyTo = m; var b = $('#sx-rpb', o); if (!m) { b.hidden = true; return } b.hidden = false; b.innerHTML = '<span>Replying to <b>' + (m.me ? 'yourself' : esc(p.name)) + '</b><br><em>' + esc(m.t.slice(0, 70)) + '</em></span><button type="button" aria-label="Cancel reply">&times;</button>'; b.querySelector('button').onclick = function () { setReply(null) }; ti.focus() }
+    $('#sx-tf', o).onsubmit = function (e) {
+      e.preventDefault(); var t = ti.value.trim(); if (!t) return; var body = { username: un, text: t }; if (replyTo) body.re = replyTo.id; ti.value = ''; sync(); setReply(null);
+      api('/api/social/dm/send', body).then(function (r) { if (!r.ok) { try { toast(r.j.error || 'Could not send') } catch (x) { } ti.value = t; sync(); return } load(true) });
+    };
+    // long press menu
+    var timer = null, sx0 = 0, sy0 = 0;
+    function cancel() { clearTimeout(timer); timer = null }
+    function down(e) { var b = e.target.closest('.sx-dm'); if (!b) return; var t = e.touches ? e.touches[0] : e; sx0 = t.clientX; sy0 = t.clientY; cancel(); timer = setTimeout(function () { timer = null; var m = msgs.filter(function (x) { return x.id === b.getAttribute('data-id') })[0]; if (m) { if (navigator.vibrate) try { navigator.vibrate(12) } catch (x) { } lpMenu(m) } }, 420) }
+    function mv(e) { var t = e.touches ? e.touches[0] : e; if (Math.abs(t.clientX - sx0) > 8 || Math.abs(t.clientY - sy0) > 8) cancel() }
+    box.addEventListener('touchstart', down, { passive: true }); box.addEventListener('touchmove', mv, { passive: true }); box.addEventListener('touchend', cancel); box.addEventListener('touchcancel', cancel);
+    box.addEventListener('mousedown', down); box.addEventListener('mousemove', mv); box.addEventListener('mouseup', cancel); box.addEventListener('mouseleave', cancel);
+    box.addEventListener('contextmenu', function (e) { if (e.target.closest('.sx-dm')) e.preventDefault() });
+    function lpClose() { var x = document.getElementById('sx-lp'); if (x) x.remove() }
+    function act(path, extra) { return api(path, Object.assign({ username: un }, extra)).then(function (r) { if (!r.ok) { try { toast(r.j.error || 'Failed') } catch (x) { } } load(true); return r }) }
+    function lpMenu(m) {
+      lpClose(); var d = document.createElement('div'); d.id = 'sx-lp'; var E = ['\u2764\uFE0F', '\uD83D\uDE02', '\uD83D\uDE2E', '\uD83D\uDE22', '\uD83D\uDE21', '\uD83D\uDC4D'], more = ['\uD83D\uDD25', '\uD83D\uDE4F', '\uD83D\uDC4F', '\uD83C\uDF89', '\uD83D\uDE0D', '\uD83E\uDD14', '\uD83D\uDE2D', '\uD83D\uDE0E'];
+      var mine = (m.rx || []).filter(function (r) { return r.me })[0], mineE = mine && mine.e;
+      d.innerHTML = '<div class="sx-lps"></div><div class="sx-lpc"><div class="sx-lpr" id="sx-lpr">' + E.map(function (e) { return '<button data-e="' + e + '"' + (e === mineE ? ' class="on"' : '') + '>' + e + '</button>' }).join('') + '<button data-more="1" aria-label="More reactions">+</button></div>' +
+        '<div class="sx-dm ' + (m.me ? 'me' : 'them') + ' sx-lpm">' + esc(m.t) + '</div>' +
+        '<div class="sx-lpa"><div class="sx-lpt">' + dmTime(m.ts) + '</div><button data-a="reply">Reply<i>&#8617;</i></button><button data-a="forward">Forward<i>&#10148;</i></button><button data-a="copy">Copy<i>&#10063;</i></button><button data-a="pin">' + (m.pin ? 'Unpin' : 'Pin') + '<i>&#128204;</i></button>' + (m.me ? '<button data-a="unsend" class="red">Unsend<i>&#8634;</i></button>' : '') + '</div></div>';
+      document.body.appendChild(d); d.querySelector('.sx-lps').onclick = lpClose;
+      d.onclick = function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        if (b.getAttribute('data-more')) { var r = $('#sx-lpr', d); r.innerHTML = more.map(function (e2) { return '<button data-e="' + e2 + '">' + e2 + '</button>' }).join(''); return }
+        var em = b.getAttribute('data-e'); if (em) { lpClose(); act('/api/social/dm/react', { id: m.id, emoji: em }); return }
+        var a = b.getAttribute('data-a'); lpClose();
+        if (a === 'reply') setReply(m);
+        else if (a === 'copy') { var done = function () { try { toast('Copied') } catch (x) { } }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(m.t).then(done, function () { try { toast('Could not copy') } catch (x) { } }); else { var ta = document.createElement('textarea'); ta.value = m.t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done() } catch (x) { } ta.remove() } }
+        else if (a === 'pin') act('/api/social/dm/pin', { id: m.id });
+        else if (a === 'unsend') act('/api/social/dm/unsend', { id: m.id });
+        else if (a === 'forward') fwPick(m);
+      };
+    }
+    function fwPick(m) {
+      var con = (S.lists.contacts || []).filter(function (c) { return c.username !== un }); var d = document.createElement('div'); d.id = 'sx-lp';
+      d.innerHTML = '<div class="sx-lps"></div><div class="sx-lpc"><div class="sx-lpa" style="max-height:60vh;overflow:auto"><div class="sx-lpt">FORWARD TO</div>' + (con.length ? con.map(function (c) { return '<button data-u="' + esc(c.username) + '">' + esc(c.name) + ' <small>@' + esc(c.username) + '</small></button>' }).join('') : '<div class="sx-lpt">No other friends yet</div>') + '</div></div>';
+      document.body.appendChild(d); d.querySelector('.sx-lps').onclick = lpClose;
+      d.onclick = function (e) { var b = e.target.closest('button[data-u]'); if (!b) return; lpClose(); api('/api/social/dm/send', { username: b.getAttribute('data-u'), text: m.t, fw: 1 }).then(function (r) { try { toast(r.ok ? 'Forwarded' : (r.j.error || 'Failed')) } catch (x) { } }) };
+    }
+  }
+  setInterval(function () { if (!S.me || !S.complete || document.hidden) return; api('/api/social/dm/unread').then(function (r) { if (r.ok) { S.dmu = r.j.unread || {}; if (typeof barUpdate === 'function') barUpdate() } }) }, 4000);
+  function drawSearch() {
+    var o = ovMake('sx-v-search', topBar('Search') + '<div class="sx-srch"><input id="sx-sq" placeholder="Search by username, e.g. hilal_k" autocomplete="off" autocapitalize="none" spellcheck="false"></div><div id="sx-sr"><div class="sx-empty"><i>&#128269;</i>Enter a username to find a friend.<br>Type the full username (at least 3 characters).</div></div>');
+    var tm = null, box = $('#sx-sr', o);
+    function run(v) {
+      v = String(v || '').trim().replace(/^@/, '').toLowerCase();
+      if (v.length < 3) { box.innerHTML = '<div class="sx-empty"><i>&#128269;</i>Enter a username to find a friend.<br>Type the full username (at least 3 characters).</div>'; return }
+      api('/api/social/find?q=' + encodeURIComponent(v)).then(function (r) {
+        if (!document.getElementById('sx-sr')) return; var p = r.j.results && r.j.results[0];
+        if (!p) { box.innerHTML = '<div class="sx-empty"><i>&#128533;</i>No user found with this username.</div>'; return }
+        var act = p.state === 'contact' ? '<button class="sx-btn sm sec" data-op="1">Chat</button>' : p.state === 'sent' ? '<small>Requested</small>' : p.state === 'incoming' ? '<button class="sx-btn sm" data-fa="1">Accept</button>' : '<button class="sx-btn sm" data-fr="1">Add friend</button>';
+        box.innerHTML = '<div class="sx-row">' + avatar(p) + '<div class="sx-who"><b>' + esc(p.name) + '</b><small>@' + esc(p.username) + (p.category ? ' &middot; ' + esc(p.category) : '') + '</small></div><div class="sx-acts">' + act + '</div></div>';
+        var b = box.querySelector('[data-fr]'); if (b) b.onclick = function () { b.disabled = true; api('/api/social/request', { username: p.username }).then(function (x) { b.outerHTML = '<small>' + (x.ok ? (x.j.state === 'contact' ? 'Connected' : 'Request sent') : esc(x.j.error || 'Failed')) + '</small>'; refresh() }) };
+        var a = box.querySelector('[data-fa]'); if (a) a.onclick = function () { a.disabled = true; api('/api/social/accept', { username: p.username }).then(function () { a.outerHTML = '<small>Connected</small>'; refresh() }) };
+        var op = box.querySelector('[data-op]'); if (op) op.onclick = function () { setTab('chat'); drawThread(p) };
+      });
+    }
+    $('#sx-sq', o).oninput = function () { var v = this.value; clearTimeout(tm); tm = setTimeout(function () { run(v) }, 350) };
+  }
+  function barUpdate() {
+    if (!bar) return; var n = ((S.lists || {}).incoming || []).length + ((S.lists || {}).contacts || []).filter(function (p) { return unGet(p.username) }).length, b = $('.sx-bn', bar); if (b) { b.textContent = n > 9 ? '9+' : n; b.hidden = !n }
+    var av = $('.sx-bav', bar), P = S.profile; if (av && P) { if (P.dp) av.style.backgroundImage = 'url(' + P.dp + ')'; av.textContent = P.dp ? '' : (P.name || '?').charAt(0).toUpperCase() }
+  }
+  function buildBar() {
+    if (bar || document.getElementById('sxbar')) return;
+    bar = document.createElement('nav'); bar.id = 'sxbar'; bar.setAttribute('aria-label', 'Main navigation');
+    bar.innerHTML = '<span class="sx-bi"></span>' + TABS.map(function (t) {
+      var inner = t[0] === 'me' ? '<span class="sx-bav">?</span>' : IC[t[0]] + (t[0] === 'chat' ? '<span class="sx-bn" hidden>0</span>' : '');
+      return '<button type="button" class="sx-bt" data-n="' + t[0] + '" aria-label="' + t[1] + '" title="' + t[1] + '">' + inner + '</button>';
+    }).join('');
+    document.body.appendChild(bar); document.body.classList.add('sxb');
+    Array.prototype.forEach.call(bar.querySelectorAll('.sx-bt'), function (b) { b.onclick = function () { go(b.getAttribute('data-n')) } });
+    setTab('home'); barUpdate(); setInterval(barUpdate, 2500);
+    var _base = window.innerHeight;
+    setInterval(function () {
+      var a = document.activeElement, txt = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|range|file|hidden|button|submit)$/i.test(a.type || ''), vv = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      _base = Math.max(_base, window.innerHeight); var shrunk = Math.min(vv, window.innerHeight) < _base * .78;
+      document.body.classList.toggle('sxkb', !!(txt || shrunk));
+      var th = !!document.querySelector('#sx-tf'), hm = !!document.querySelector('#msgs .m') && !document.querySelector('.sx-vo') && !(document.querySelector('#sx-panel') && document.querySelector('#sx-panel').offsetParent);
+      var spg = document.getElementById('setpage'); document.body.classList.toggle('sxch', th || hm || !!(spg && !spg.hidden));
+    }, 200);
+    document.addEventListener('focusin', function (e) { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) document.body.classList.add('sxkb') });
+    document.addEventListener('focusout', function () { setTimeout(function () { var a = document.activeElement; if (!a || !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) document.body.classList.remove('sxkb') }, 120) });
+  }
+  var v3 = '@keyframes sxPop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}@keyframes sxDot{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}' +
+    'html body .sx-ov,html body #sx-gate{background:radial-gradient(120% 60% at 50% 0,#f3e9ff 0,#fff3ea 38%,#fff 72%) fixed}' +
+    'html body .sx-vo{box-sizing:border-box;padding-bottom:calc(92px + env(safe-area-inset-bottom))}html body .sx-vo .sx-card{display:flex;flex-direction:column;height:100%;padding-bottom:0}html body .sx-vo .sx-list,html body .sx-vo #sx-sr{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}' +
+    'html body.sxkb .sx-vo{padding-bottom:0}html body #sx-panel{box-sizing:border-box;padding-bottom:calc(92px + env(safe-area-inset-bottom))}html body.sxkb #sx-panel{padding-bottom:0}' +
+    'html body .sx-top{background:rgba(255,255,255,.55)}html body .sx-sw{background:rgba(255,255,255,.75);box-shadow:0 6px 20px rgba(90,50,160,.07)}' +
+    'html body .sx-tabs{background:rgba(255,255,255,.5);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}' +
+    'html body .sx-row{margin:6px 12px;padding:10px 12px;background:rgba(255,255,255,.78);border-radius:18px;box-shadow:0 4px 16px rgba(90,50,160,.06)}html body .sx-srch input{background:rgba(255,255,255,.85);box-shadow:0 4px 16px rgba(90,50,160,.07)}' +
+    'html body .sx-sec{padding:16px 18px 4px;font-size:12px;letter-spacing:.5px;text-transform:uppercase;color:#8a8a93;font-weight:700}html body .sx-kv{background:rgba(255,255,255,.7);border-top:0;margin:2px 16px;padding:9px 14px;border-radius:12px;font-size:13.5px}' +
+    'html body .sx-hic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#eaf3ff,#f0eaff);color:#4a4ac8;flex:none}html body .sx-hic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}html body .sx-hr.cur{box-shadow:0 0 0 2px #7b6cf6,0 4px 16px rgba(90,50,160,.1)}' +
+    'html body .sx-th{display:flex;align-items:center;gap:10px;flex:1;min-width:0}html body .sx-th .sx-av{width:38px;height:38px;font-size:14px}html body .sx-th b{display:block;font-size:15.5px;text-align:left;flex:none}html body .sx-th small{color:#737373;font-size:12.5px}' +
+    'html body .sx-tnote{margin:10px 16px 0;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.7);font-size:12.5px;line-height:1.4;color:#6b6b73}' +
+    'html body .sx-tm{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:12px 16px;display:flex;flex-direction:column;gap:8px}' +
+    'html body .sx-m{max-width:80%;padding:10px 14px;border-radius:20px;font-size:15.5px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;animation:sxPop .22s cubic-bezier(.2,.8,.2,1) both;transform-origin:bottom}' +
+    'html body .sx-m.me{align-self:flex-end;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;border-bottom-right-radius:6px}html body .sx-m.ai{align-self:flex-start;background:#fff;color:#111;border-bottom-left-radius:6px;box-shadow:0 3px 12px rgba(90,50,160,.08)}html body .sx-m.err{color:#ed4956}' +
+    'html body .sx-m.typing{display:flex;gap:4px;padding:14px 16px}html body .sx-m.typing i{width:7px;height:7px;border-radius:50%;background:#9a9aa3;animation:sxDot 1.2s infinite}html body .sx-m.typing i:nth-child(2){animation-delay:.15s}html body .sx-m.typing i:nth-child(3){animation-delay:.3s}' +
+    'html body .sx-tc{display:flex;gap:8px;padding:8px 12px 10px;align-items:center}html body .sx-tc input{flex:1;border:0;background:rgba(255,255,255,.92);border-radius:999px;padding:13px 18px;font-size:16px;outline:none;box-shadow:0 4px 16px rgba(90,50,160,.1)}' +
+    'html body .sx-send{width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#0a84ff,#5e5ce6);box-shadow:0 6px 16px rgba(10,132,255,.35);display:grid;place-items:center;border:0;flex:none}html body .sx-send svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}' +
+    /* bar */
+    '#sxbar{position:fixed;z-index:9500;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);width:min(calc(100% - 28px),400px);height:62px;transform:translateX(-50%);display:flex;align-items:center;padding:6px;border-radius:32px;' +
+    'background:linear-gradient(135deg,rgba(243,233,255,.66),rgba(255,236,224,.66));-webkit-backdrop-filter:blur(24px) saturate(190%);backdrop-filter:blur(24px) saturate(190%);border:1px solid rgba(255,255,255,.75);' +
+    'box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(120,90,180,.08),0 12px 32px rgba(90,50,160,.22),0 2px 6px rgba(0,0,0,.06);transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .2s;animation:sxBarIn .5s cubic-bezier(.2,.9,.3,1.2) both;box-sizing:border-box}' +
+    '@keyframes sxBarIn{from{opacity:0;transform:translateX(-50%) translateY(30px) scale(.94)}to{opacity:1;transform:translateX(-50%)}}' +
+    'body.sxkb #sxbar{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(90px)}' +
+    '#sxbar .sx-bi{position:absolute;left:6px;top:6px;bottom:6px;width:calc((100% - 12px) / 5);border-radius:26px;background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(255,255,255,.55));box-shadow:0 4px 14px rgba(110,80,200,.22),inset 0 1px 0 #fff;transition:transform .42s cubic-bezier(.3,1.35,.5,1);pointer-events:none}' +
+    '#sxbar .sx-bt{position:relative;flex:1;height:50px;border:0;background:none;display:grid;place-items:center;color:#5b5470;padding:0;border-radius:26px;-webkit-tap-highlight-color:transparent;transition:color .25s,transform .18s}#sxbar .sx-bt.on{color:#1d1635}#sxbar .sx-bt:active{transform:scale(.88)}' +
+    '#sxbar svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}#sxbar .sx-bt.on svg{stroke-width:2.3}' +
+    '#sxbar .sx-bn{position:absolute;top:3px;left:50%;margin-left:5px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#ff3040;color:#fff;font:700 11.5px/19px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px rgba(255,255,255,.9),0 2px 6px rgba(255,48,64,.45);animation:sxPop .3s cubic-bezier(.2,1.4,.4,1) both}#sxbar .sx-bn[hidden]{display:none}' +
+    '#sxbar .sx-bav{width:30px;height:30px;border-radius:50%;background:#c9c5d8 center/cover;display:grid;place-items:center;color:#fff;font:700 13px system-ui,sans-serif;box-shadow:0 0 0 2px rgba(255,255,255,.9),0 0 0 3.5px #c9c5d8;transition:box-shadow .25s}#sxbar .sx-bt.on .sx-bav{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #d62976}' +
+    'html body .sx-rq{flex-wrap:wrap;align-items:center;row-gap:12px}html body .sx-rq .sx-who{flex:1 1 0;min-width:0}html body .sx-rq .sx-who b,html body .sx-rq .sx-who .sx-h,html body .sx-rq .sx-who small{white-space:normal;overflow:visible;text-overflow:clip;display:block;overflow-wrap:anywhere}html body .sx-rq .sx-who .sx-h{font-size:14px;color:#555;font-weight:500}html body .sx-rq .sx-acts{flex:1 1 100%;gap:10px}html body .sx-rq .sx-acts .sx-btn.sm{flex:1;height:42px;border-radius:12px;padding:0}html body .sx-rq .sx-acts .sx-btn.sec{background:rgba(120,120,128,.14)}' +
+    'html body .sx-ig{display:flex;align-items:center;gap:18px;padding:18px 18px 4px}html body .sx-avb{width:92px;height:92px;font-size:32px}html body .sx-ring{padding:3px}html body .sx-igr{flex:1;min-width:0}html body .sx-ign{font:800 21px/1.2 -apple-system,BlinkMacSystemFont,Roboto,sans-serif;letter-spacing:-.4px;overflow-wrap:anywhere;color:#111}html body .sx-igu{font-size:15px;color:#555;margin:2px 0 6px}html body .sx-igr .sx-pill{display:inline-block;padding:3px 12px;border-radius:999px;background:linear-gradient(135deg,#eaf3ff,#f0eaff);color:#4a4ac8;font-size:12.5px;font-weight:700;text-transform:capitalize}' +
+    'html body .sx-igs{justify-content:flex-start;gap:26px;padding:10px 20px 4px;text-align:left}html body .sx-igs b{font-size:18px}html body .sx-btns{display:flex;gap:8px;padding:12px 16px 14px}html body .sx-btns .sx-btn{flex:1;height:40px;border-radius:12px;font-size:13.5px;padding:0;margin:0}html body .sx-btns .sx-btn.sec{background:rgba(120,120,128,.14)}' +
+    'html body .sx-igt{background:rgba(255,255,255,.55)}html body .sx-igt .sx-tab{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 4px 8px;text-transform:none;letter-spacing:0;font-size:11.5px}html body .sx-igt .sx-tab svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}html body .sx-igt .sx-tab .sx-n{position:absolute;top:4px;left:50%;margin-left:6px}html body .sx-note2{margin:8px 18px 0;font-size:12.5px;line-height:1.45;color:#737373}html body .sx-mp{max-width:90%;margin:6px 16px;display:block}html body .sx-mp.me{margin-left:auto;width:fit-content}' +
+    'html body .sx-inh{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 14px) 18px 8px}html body .sx-inh b{font:800 28px/1.1 -apple-system,BlinkMacSystemFont,Roboto,sans-serif;letter-spacing:-.8px;color:#111}html body .sx-inb{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.7);box-shadow:inset 0 1px 1px #fff,0 4px 14px rgba(90,50,160,.12);color:#111}html body .sx-inb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}' +
+    'html body .sx-isr{display:flex;align-items:center;gap:10px;margin:6px 16px 10px;padding:0 16px;height:46px;border-radius:23px;background:rgba(255,255,255,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:inset 0 1px 1px #fff,0 2px 10px rgba(90,50,160,.08)}html body .sx-isr svg{width:19px;height:19px;fill:none;stroke:#6b6b73;stroke-width:2;stroke-linecap:round;flex:none}html body .sx-isr input{flex:1;border:0;background:transparent;outline:none;font-size:16px;color:#111;min-width:0}' +
+    'html body .sx-pills{display:flex;gap:8px;padding:2px 16px 8px;overflow-x:auto;scrollbar-width:none}html body .sx-pills button{flex:none;height:36px;padding:0 16px;border-radius:18px;border:1px solid rgba(120,100,170,.25);background:rgba(255,255,255,.5);font-size:14px;font-weight:700;color:#3b3452}html body .sx-pills button.on{background:linear-gradient(135deg,#0a84ff,#5e5ce6);border-color:transparent;color:#fff;box-shadow:0 4px 12px rgba(10,132,255,.3)}html body .sx-pills i{font-style:normal;display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:#ff3040;color:#fff;font-size:11.5px;line-height:18px}' +
+    'html body .sx-ir{background:transparent;box-shadow:none;margin:0;border-radius:0;padding:10px 16px}html body .sx-ir:active{background:rgba(255,255,255,.5)}html body .sx-ir .sx-who b{font-size:16px}html body .sx-ir .sx-who small{font-size:14px;color:#737373}html body .sx-ir.unr .sx-who b,html body .sx-ir.unr .sx-who small{color:#111;font-weight:700}html body .sx-udot{width:11px;height:11px;border-radius:50%;background:#0a84ff;flex:none;box-shadow:0 0 0 3px rgba(10,132,255,.18)}html body .sx-pn{font-size:14px;flex:none}html body .sx-ir.cur .sx-who b{color:#4a4ac8}' +
+    'html body .sx-ia{background:#fff;display:grid;place-items:center;overflow:hidden}html body .sx-ia img{width:70%;height:70%;border-radius:12px}html body .sx-ir .sx-av{width:56px;height:56px}' +
+    'html body button.sx-dpr{border:0;appearance:none;-webkit-appearance:none;cursor:pointer;-webkit-tap-highlight-color:transparent}html body .sx-dpdt{width:100%;font-size:11px;color:#9a9aa3;text-align:center}html body .sx-dpdt summary{cursor:pointer;list-style:none;padding:2px}html body .sx-dpdt summary::-webkit-details-marker{display:none}' +
+    'html body .sx-psh{position:fixed;inset:0;z-index:9600;display:flex;align-items:flex-end;opacity:0;transition:opacity .2s}html body .sx-psh.on{opacity:1}html body .sx-pbk{position:absolute;inset:0;background:rgba(20,10,40,.35)}html body .sx-pp{position:relative;width:100%;padding:8px 14px calc(env(safe-area-inset-bottom) + 14px);border-radius:26px 26px 0 0;background:linear-gradient(180deg,rgba(255,255,255,.82),rgba(250,244,255,.9));-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);box-shadow:inset 0 1px 1px #fff,0 -10px 40px rgba(60,20,120,.2);transform:translateY(40px);transition:transform .22s}html body .sx-psh.on .sx-pp{transform:none}' +
+    'html body .sx-pg{display:block;width:40px;height:5px;border-radius:3px;background:rgba(0,0,0,.18);margin:4px auto 10px}html body .sx-pp>b{display:block;text-align:center;font:700 16px -apple-system,Roboto,sans-serif;color:#111;margin-bottom:6px}html body .sx-prow{position:relative;display:flex;align-items:center;gap:14px;padding:16px 10px;border-radius:14px;font:500 17px -apple-system,Roboto,sans-serif;color:#111}html body .sx-prow:active{background:rgba(120,100,170,.14)}html body .sx-prow svg{width:26px;height:26px;fill:none;stroke:#111;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}html body .sx-prow input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:0;cursor:pointer}html body .sx-pcn{width:100%;margin-top:6px;height:50px;border-radius:25px;border:0;background:rgba(255,255,255,.7);font:700 16px -apple-system,Roboto,sans-serif;color:#3b3452}' +
+    'html body .sx-crop{position:fixed;inset:0;z-index:9800;background:#000;color:#fff;touch-action:none}html body .sx-crop canvas{position:absolute;inset:0;width:100%;height:100%}html body .sx-ctop{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 12px) 14px 8px}html body .sx-ctop b{font:700 16px -apple-system,Roboto,sans-serif}html body .sx-cx{width:44px;height:44px;border:0;background:transparent;color:#fff;font-size:34px;line-height:1}html body .sx-ck{width:46px;height:46px;border-radius:50%;border:0;background:#3d5afe;display:grid;place-items:center;box-shadow:0 4px 16px rgba(61,90,254,.5)}html body .sx-ck svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}html body .sx-cbot{position:absolute;left:0;right:0;bottom:0;padding:12px 28px calc(env(safe-area-inset-bottom) + 22px);text-align:center}html body .sx-cbot input{width:100%}html body .sx-cbot small{display:block;margin-top:8px;color:#bbb;font-size:12.5px}' +
+
+    'html{-webkit-text-size-adjust:100%;text-size-adjust:100%}html,body{min-height:100%;background:#fcfcfc}' +
+    '@media(max-width:430px){html body .empty h1{font-size:20px;line-height:25px;margin-bottom:16px}html body header .ttl b,html body header .ttl{font-size:16px}html body .sx-inh b{font-size:24px}html body .sx-isr{height:42px;margin:4px 14px 8px}html body .sx-isr input{font-size:15px}html body .sx-pills button{height:32px;font-size:13px;padding:0 14px}html body .sx-ir .sx-who b{font-size:15px}html body .sx-ir .sx-who small{font-size:13px}html body .sx-ir .sx-av{width:50px;height:50px}html body .sx-f input:not([type=hidden]),html body .sx-gate .sx-f textarea{font-size:15.5px;padding-top:34px;min-height:64px}html body .sx-f>label{font-size:10.5px}html body .sx-gate h1{font-size:25px}html body .sx-sub{font-size:14px}html body .sx-btn{font-size:15px}html body .sx-sel select{font-size:15px;height:44px}html body .sx-dp{width:96px;height:96px}html body .sx-chip{font-size:13.5px}html body .sx-m{font-size:15px}html body .sx-top b{font-size:16px}html body .sx-kv{font-size:14px}html body .sx-head h2,html body .sx-head b{font-size:17px}html body .sx-stat b{font-size:16px}}' +
+    'html body.sxch #sxbar{display:none!important}html body.sxch footer{bottom:0!important}html body.sxch #chat{padding-bottom:230px}html body.sxch .sx-vo .sx-tc{margin-bottom:0}html body.sxch .sx-vo{padding-bottom:0}' +
+    'html body.sxkb #sxbar{display:none!important}html body.sxb #chat{padding-top:64px}@media(max-height:560px){html body.sxkb .empty{display:none}}' +
+    'html body .sx-dob{gap:6px}html body .sx-sel{min-width:0;flex:1 1 0}html body .sx-sel.wide{flex:1.6 1 0}html body .sx-dob .sx-sel:last-child{flex:1.25 1 0}html body .sx-sel:after{display:none}html body .sx-sel select{padding:0 8px 0 12px;font-size:15.5px;text-overflow:clip;min-width:0}html body .sx-f.sx-dobf{padding:34px 8px 4px}' +
+    'html body .sx-f>label{top:10px;line-height:1.2}html body .sx-f input:not([type=hidden]),html body .sx-gate .sx-f textarea{padding-top:36px;min-height:68px}html body .sx-f textarea{min-height:92px}' +
+    'html body .sx-th>div{min-width:0;flex:1}html body .sx-th b,html body .sx-th small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}html body .sx-th small{margin-top:1px}' +
+    'html body:has(#sx-gate) #sxbar{display:none!important}' +
+    '@media(min-width:900px){#sxbar{display:none}}@media(max-width:899px){body.sxb main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}body.sxb.sxkb main{padding-bottom:0}}' +
+
+    'html body .sx-dmh .sx-th{flex:1;display:flex;align-items:center;gap:10px;min-width:0}html body .sx-aib{height:34px;padding:0 14px;border-radius:17px;background:#f1f2f4;font-size:13.5px;font-weight:700;color:#262626}' +
+    'html body .sx-dm{position:relative;max-width:78%;padding:11px 16px;border-radius:22px;font-size:16px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;margin:2px 0}' +
+    'html body .sx-dm.me{align-self:flex-end;color:#fff;background:linear-gradient(160deg,#8a2be2 0%,#c026d3 100%);border-bottom-right-radius:6px}html body .sx-dm.them{align-self:flex-start;color:#111;background:#f1f2f4;border-bottom-left-radius:6px}' +
+    'html body .sx-q{font-size:13px;opacity:.8;border-left:3px solid rgba(128,128,128,.6);padding-left:8px;margin-bottom:5px;max-height:38px;overflow:hidden}html body .sx-fwd{display:block;font-size:11.5px;opacity:.75;margin-bottom:3px}html body .sx-pn{font-style:normal;font-size:12px}' +
+    'html body .sx-rx{position:absolute;bottom:-12px;right:10px;background:#fff;color:#111;border-radius:12px;padding:1px 7px;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.18)}html body .sx-dm:has(.sx-rx){margin-bottom:14px}' +
+    'html body .sx-pinb{align-self:center;font-size:12.5px;background:#f1f2f4;color:#555;border-radius:14px;padding:5px 12px;margin-bottom:6px;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    'html body .sx-dmc{background:#fff}html body .sx-dmc input{background:#f1f2f4!important;border-radius:26px!important;height:46px;padding:0 18px!important;font-size:16px!important;border:0!important;flex:1}html body .sx-dmc .sx-send{display:none;width:auto!important;height:auto!important;background:transparent!important;box-shadow:none!important;color:#7b2ff7!important;font-weight:800;font-size:16px;padding:0 10px}' +
+    'html body .sx-rpb[hidden]{display:none}html body .sx-rpb{display:flex;align-items:center;gap:10px;padding:8px 16px;background:#f7f7f9;font-size:13px;color:#444;border-top:1px solid #eee}html body .sx-rpb span{flex:1;min-width:0}html body .sx-rpb em{font-style:normal;color:#777;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}html body .sx-rpb button{font-size:24px;color:#777;width:32px;height:32px}' +
+    'html body #sx-lp{position:fixed;inset:0;z-index:9800}html body .sx-lps{position:absolute;inset:0;background:rgba(245,245,248,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}html body .sx-lpc{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px;padding:0 16px;max-height:100%;overflow:auto}' +
+    'html body .sx-lpr{display:flex;align-items:center;justify-content:space-between;background:#fff;border-radius:34px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.12)}html body .sx-lpr button{font-size:28px;line-height:1;width:42px;height:42px;border-radius:50%}html body .sx-lpr button.on{background:#e7e9fb}html body .sx-lpr button[data-more]{font-size:26px;color:#999;background:#f1f2f4}' +
+    'html body .sx-lpm{align-self:center;max-width:90%;margin:0}html body .sx-lpm.me{align-self:flex-end}html body .sx-lpm.them{align-self:flex-start}' +
+    'html body .sx-lpa{background:#fff;border-radius:20px;padding:6px 0;box-shadow:0 6px 24px rgba(0,0,0,.12);width:min(78%,300px);align-self:flex-end}html body .sx-lpt{font-size:13px;font-weight:600;color:#777;padding:12px 18px 6px}html body .sx-lpa button{display:flex;align-items:center;justify-content:space-between;width:100%;height:50px;padding:0 18px;font-size:17px;color:#111;text-align:left;background:transparent}html body .sx-lpa button i{font-style:normal;font-size:19px;color:#333}html body .sx-lpa button.red{color:#e0245e}html body .sx-lpa button small{color:#888;font-size:13px}' +
+    'html body #sx-panel .sx-top{background:#fff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important;border-bottom:0!important}html body #sx-panel .sx-top b{font-size:20px;font-weight:700}html body #sx-menu{width:44px;height:44px;margin-right:2px}' +
+    'html body .sx-swb{display:inline-flex;align-items:center;gap:6px;background:transparent;font-size:20px;font-weight:700;color:#262626;padding:0;max-width:100%}' +
+    '@media (prefers-reduced-motion:reduce){#sxbar,#sxbar .sx-bi,#sxbar .sx-bt,html body .sx-m{animation:none;transition:none}}';
+  var vs3 = document.createElement('style'); vs3.id = 'sx-v3'; vs3.textContent = v3; document.head.appendChild(vs3);
+  var v4 = 'html body #sxbar{background:linear-gradient(135deg,rgba(200,180,255,.16),rgba(255,200,170,.14)),rgba(255,255,255,.04);-webkit-backdrop-filter:blur(14px) saturate(240%) contrast(1.05);backdrop-filter:blur(14px) saturate(240%) contrast(1.05);border:1px solid rgba(255,255,255,.5);' +
+    'box-shadow:inset 0 2px 1px -1px rgba(255,255,255,1),inset 0 -2px 2px -1px rgba(255,255,255,.55),inset 0 0 22px rgba(255,255,255,.28),0 14px 34px rgba(40,30,120,.24),0 2px 8px rgba(0,0,0,.08);isolation:isolate}' +
+    'html body #sxbar:before{content:"";position:absolute;left:10px;right:10px;top:2px;height:46%;border-radius:30px 30px 60% 60%/30px 30px 24px 24px;background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0));pointer-events:none;z-index:0}' +
+    'html body #sxbar:after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:linear-gradient(140deg,rgba(255,255,255,.95),rgba(255,255,255,0) 38%,rgba(255,255,255,0) 62%,rgba(255,255,255,.8));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;z-index:3}' +
+    'html body #sxbar .sx-bi{z-index:1;background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.16));-webkit-backdrop-filter:blur(4px) brightness(1.12);backdrop-filter:blur(4px) brightness(1.12);box-shadow:inset 0 1.5px 1px rgba(255,255,255,.95),inset 0 -1px 2px rgba(255,255,255,.4),0 3px 12px rgba(60,40,140,.2)}' +
+    'html body #sxbar .sx-bt{z-index:2;color:#3b3452;filter:drop-shadow(0 1px 0 rgba(255,255,255,.7))}html body #sxbar .sx-bt.on{color:#150f2b}' +
+    '@media(max-width:899px){html body.sxb main{padding-bottom:0;position:relative}html body.sxb footer{position:absolute;left:0;right:0;bottom:calc(94px + env(safe-area-inset-bottom));padding-bottom:0;background:transparent;z-index:5}html body.sxb.sxkb footer{bottom:0;padding-bottom:calc(env(safe-area-inset-bottom) + 8px)}html body.sxb #chat{padding-bottom:calc(230px + env(safe-area-inset-bottom))}html body.sxb .note{display:none}}' +
+    'html body .sx-vo{padding-bottom:0}html body.sxkb .sx-vo{padding-bottom:0}html body .sx-vo .sx-list,html body .sx-vo #sx-sr{padding-bottom:calc(100px + env(safe-area-inset-bottom))}html body .sx-vo .sx-tc{margin-bottom:calc(84px + env(safe-area-inset-bottom))}html body.sxkb .sx-vo .sx-tc{margin-bottom:0}html body #sx-panel{padding-bottom:0}html body #sx-panel .sx-card{padding-bottom:calc(100px + env(safe-area-inset-bottom))}';
+  var vs4 = document.createElement('style'); vs4.id = 'sx-v4'; vs4.textContent = v4; document.head.appendChild(vs4);
+  /* ===== glass wheel picker (replaces native select popups) ===== */
+  var IH = 44;
+  function wheel(title, cols, onDone) {
+    var old = document.getElementById('sx-sh'); if (old) old.remove(); var oldS = document.getElementById('sx-shs'); if (oldS) oldS.remove();
+    var sc = document.createElement('div'); sc.id = 'sx-shs'; sc.className = 'sx-shs';
+    var sh = document.createElement('div'); sh.id = 'sx-sh'; sh.className = 'sx-sh'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-label', title);
+    sh.innerHTML = '<div class="sx-shg"></div><div class="sx-sht">' + esc(title) + '</div><div class="sx-whh">' + cols.map(function (c) { return '<span>' + esc(c.label) + '</span>' }).join('') + '</div><div class="sx-wh"><div class="sx-wb"></div>' +
+      cols.map(function (c) { return '<div class="sx-wc" tabindex="0">' + c.items.map(function (it) { return '<div class="sx-wi" data-v="' + esc(it.v) + '">' + esc(it.t) + '</div>' }).join('') + '</div>' }).join('') + '</div><button type="button" class="sx-btn" id="sx-shd">Done</button>';
+    document.body.appendChild(sc); document.body.appendChild(sh);
+    var cs = Array.prototype.slice.call(sh.querySelectorAll('.sx-wc')), idx = cols.map(function (c) { return Math.max(0, c.sel) });
+    function mark(k) { var its = cs[k].children; Array.prototype.forEach.call(its, function (e, i) { e.classList.toggle('on', i === idx[k]) }) }
+    cs.forEach(function (col, k) {
+      var tm = null; mark(k); col.scrollTop = idx[k] * IH;
+      col.addEventListener('scroll', function () { var i = Math.max(0, Math.min(cols[k].items.length - 1, Math.round(col.scrollTop / IH))); if (i !== idx[k]) { idx[k] = i; mark(k) } });
+      col.addEventListener('click', function (e) { var it = e.target.closest('.sx-wi'); if (!it) return; var i = Array.prototype.indexOf.call(col.children, it); idx[k] = i; mark(k); col.scrollTo({ top: i * IH, behavior: 'smooth' }) });
+    });
+    function close() { sh.classList.remove('on'); sc.classList.remove('on'); setTimeout(function () { sh.remove(); sc.remove() }, 380) }
+    sc.onclick = close;
+    $('#sx-shd', sh).onclick = function () { var vals = cols.map(function (c, k) { return c.items[idx[k]].v }); close(); onDone(vals) };
+    requestAnimationFrame(function () { requestAnimationFrame(function () { sh.classList.add('on'); sc.classList.add('on') }) });
+  }
+  function selCol(s, label, skipEmpty, def) {
+    var items = [], sel = -1; Array.prototype.forEach.call(s.options, function (o) { if (skipEmpty && !o.value) return; items.push({ v: o.value, t: o.textContent }) });
+    items.forEach(function (it, i) { if (it.v === s.value) sel = i }); if (sel < 0) { sel = 0; if (def != null) items.forEach(function (it, i) { if (it.v === String(def)) sel = i }) }
+    return { label: label, items: items, sel: sel };
+  }
+  function setSel(s, v) { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })) }
+  function openDobWheel() {
+    var d = $('#sx-dd'), m = $('#sx-dm'), y = $('#sx-dy'); if (!d || !m || !y) return;
+    wheel('Date of birth', [selCol(d, 'Day', true, 1), selCol(m, 'Month', true, 1), selCol(y, 'Year', true, new Date().getFullYear() - 20)], function (v) { setSel(d, v[0]); setSel(m, v[1]); setSel(y, v[2]) });
+  }
+  document.addEventListener('click', function (e) { var w = e.target.closest && e.target.closest('.sx-sel'); if (w && w.querySelector('#sx-dd,#sx-dm,#sx-dy')) { e.preventDefault(); openDobWheel() } }, true);
+  document.addEventListener('mousedown', function (e) {
+    var s = e.target; if (!s || s.tagName !== 'SELECT' || s.id === 'model' || /^sx-d[dmy]$/.test(s.id)) return;
+    e.preventDefault(); s.blur && s.blur();
+    wheel(s.getAttribute('aria-label') || 'Choose an option', [selCol(s, '', false)], function (v) { setSel(s, v[0]) });
+  }, true);
+  var v5 = 'html body .sx-sel select{pointer-events:none}html body .sx-sel{cursor:pointer}' +
+    '.sx-shs{position:fixed;inset:0;z-index:9700;background:rgba(25,12,50,.3);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);opacity:0;transition:opacity .3s}.sx-shs.on{opacity:1}' +
+    '.sx-sh{position:fixed;left:0;right:0;bottom:0;z-index:9701;max-width:460px;margin:0 auto;box-sizing:border-box;border-radius:30px 30px 0 0;padding:8px 18px calc(env(safe-area-inset-bottom) + 16px);background:linear-gradient(160deg,rgba(243,233,255,.78),rgba(255,243,234,.78)),rgba(255,255,255,.1);-webkit-backdrop-filter:blur(26px) saturate(200%);backdrop-filter:blur(26px) saturate(200%);border:1px solid rgba(255,255,255,.75);border-bottom:0;box-shadow:inset 0 2px 1px -1px #fff,0 -14px 44px rgba(60,30,120,.28);transform:translateY(105%);transition:transform .42s cubic-bezier(.2,.9,.3,1);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#111}.sx-sh.on{transform:none}' +
+    '.sx-shg{width:42px;height:5px;border-radius:3px;background:rgba(80,60,120,.25);margin:4px auto 10px}.sx-sht{text-align:center;font-size:17px;font-weight:800;letter-spacing:-.2px;margin:0 0 4px}.sx-whh{display:flex;gap:6px}.sx-whh span{flex:1;text-align:center;font-size:11.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#8a8a93}' +
+    '.sx-wh{display:flex;gap:6px;position:relative;height:220px;margin:6px 0 14px}.sx-wb{position:absolute;left:0;right:0;top:88px;height:44px;border-radius:14px;background:rgba(255,255,255,.6);box-shadow:inset 0 1.5px 1px #fff,0 2px 10px rgba(80,50,160,.12);pointer-events:none}' +
+    '.sx-wc{position:relative;flex:1;overflow-y:auto;scroll-snap-type:y mandatory;padding:88px 0;box-sizing:border-box;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(transparent,#000 28%,#000 72%,transparent);mask-image:linear-gradient(transparent,#000 28%,#000 72%,transparent)}.sx-wc::-webkit-scrollbar{display:none}' +
+    '.sx-wi{height:44px;line-height:44px;text-align:center;scroll-snap-align:center;font-size:19px;font-weight:600;color:#9a96ab;transition:color .15s,transform .15s;cursor:pointer;white-space:nowrap}.sx-wi.on{color:#111;transform:scale(1.1);font-weight:800}' +
+    'html body .sx-sh .sx-btn{margin:0;height:52px;border-radius:18px;font-size:17px;font-weight:700;background-image:linear-gradient(135deg,#0a84ff,#5e5ce6);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 10px 24px rgba(10,132,255,.35)}' +
+
+    'html body #sx-mn{position:fixed;inset:0;z-index:9700}html body .sx-mscr{position:absolute;inset:0;background:rgba(30,20,50,.38);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}' +
+    'html body .sx-msh{position:absolute;left:0;right:0;bottom:0;max-width:520px;margin:0 auto;padding:8px 14px calc(16px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0;background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(247,240,252,.94));-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);box-shadow:0 -10px 40px rgba(90,50,160,.18);animation:sxup .22s ease-out}' +
+    '@keyframes sxup{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}' +
+    'html body .sx-mt{font-size:17px;font-weight:800;text-align:center;padding:4px 0 8px;color:#262626}' +
+    'html body .sx-mi{display:flex;align-items:center;gap:14px;width:100%;height:52px;padding:0 10px;border-radius:16px;font-size:16px;color:#262626;text-align:left;background:transparent}html body .sx-mi:active{background:rgba(120,80,200,.10)}html body .sx-mi span{flex:1}html body .sx-mi em{font-style:normal;font-size:22px;color:#a0a0a8}html body .sx-mi.sx-red{color:#e0245e;margin-top:4px;border-top:1px solid rgba(0,0,0,.06);border-radius:0 0 16px 16px}html body .sx-mi.sx-red em{display:none}' +
+    'html body .sx-lt{font-size:19px;font-weight:800;text-align:center;padding:14px 8px 4px;color:#262626;word-break:break-word}html body .sx-ls{font-size:14px;text-align:center;color:#6e6e78;padding:0 12px 14px}' +
+    'html body .sx-lb{display:block;width:100%;height:50px;margin-top:8px;border-radius:16px;font-size:16px;font-weight:700;background:rgba(255,255,255,.8);color:#262626;box-shadow:inset 0 1px 0 #fff,0 1px 3px rgba(0,0,0,.08)}html body .sx-lb.sx-lbr{background:#e0245e;color:#fff}' +
+    'html body .sx-hb{margin-left:auto}' +
+
+    'html body #sx-mn.sx-fp{background:#fff;overflow:auto}html body .sx-fph{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 8px;position:sticky;top:0;background:#fff}html body .sx-fph b{font-size:17px;font-weight:700;color:#262626}html body .sx-fb{width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:transparent}' +
+    'html body .sx-fl{padding:6px 8px calc(30px + env(safe-area-inset-bottom))}html body .sx-fl .sx-mi{height:56px;gap:16px;padding:0 12px;font-size:16px;border-radius:12px}html body .sx-fsep{height:1px;background:#efefef;margin:10px 12px}html body .sx-fl .sx-mi.sx-red{border-top:0;margin-top:0}' +
+    'html body #sx-panel .sx-btns{gap:8px;padding:0 14px}html body #sx-panel .sx-btns .sx-btn{flex:1;background:#efeff4!important;background-image:none!important;color:#262626!important;box-shadow:none!important;height:40px;border-radius:10px;font-size:14.5px;font-weight:700}html body #sx-panel #sx-addf{display:none}' +
+    'html body #sx-menu.sx-x{background:transparent!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}html body .sx-hb+#sx-close{display:none}' +
+    '@media (prefers-reduced-motion:reduce){.sx-sh,.sx-shs{transition:none}}';
+  var vs5 = document.createElement('style'); vs5.id = 'sx-v5'; vs5.textContent = v5; document.head.appendChild(vs5);
+  setTimeout(buildBar, 700);
+})();
