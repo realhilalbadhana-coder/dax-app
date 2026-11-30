@@ -48,9 +48,29 @@ async function ghSignin(g) {
 
 // Email via Brevo (transactional API). Key only from env BREVO_API_KEY.
 const SENDER = () => process.env.BREVO_SENDER || 'realhilalbadhana@gmail.com';
-async function sendMail(to, subject, text) {
+function mailHtml(title, code, minutes) {
+  const pre = 'Your DAX code is ' + code + ' - it works for ' + minutes + ' minutes.';
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title></head>'
+    + '<body style="margin:0;padding:0;background:#f3f4f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">'
+    + '<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">' + pre + '</div>'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f8;padding:32px 12px;"><tr><td align="center">'
+    + '<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;background:#ffffff;border:1px solid #e5e7f0;border-radius:14px;overflow:hidden;">'
+    + '<tr><td style="padding:22px 32px;border-bottom:1px solid #eef0f6;"><table role="presentation" cellpadding="0" cellspacing="0"><tr>'
+    + '<td><img src="https://dax-hilal.onrender.com/13-logo.png" width="30" height="30" alt="DAX" style="display:block;border-radius:8px;"></td>'
+    + '<td style="padding-left:10px;font-size:17px;font-weight:700;color:#0f172a;letter-spacing:.5px;">DAX</td></tr></table></td></tr>'
+    + '<tr><td style="padding:28px 32px 6px;font-size:20px;font-weight:700;color:#0f172a;">' + title + '</td></tr>'
+    + '<tr><td style="padding:4px 32px 0;font-size:14px;line-height:21px;color:#4b5563;">Use this code to continue. It works for <b>' + minutes + ' minutes</b>.</td></tr>'
+    + '<tr><td align="center" style="padding:22px 32px 8px;"><div style="display:inline-block;background:#eef2ff;border:1px solid #e0e7ff;border-radius:10px;padding:14px 34px;font-size:30px;font-weight:700;letter-spacing:9px;color:#4338ca;font-family:SFMono-Regular,Menlo,Consolas,monospace;">' + code + '</div></td></tr>'
+    + '<tr><td style="padding:18px 32px 6px;font-size:13px;line-height:20px;color:#6b7280;">If you did not ask for this code, you can ignore this email. Someone may have typed your address by mistake. Never share this code with anyone.</td></tr>'
+    + '<tr><td style="padding:18px 32px 26px;font-size:12px;line-height:18px;color:#9ca3af;border-top:1px solid #eef0f6;">DAX - your AI assistant &middot; <a href="https://dax-hilal.onrender.com" style="color:#6366f1;text-decoration:none;">dax-hilal.onrender.com</a><br>This is an automated security message, replies are not monitored.</td></tr>'
+    + '</table></td></tr></table></body></html>';
+}
+function mailText(title, code, minutes) {
+  return title + '\n\nYour DAX code: ' + code + '\nIt works for ' + minutes + ' minutes.\n\nIf you did not ask for it, ignore this email and never share the code with anyone.\n\n- DAX (automated security message, replies are not monitored)';
+}
+async function sendMail(to, subject, title, code, minutes) {
   const k = process.env.BREVO_API_KEY; if (!k) throw new Error('mail not configured');
-  const r = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'api-key': k, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sender: { name: 'DAX', email: SENDER() }, to: [{ email: to }], subject, textContent: text }) });
+  const r = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'api-key': k, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sender: { name: 'DAX', email: SENDER() }, to: [{ email: to }], subject, textContent: mailText(title, code, minutes), htmlContent: mailHtml(title, code, minutes), tags: ['auth-code'] }) });
   if (!r.ok) throw new Error('brevo ' + r.status);
 }
 const code6 = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
@@ -107,7 +127,7 @@ async function handle(req, res, body, ctx) {
     const em = String(j.email || '').trim().toLowerCase(); if (!okMail(em)) return J(res, 400, { error: 'Email sahi nahi hai' });
     if (await limit('rl:em:' + uid, 5, 3600) || await limit('rl:emi:' + ip, 15, 3600)) return J(res, 429, { error: 'Too many attempts' });
     const c = code6(); await rc(['SET', 'ev:' + uid, JSON.stringify({ em, h: sha(c), n: 0 }), 'EX', 600]);
-    try { await sendMail(em, 'DAX email verification code', 'Your DAX code: ' + c + '\nIt works for 10 minutes. If you did not ask for it, ignore this email.') } catch (e) { console.log('mail err', e.message); return J(res, 502, { error: 'Email bhej nahi paya' }) }
+    try { await sendMail(em, c + ' is your DAX verification code', 'Your verification code', c, 10) } catch (e) { console.log('mail err', e.message); return J(res, 502, { error: 'Email bhej nahi paya' }) }
     return J(res, 200, { sent: true });
   }
   if (u === '/api/auth/email/verify') {
@@ -129,7 +149,7 @@ async function handle(req, res, body, ctx) {
     if (await limit('rl:fg:' + ip, 10, 3600) || await limit('rl:fgu:' + name, 3, 3600)) return J(res, 429, { error: 'Too many attempts' });
     let nm = name; if (String(j.username || '').includes('@')) nm = (await rc(['GET', 'email:' + sha(String(j.username).trim().toLowerCase())])) || '';
     const raw = nm ? await rc(['GET', 'user:' + nm]) : null; const rec = raw ? JSON.parse(raw) : null;
-    if (rec && rec.email) { const c = code6(); await rc(['SET', 'rs:' + nm, JSON.stringify({ h: sha(c), n: 0 }), 'EX', 900]); try { await sendMail(rec.email, 'DAX password reset code', 'Your DAX reset code: ' + c + '\nIt works for 15 minutes. If you did not ask for it, ignore this email.') } catch (e) { console.log('mail err', e.message) } }
+    if (rec && rec.email) { const c = code6(); await rc(['SET', 'rs:' + nm, JSON.stringify({ h: sha(c), n: 0 }), 'EX', 900]); try { await sendMail(rec.email, c + ' is your DAX password reset code', 'Your password reset code', c, 15) } catch (e) { console.log('mail err', e.message) } }
     return J(res, 200, { ok: true, msg: 'Agar account pe verified email hai to code bhej diya gaya.' });
   }
   if (u === '/api/auth/reset') {
