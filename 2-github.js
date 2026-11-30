@@ -11,8 +11,12 @@ const KEY = crypto.createHash('sha256').update(process.env.TOKEN_KEY || 'dev-onl
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 const FILE = path.join(DATA, 'gh_tokens.json');
 const pending = new Map(); // sid -> {device_code, expires, interval}
-const load = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
-const save = o => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(o), { mode: 0o600 }); };
+const RU = process.env.UPSTASH_REDIS_REST_URL, RT = process.env.UPSTASH_REDIS_REST_TOKEN;
+let mem = null;
+const rcall = a => fetch(RU, { method: 'POST', headers: { authorization: 'Bearer ' + RT, 'content-type': 'application/json' }, body: JSON.stringify(a), signal: AbortSignal.timeout(3000) }).then(r => r.json());
+const load = () => { if (mem) return mem; try { mem = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { mem = {}; } return mem; };
+const save = o => { mem = o; try { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(o), { mode: 0o600 }); } catch {} if (RU && RT) rcall(['SET', 'dax:gh_tokens', JSON.stringify(o)]).catch(e => console.log('gh token store save failed:', e.message)); };
+if (RU && RT) (async () => { try { const j = await rcall(['GET', 'dax:gh_tokens']); if (j && j.result) { const remote = JSON.parse(j.result); mem = Object.assign(remote, mem || {}); try { fs.writeFileSync(FILE, JSON.stringify(mem), { mode: 0o600 }); } catch {} } } catch (e) { console.log('gh token store load failed:', e.message); } })();
 const sidHash = sid => crypto.createHash('sha256').update(sid).digest('hex');
 const enc = t => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', KEY, iv); const e = Buffer.concat([c.update(t, 'utf8'), c.final()]); return [iv, c.getAuthTag(), e].map(b => b.toString('base64')).join('.'); };
 const dec = s => { try { const [iv, tag, e] = s.split('.').map(x => Buffer.from(x, 'base64')); const d = crypto.createDecipheriv('aes-256-gcm', KEY, iv); d.setAuthTag(tag); return Buffer.concat([d.update(e), d.final()]).toString('utf8'); } catch { return null; } };
