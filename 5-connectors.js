@@ -61,7 +61,7 @@ const P = {
   clickup: { name: 'ClickUp', auth: 'https://app.clickup.com/api', token: 'https://api.clickup.com/api/v2/oauth/token', id: 'CLICKUP_CLIENT_ID', sec: 'CLICKUP_CLIENT_SECRET', json: true, re: /\bclickup\b/i },
   bitbucket: { name: 'Bitbucket', auth: 'https://bitbucket.org/site/oauth2/authorize', token: 'https://bitbucket.org/site/oauth2/access_token', id: 'BITBUCKET_CLIENT_ID', sec: 'BITBUCKET_CLIENT_SECRET', basic: true, re: /\bbitbucket\b/i },
   raindrop: { name: 'Raindrop', auth: 'https://raindrop.io/oauth/authorize', token: 'https://raindrop.io/oauth/access_token', id: 'RAINDROP_CLIENT_ID', sec: 'RAINDROP_CLIENT_SECRET', json: true, re: /\braindrops?\b|\bbookmarks?\b/i },
-  sentry: { name: 'Sentry', auth: 'https://sentry.io/oauth/authorize/', token: 'https://sentry.io/oauth/token/', id: 'SENTRY_CLIENT_ID', sec: 'SENTRY_CLIENT_SECRET', json: true, re: /\bsentry\b/i }
+  sentry: { name: 'Sentry', auth: 'https://sentry.io/sentry-apps/dax/external-install/', token: 'https://sentry.io/oauth/token/', id: 'SENTRY_CLIENT_ID', sec: 'SENTRY_CLIENT_SECRET', json: true, extInstall: true, re: /\bsentry\b/i }
 };
 const RU = process.env.UPSTASH_REDIS_REST_URL, RT = process.env.UPSTASH_REDIS_REST_TOKEN;
 let mem = null;
@@ -103,12 +103,20 @@ async function handle(req, res, sid, body) {
     const rec = { sid: sid2, svc, ext, exp: Date.now() + 30 * 60 * 1000 }; if (p.pkce) rec.verifier = b64u(crypto.randomBytes(48)); const st = mk(rec);
     const q = new URLSearchParams({ client_id: E(p.id), redirect_uri: redirect, response_type: 'code', state: st, ...(p.scope ? { scope: p.scope } : {}), ...(p.extra || {}) });
     if (p.pkce) { q.set('code_challenge', b64u(crypto.createHash('sha256').update(rec.verifier).digest())); q.set('code_challenge_method', svc === 'canva' ? 's256' : 'S256'); }
+    if (p.extInstall) { res.writeHead(302, { location: p.auth + '?state=' + encodeURIComponent(st) }); return res.end(); }
     res.writeHead(302, { location: p.auth + '?' + q }); return res.end();
   }
   if (act === 'callback') {
     if (qs.get('error')) { const r9 = state.get(qs.get('state') || ''); return page(res, 'Connect failed: ' + String(qs.get('error_description') || qs.get('error')).replace(/[<>&"]/g, '').slice(0, 220), false, r9 && r9.ext ? null : '/auth/' + svc + '/start', !!(r9 && r9.ext)); }
     const rec = state.get(qs.get('state') || ''); state.delete(qs.get('state') || '');
     if (!rec || rec.exp < Date.now() || rec.svc !== svc || !qs.get('code')) return page(res, 'Connection timed out. Retrying...', false, '/auth/' + svc + '/start');
+    if (p.extInstall) {
+      const iid = qs.get('installationId') || ''; const org = String(qs.get('orgSlug') || '').slice(0, 60);
+      const r3 = await fetch('https://sentry.io/api/0/sentry-app-installations/' + encodeURIComponent(iid) + '/authorizations/', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', code: qs.get('code'), client_id: E(p.id), client_secret: E(p.sec) }) });
+      const j3 = await r3.json().catch(() => ({})); if (!j3.token) return page(res, 'Connect failed: ' + String(j3.detail || j3.error || r3.status).replace(/[<>&]/g, '').slice(0, 220), false, rec.ext ? null : '/auth/' + svc + '/start', !!rec.ext);
+      const tobj3 = { access: j3.token, refresh: j3.refreshToken || null, teamId: null, iid, exp: j3.expiresAt ? Date.parse(j3.expiresAt) : 0, label: (org || 'Sentry').slice(0, 60) }; put(rec.sid, svc, tobj3); if (rec.ext) return page(res, p.name + ' connected \u2705', true, null, true); { let full = enc(JSON.stringify(tobj3)); if (full.length > 2400 && tobj3.refresh) full = enc(JSON.stringify({ access: '', refresh: tobj3.refresh, iid: tobj3.iid, exp: 1, label: tobj3.label })); setck(res, svc, full.length > 12000 ? '' : full); }
+      return page(res, p.name + ' connected', true);
+    }
     const form = new URLSearchParams({ grant_type: 'authorization_code', code: qs.get('code'), redirect_uri: redirect, ...(rec.verifier ? { code_verifier: rec.verifier } : {}) });
     const headers = { accept: 'application/json', 'content-type': p.json ? 'application/json' : 'application/x-www-form-urlencoded' };
     if (p.basic) headers.authorization = 'Basic ' + Buffer.from(E(p.id) + ':' + E(p.sec)).toString('base64'); else { form.set('client_id', E(p.id)); if (!p.pub) form.set('client_secret', E(p.sec)); }
@@ -128,6 +136,11 @@ async function refresh(sid,svc,t,force){
 }
 async function refreshImpl(sid, svc, t, force) {
   const p = P[svc]; if (!t || !t.refresh || !t.exp || (!force && t.exp - 60000 > Date.now())) return t;
+  if (p.extInstall) {
+    const j9 = await fetch('https://sentry.io/api/0/sentry-app-installations/' + encodeURIComponent(t.iid || '') + '/authorizations/', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: E(p.id), client_secret: E(p.sec) }) }).then(r => r.json()).catch(() => ({}));
+    if (!j9.token) { lastErr[svc] = 'sentry:' + String(j9.detail || j9.error || 'no_token').slice(0, 100); return null; }
+    lastErr[svc] = ''; const n9 = { ...t, access: j9.token, refresh: j9.refreshToken || t.refresh, exp: j9.expiresAt ? Date.parse(j9.expiresAt) : 0 }; put(sid, svc, n9); dirty.set(sid + '|' + svc, n9); return n9;
+  }
   const form = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: t.refresh }); const headers = { accept: 'application/json', 'content-type': p.json ? 'application/json' : 'application/x-www-form-urlencoded' };
   if (p.basic) headers.authorization = 'Basic ' + Buffer.from(E(p.id) + ':' + E(p.sec)).toString('base64'); else { form.set('client_id', E(p.id)); if (!p.pub) form.set('client_secret', E(p.sec)); }
   const j = await fetch(p.token, { method: 'POST', headers, body: p.json ? JSON.stringify(Object.fromEntries(form)) : form.toString() }).then(r => r.json()).catch(() => ({}));
