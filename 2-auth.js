@@ -56,7 +56,7 @@ function mailHtml(title, code, minutes) {
     + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f8;padding:32px 12px;"><tr><td align="center">'
     + '<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;background:#ffffff;border:1px solid #e5e7f0;border-radius:14px;overflow:hidden;">'
     + '<tr><td style="padding:22px 32px;border-bottom:1px solid #eef0f6;"><table role="presentation" cellpadding="0" cellspacing="0"><tr>'
-    + '<td><img src="https://dax-hilal.onrender.com/13-logo.png" width="30" height="30" alt="DAX" style="display:block;border-radius:8px;"></td>'
+    + '<td><img src="https://dax-hilal.onrender.com/logo.png" width="30" height="30" alt="DAX" style="display:block;border-radius:8px;"></td>'
     + '<td style="padding-left:10px;font-size:17px;font-weight:700;color:#0f172a;letter-spacing:.5px;">DAX</td></tr></table></td></tr>'
     + '<tr><td style="padding:28px 32px 6px;font-size:20px;font-weight:700;color:#0f172a;">' + title + '</td></tr>'
     + '<tr><td style="padding:4px 32px 0;font-size:14px;line-height:21px;color:#4b5563;">Use this code to continue. It works for <b>' + minutes + ' minutes</b>.</td></tr>'
