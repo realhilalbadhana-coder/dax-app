@@ -31,7 +31,8 @@ function getSid(req, res) {
 const b64 = b => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const mkSt = o => b64(Buffer.from(enc(JSON.stringify(o))));
 const rdSt = st => { try { return JSON.parse(dec(Buffer.from(String(st).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString())); } catch { return null; } };
-function hydrate(req, sid) { try { const m = (req.headers.cookie || '').match(/(?:^|; )dxg=([^;]+)/); if (!m || load()[sidHash(sid)]) return; const o = JSON.parse(dec(decodeURIComponent(m[1]))); if (o && o.t) { const all = load(); all[sidHash(sid)] = o; save(all); } } catch {} }
+function hydrate(req, sid) { try { const cur = String(sid || '').startsWith('au_') ? String(sid).slice(3) : null; const m = (req.headers.cookie || '').match(/(?:^|; )dxg=([^;]+)/); if (!m || load()[sidHash(sid)]) return; const o = JSON.parse(dec(decodeURIComponent(m[1]))); if (o && o.t) { if ((o.u || null) !== cur) return; const all = load(); all[sidHash(sid)] = o; save(all); } } catch {} }
+const clearConnCookies = res => { try { res.setHeader('Set-Cookie', [].concat(res.getHeader('Set-Cookie') || [], 'dxg=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0')); } catch {} };
 const tokenFor = sid => { const r = load()[sidHash(sid)]; return r ? { token: dec(r.t), login: r.login, scope: r.scope || '' } : null; };
 async function gh(p, token) {
   const r = await fetch(API + p, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'dax-app', ...(token ? { authorization: 'Bearer ' + token } : {}) }, signal: AbortSignal.timeout(8000) });
@@ -76,7 +77,7 @@ async function handle(req, res, sid, body) {
     if (!rec || rec.exp < Date.now() || !qs.get('code')) return page('GitHub connect failed or expired. Go back and try again.', false);
     const r = await fetch(WEB + '/login/oauth/access_token', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, code: qs.get('code') }) });
     const j = await r.json(); if (!j.access_token) return page('GitHub said no: ' + String(j.error_description || j.error || 'error').replace(/[<>&]/g, ''), false);
-    const me = await gh('/user', j.access_token); const all = load(); const row = { t: enc(j.access_token), login: me.login, scope: j.scope || '', at: Date.now() }; all[sidHash(rec.sid)] = row; save(all); res.setHeader('Set-Cookie', [].concat(res.getHeader('Set-Cookie') || [], 'dxg=' + encodeURIComponent(enc(JSON.stringify(row))) + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000'));
+    const me = await gh('/user', j.access_token); const all = load(); const row = { u: String(rec.sid || '').startsWith('au_') ? String(rec.sid).slice(3) : null, t: enc(j.access_token), login: me.login, scope: j.scope || '', at: Date.now() }; all[sidHash(rec.sid)] = row; save(all); res.setHeader('Set-Cookie', [].concat(res.getHeader('Set-Cookie') || [], 'dxg=' + encodeURIComponent(enc(JSON.stringify(row))) + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000'));
     if (rec.login) { try { const AUm = require('./auth'); const s = await AUm.ghSignin(String(me.login).toLowerCase()); res.setHeader('Set-Cookie', [].concat(res.getHeader('Set-Cookie') || [], AUm.cookie(s.tok))); res.writeHead(302, { location: '/?signed=' + (s.created ? 'new' : 'in') }); return res.end(); } catch (e) { console.log('gh signin', e.message); return page('GitHub connected, but sign-in failed. Go back and try again.', false); } }
     return page('GitHub connected as ' + me.login.replace(/[^A-Za-z0-9-]/g, ''), true);
   }
@@ -146,4 +147,4 @@ async function confirm(sid, id) {
   return { url: pr.html_url, text: 'Pull request opened (nothing was pushed to ' + base + ')' };
 }
 const WRITE = /\b(create|make|new|ek new|naya|nayi|banao|bana do|bana)\b.{0,30}\b(repo|repository|branch)\b|\b(repo|repository)\b.{0,25}\b(banao|bana do|bana de|create|make)\b|\b(create|make|banao|bana|likh|likho|post|commit|push|raise|add)\b.{0,40}\b(issue|comment|pull request|PR|commit|readme|file)\b|\b(open|raise|file)\s+(a|an|ek|new)\s+(issue|pull request|PR)\b|\b(issue|comment|PR|pull request)\b.{0,25}\b(banao|bana do|likh|create|add karo)\b/i;
-module.exports = { hydrate, propose, validate, confirm, WRITE, handle, context, getSid, tokenFor };
+module.exports = { clearConnCookies, hydrate, propose, validate, confirm, WRITE, handle, context, getSid, tokenFor };
