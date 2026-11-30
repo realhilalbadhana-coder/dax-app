@@ -207,24 +207,36 @@
   function closePanel() { if (panel) { panel.remove(); panel = null } if (typeof barHome === 'function') barHome() }
   function stat(n, l) { return '<div><b>' + n + '</b><span>' + l + '</span></div>' }
   function rqRow(p) { return '<div class="sx-row sx-rq">' + avatar(p) + '<div class="sx-who"><b>' + esc(p.name) + '</b><span class="sx-h">@' + esc(p.username) + '</span><small>Wants to connect with you</small></div><div class="sx-acts"><button class="sx-btn sm" data-acc="' + esc(p.username) + '">Accept</button><button class="sx-btn sec sm" data-rem="' + esc(p.username) + '">Decline</button></div></div>' }
+  var vtab = 'about';
+  function avb(p) { return '<span class="sx-ring"><span class="sx-av sx-avb"' + (p && p.dp ? ' style="background-image:url(' + esc(p.dp) + ')"' : '') + '>' + (p && p.dp ? '' : esc(((p && p.name) || '?').charAt(0).toUpperCase())) + '</span></span>' }
+  function igHead(p, stats) {
+    return '<div class="sx-ig">' + avb(p) + '<div class="sx-igr"><div class="sx-ign">' + esc(p.name || '') + '</div><div class="sx-igu">@' + esc(p.username || '') + '</div><span class="sx-pill">' + esc(p.category || 'member') + '</span></div></div>' +
+      '<div class="sx-stats sx-igs">' + stats + '</div>';
+  }
+  var TI = { about: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>', friends: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 010 6.4M18 14.4c2.2.7 3.5 2.6 3.5 5.6"/></svg>', req: '<svg viewBox="0 0 24 24"><path d="M3 7l9 6 9-6M4 5h16a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z"/></svg>', find: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5l-4.2-4.2"/></svg>', chat: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>' };
+  function tabsHtml(list, cur, attr, badge) {
+    return '<div class="sx-tabs sx-igt">' + list.map(function (t) { return '<button class="sx-tab' + (cur === t[0] ? ' on' : '') + '" ' + attr + '="' + t[0] + '" aria-label="' + t[1] + '">' + TI[t[2]] + '<span>' + t[1] + '</span>' + (t[0] === 'requests' && badge ? '<i class="sx-n">' + badge + '</i>' : '') + '</button>' }).join('') + '</div>';
+  }
   function drawPanel() {
     if (!panel) return; var L = S.lists, inc = L.incoming || [], con = L.contacts || [], out = L.outgoing || [], P = S.profile || {};
     var h = '<div class="sx-card">';
     if (view) {
+      var msgs = lsGet(view.username), kv = function (l, v) { return '<div class="sx-kv"><span>' + l + '</span><span>' + (v ? esc(v) : 'Not shared') + '</span></div>' };
       h += '<div class="sx-top"><button class="sx-x" id="sx-back" aria-label="Back">&larr;</button><b>@' + esc(view.username) + '</b><button class="sx-x" id="sx-close" aria-label="Close">&times;</button></div>' +
-        '<div class="sx-head">' + avatar(view).replace('class="sx-av"', 'class="sx-av" data-big="1" style="width:84px;height:84px;font-size:28px;' + (view.dp ? 'background-image:url(' + esc(view.dp) + ');' : '') + '"').replace(/ style="background-image:url\([^)]*\)"/, '') + '<div class="sx-stats">' + stat('1', 'Contact') + '</div></div>' +
-        '<div class="sx-bio"><b>' + esc(view.name) + '</b>@' + esc(view.username) + '<br><span class="sx-pill">' + esc(view.category || '') + '</span></div>' +
-        '<div class="sx-acts2"><button class="sx-btn" id="sx-chat">Ask @' + esc(view.username) + "'s AI</button><button class=\"sx-btn sec\" id=\"sx-rm\">Remove</button></div>" +
-        '<div class="sx-kv"><span>Email</span><span>' + (view.email ? esc(view.email) : 'Not added') + '</span></div><div class="sx-kv"><span>Category</span><span style="text-transform:capitalize">' + esc(view.category || '') + '</span></div></div>';
-      panel.innerHTML = h; bindPanel(); return;
+        igHead(view, stat(msgs.length, 'AI messages') + stat('Friends', 'Status')) +
+        '<div class="sx-btns"><button class="sx-btn" id="sx-msg">Message</button><button class="sx-btn sec" id="sx-chat">Ask AI</button><button class="sx-btn sec" id="sx-rm">Remove</button></div>' +
+        tabsHtml([['about', 'About', 'about'], ['chat', 'AI chat', 'chat']], vtab, 'data-vt');
+      if (vtab === 'about') h += '<div class="sx-sec">Public details</div>' + kv('Name', view.name) + kv('Username', '@' + view.username) + kv('Category', view.category) + kv('Email', view.email) + '<div class="sx-note2">Birthday, phone and address are private and never shown to others.</div>';
+      else h += '<div class="sx-sec">Recent messages</div>' + (msgs.length ? msgs.slice(-5).map(bub).join('').replace(/class="sx-m /g, 'class="sx-m sx-mp ') : '<div class="sx-empty"><i>&#128172;</i>No messages yet.</div>') + '<div class="sx-pad" style="margin-top:12px"><button class="sx-btn" id="sx-msg2">Open chat</button></div>';
+      panel.innerHTML = h + '</div>'; bindPanel(); bindIg(); return;
     }
-    h += '<div class="sx-top"><span style="width:38px"></span><b>@' + esc(P.username || 'people') + '</b><button class="sx-x" id="sx-close" aria-label="Close">&times;</button></div>' +
-      '<div class="sx-head">' + avatar(P) + '<div class="sx-stats">' + stat(con.length, 'Contacts') + stat(inc.length, 'Requests') + stat(out.length, 'Pending') + '</div></div>' +
-      '<div class="sx-bio"><b>' + esc(P.name || '') + '</b><span class="sx-pill">' + esc(P.category || '') + '</span></div>';
     var ab = function (l, v) { return '<div class="sx-kv"><span>' + l + '</span><span>' + (v ? esc(v) : 'Not added') + '</span></div>' };
-    h += '<div class="sx-sec">About you &middot; only you can see this</div>' + ab('Email', P.email || (S.me && S.me.email)) + ab('Contact number', P.phone) + ab('Address', P.address) + ab('Birthday', P.dob);
-    h += '<div class="sx-sw"><span>Let people find me and @mention me by <b>@' + esc(P.username || '') + '</b></span><input type="checkbox" id="sx-mt"' + (P.mention === false ? '' : ' checked') + '></div>';
-    h += '<div class="sx-tabs"><button class="sx-tab' + (tab === 'contacts' ? ' on' : '') + '" data-t="contacts">Contacts</button><button class="sx-tab' + (tab === 'requests' ? ' on' : '') + '" data-t="requests">Requests' + (inc.length ? '<span class="sx-n">' + inc.length + '</span>' : '') + '</button><button class="sx-tab' + (tab === 'find' ? ' on' : '') + '" data-t="find">Find</button></div><div class="sx-list">';
+    h += '<div class="sx-top"><b style="text-align:left;padding-left:8px">@' + esc(P.username || 'profile') + '</b><button class="sx-x" id="sx-close" aria-label="Close">&times;</button></div>' +
+      igHead(P, stat(con.length, 'Friends') + stat(inc.length, 'Requests') + stat(out.length, 'Pending')) +
+      '<div class="sx-btns"><button class="sx-btn" id="sx-share">Share profile</button><button class="sx-btn sec" id="sx-copyu">Copy username</button><button class="sx-btn sec" id="sx-addf">Add friends</button></div>' +
+      tabsHtml([['about', 'About', 'about'], ['contacts', 'Friends', 'friends'], ['requests', 'Requests', 'req'], ['find', 'Find', 'find']], tab, 'data-t', inc.length) + '<div class="sx-list">';
+    if (tab === 'about') h += '<div class="sx-sec">Private details &middot; only you can see these</div>' + ab('Email', P.email || (S.me && S.me.email)) + ab('Contact number', P.phone) + ab('Address', P.address) + ab('Birthday', P.dob) +
+      '<div class="sx-sec">Privacy</div><div class="sx-sw"><span>Let people find me and @mention me by <b>@' + esc(P.username || '') + '</b></span><input type="checkbox" id="sx-mt"' + (P.mention === false ? '' : ' checked') + '></div><div class="sx-note2">Friends only see your name, photo, category and email. Birthday, phone and address stay private.</div>';
     if (tab === 'contacts') h += con.length ? con.map(function (p) { return '<div class="sx-row" data-open="' + esc(p.username) + '" style="cursor:pointer">' + avatar(p) + '<div class="sx-who"><b>' + esc(p.name) + '</b><small>@' + esc(p.username) + ' &middot; <span style="text-transform:capitalize">' + esc(p.category || '') + '</span></small></div><div class="sx-acts"><button class="sx-btn sec sm" data-ask="' + esc(p.username) + '">Ask AI</button></div></div>' }).join('') : '<div class="sx-empty"><i>&#128100;</i>No contacts yet.<br>Go to Find, search a username and send a request.</div>';
     if (tab === 'requests') {
       h += inc.length ? '<div class="sx-sec">Requests &middot; ' + inc.length + '</div>' + inc.map(rqRow).join('') : '<div class="sx-empty"><i>&#128236;</i>No new requests.</div>';
@@ -233,9 +245,18 @@
     if (tab === 'find') h += '<div class="sx-srch"><input id="sx-q" placeholder="Search by exact @username" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div id="sx-res"></div>';
     panel.innerHTML = h + '</div></div>'; bindPanel();
   }
+  function bindIg() {
+    var P = S.profile || {};
+    Array.prototype.forEach.call(panel.querySelectorAll('[data-vt]'), function (b) { b.onclick = function () { vtab = b.getAttribute('data-vt'); drawPanel() } });
+    function toMsg() { var v = view; if (!v) return; ovClose(); setTab('chat'); drawThread(v) }
+    var m1 = $('#sx-msg', panel); if (m1) m1.onclick = toMsg; var m2 = $('#sx-msg2', panel); if (m2) m2.onclick = toMsg;
+    var sh = $('#sx-share', panel); if (sh) sh.onclick = function () { var txt = 'Find me on DAX: @' + (P.username || ''), b = sh; if (navigator.share) { navigator.share({ title: 'DAX', text: txt, url: location.origin }).catch(function () { }) } else if (navigator.clipboard) { navigator.clipboard.writeText(txt + ' ' + location.origin).then(function () { b.textContent = 'Link copied'; setTimeout(function () { b.textContent = 'Share profile' }, 1600) }) } };
+    var cu = $('#sx-copyu', panel); if (cu) cu.onclick = function () { var b = cu; if (navigator.clipboard) navigator.clipboard.writeText('@' + (P.username || '')).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy username' }, 1600) }) };
+    var af = $('#sx-addf', panel); if (af) af.onclick = function () { tab = 'find'; drawPanel() };
+  }
   function bindPanel() {
     var c = $('#sx-close', panel); if (c) c.onclick = closePanel;
-    var bk = $('#sx-back', panel); if (bk) bk.onclick = function () { view = null; drawPanel() };
+    var bk = $('#sx-back', panel); if (bk) bk.onclick = function () { view = null; vtab = 'about'; drawPanel() };
     var ch = $('#sx-chat', panel); if (ch) ch.onclick = function () { var u = view.username; closePanel(); var i = $('#in'); if (i) { i.value = '@' + u + ' '; i.focus(); i.dispatchEvent(new Event('input')) } };
     var rm = $('#sx-rm', panel); if (rm) rm.onclick = function () { if (!confirm('Remove @' + view.username + ' from your contacts?')) return; api('/api/social/remove', { username: view.username }).then(function () { view = null; tab = 'contacts'; refresh(); drawPanel() }) };
     Array.prototype.forEach.call(panel.querySelectorAll('[data-ask]'), function (b) { b.onclick = function (e) { e.stopPropagation(); var u = b.getAttribute('data-ask'); closePanel(); var i = $('#in'); if (i) { i.value = '@' + u + ' '; i.focus(); i.dispatchEvent(new Event('input')) } } });
@@ -332,7 +353,7 @@
     if (n === 'home') { ovClose(); setTab('home'); return }
     if ((n === 'chat' || n === 'search' || n === 'me') && needAcct()) return;
     setTab(n);
-    if (n === 'hist') drawHist(); else if (n === 'chat') drawFriends(); else if (n === 'search') drawSearch(); else { ovClose(); tab = 'contacts'; openPanel('contacts') }
+    if (n === 'hist') drawHist(); else if (n === 'chat') drawFriends(); else if (n === 'search') drawSearch(); else { ovClose(); tab = 'about'; openPanel('about') }
   }
   function topBar(t, right) { return '<div class="sx-top"><span style="width:38px"></span><b>' + t + '</b>' + (right || '<span style="width:38px"></span>') + '</div>' }
   function drawHist() {
@@ -442,6 +463,9 @@
     '#sxbar .sx-bn{position:absolute;top:3px;left:50%;margin-left:5px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#ff3040;color:#fff;font:700 11.5px/19px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px rgba(255,255,255,.9),0 2px 6px rgba(255,48,64,.45);animation:sxPop .3s cubic-bezier(.2,1.4,.4,1) both}#sxbar .sx-bn[hidden]{display:none}' +
     '#sxbar .sx-bav{width:30px;height:30px;border-radius:50%;background:#c9c5d8 center/cover;display:grid;place-items:center;color:#fff;font:700 13px system-ui,sans-serif;box-shadow:0 0 0 2px rgba(255,255,255,.9),0 0 0 3.5px #c9c5d8;transition:box-shadow .25s}#sxbar .sx-bt.on .sx-bav{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #d62976}' +
     'html body .sx-rq{flex-wrap:wrap;align-items:center;row-gap:12px}html body .sx-rq .sx-who{flex:1 1 0;min-width:0}html body .sx-rq .sx-who b,html body .sx-rq .sx-who .sx-h,html body .sx-rq .sx-who small{white-space:normal;overflow:visible;text-overflow:clip;display:block;overflow-wrap:anywhere}html body .sx-rq .sx-who .sx-h{font-size:14px;color:#555;font-weight:500}html body .sx-rq .sx-acts{flex:1 1 100%;gap:10px}html body .sx-rq .sx-acts .sx-btn.sm{flex:1;height:42px;border-radius:12px;padding:0}html body .sx-rq .sx-acts .sx-btn.sec{background:rgba(120,120,128,.14)}' +
+    'html body .sx-ig{display:flex;align-items:center;gap:18px;padding:18px 18px 4px}html body .sx-avb{width:92px;height:92px;font-size:32px}html body .sx-ring{padding:3px}html body .sx-igr{flex:1;min-width:0}html body .sx-ign{font:800 21px/1.2 -apple-system,BlinkMacSystemFont,Roboto,sans-serif;letter-spacing:-.4px;overflow-wrap:anywhere;color:#111}html body .sx-igu{font-size:15px;color:#555;margin:2px 0 6px}html body .sx-igr .sx-pill{display:inline-block;padding:3px 12px;border-radius:999px;background:linear-gradient(135deg,#eaf3ff,#f0eaff);color:#4a4ac8;font-size:12.5px;font-weight:700;text-transform:capitalize}' +
+    'html body .sx-igs{justify-content:flex-start;gap:26px;padding:10px 20px 4px;text-align:left}html body .sx-igs b{font-size:18px}html body .sx-btns{display:flex;gap:8px;padding:12px 16px 14px}html body .sx-btns .sx-btn{flex:1;height:40px;border-radius:12px;font-size:13.5px;padding:0;margin:0}html body .sx-btns .sx-btn.sec{background:rgba(120,120,128,.14)}' +
+    'html body .sx-igt{background:rgba(255,255,255,.55)}html body .sx-igt .sx-tab{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 4px 8px;text-transform:none;letter-spacing:0;font-size:11.5px}html body .sx-igt .sx-tab svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}html body .sx-igt .sx-tab .sx-n{position:absolute;top:4px;left:50%;margin-left:6px}html body .sx-note2{margin:8px 18px 0;font-size:12.5px;line-height:1.45;color:#737373}html body .sx-mp{max-width:90%;margin:6px 16px;display:block}html body .sx-mp.me{margin-left:auto;width:fit-content}' +
     '@media(min-width:900px){#sxbar{display:none}}@media(max-width:899px){body.sxb main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}body.sxb.sxkb main{padding-bottom:0}}' +
     '@media (prefers-reduced-motion:reduce){#sxbar,#sxbar .sx-bi,#sxbar .sx-bt,html body .sx-m{animation:none;transition:none}}';
   var vs3 = document.createElement('style'); vs3.id = 'sx-v3'; vs3.textContent = v3; document.head.appendChild(vs3);
