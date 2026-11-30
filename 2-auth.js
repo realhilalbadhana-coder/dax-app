@@ -80,6 +80,18 @@ async function handle(req, res, body, ctx) {
   let j = {}; try { j = JSON.parse(body || '{}') } catch {}
   if (u === '/api/auth/me') { const uid = await sessUid(tokenOf(req)); if (!uid) return J(res, 200, { user: null }); const n = await rc(['GET', 'uid:' + uid]); return J(res, 200, { user: n ? { id: uid, name: n } : null }) }
   if (u === '/api/auth/logout') { const t = tokenOf(req); if (t) try { await rc(['DEL', 'sess:' + sha(t)]) } catch {} return J(res, 200, { ok: true }, { 'set-cookie': 'dax_auth=; Path=/; HttpOnly; Secure; Max-Age=0' }) }
+  if (u === '/api/auth/delete') { // logged-in user deletes their own account + its data
+    const t = tokenOf(req); const uid = await sessUid(t); if (!uid) return J(res, 401, { error: 'Pehle login karo' });
+    if (await limit('rl:del:' + uid, 5, 3600)) return J(res, 429, { error: 'Too many attempts' });
+    const nm = await rc(['GET', 'uid:' + uid]); if (!nm) return J(res, 404, { error: 'not found' });
+    try { const rawU = await rc(['GET', 'user:' + nm]); const recU = rawU ? JSON.parse(rawU) : null; if (recU && recU.email) await rc(['DEL', 'email:' + sha(recU.email)]) } catch {}
+    try { const cj = await rc(['GET', 'dax:conn_tokens']); const all = cj ? JSON.parse(cj) : null;
+      if (all && typeof all === 'object') { const pref = sha('au_' + uid) + ':'; let ch = false; for (const k of Object.keys(all)) if (k.startsWith(pref)) { delete all[k]; ch = true } if (ch) await rc(['SET', 'dax:conn_tokens', JSON.stringify(all)]) }
+    } catch (e) { console.log('del conn', e.message) }
+    await rc(['DEL', 'user:' + nm]); await rc(['DEL', 'uid:' + uid]); await rc(['DEL', 'ev:' + uid]); await rc(['DEL', 'rs:' + nm]);
+    try { await rc(['DEL', 'sess:' + sha(t)]) } catch {}
+    return J(res, 200, { ok: true, deleted: nm }, { 'set-cookie': 'dax_auth=; Path=/; HttpOnly; Secure; Max-Age=0' });
+  }
   const GID = process.env.GOOGLE_CLIENT_ID, GSEC = process.env.GOOGLE_CLIENT_SECRET, GRU = 'https://dax-hilal.onrender.com/api/auth/google/callback';
   if (u === '/api/auth/google/start') {
     if (!GID || !GSEC) return J(res, 503, { error: 'Google sign-in not configured' });
