@@ -22,6 +22,9 @@ const P = {
   gsheets: { name: 'Google Sheets', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', id: 'GOOGLE_CLIENT_ID', sec: 'GOOGLE_CLIENT_SECRET', g: true, extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, scope: 'openid email https://www.googleapis.com/auth/spreadsheets.readonly', re: /\\b(google sheets?|spreadsheets?|my sheets?)\\b/i },
   gitlab: { name: 'GitLab', auth: 'https://gitlab.com/oauth/authorize', token: 'https://gitlab.com/oauth/token', id: 'GITLAB_CLIENT_ID', sec: 'GITLAB_CLIENT_SECRET', scope: 'api read_user', re: /\bgitlab\b/i },
   jira: { name: 'Jira', auth: 'https://auth.atlassian.com/authorize', token: 'https://auth.atlassian.com/oauth/token', id: 'JIRA_CLIENT_ID', sec: 'JIRA_CLIENT_SECRET', json: true, scope: 'read:jira-work read:jira-user write:jira-work offline_access', extra: { audience: 'api.atlassian.com', prompt: 'consent' }, re: /\bjira\b/i },
+  monday: { name: 'Monday', auth: 'https://auth.monday.com/oauth2/authorize', token: 'https://auth.monday.com/oauth_ms/oauth/token', id: 'MONDAY_CLIENT_ID', sec: 'MONDAY_CLIENT_SECRET', pkce: true, json: true, scope: 'boards:read boards:write', extra: {force_install_if_needed: 'true'}, re: /\b(monday|monday\.com)\b/i },
+  miro: { name: 'Miro', auth: 'https://miro.com/oauth/authorize', token: 'https://api.miro.com/v1/oauth/token', id: 'MIRO_CLIENT_ID', sec: 'MIRO_CLIENT_SECRET', re: /\bmiro\b/i },
+  clickup: { name: 'ClickUp', auth: 'https://app.clickup.com/api', token: 'https://api.clickup.com/api/v2/oauth/token', id: 'CLICKUP_CLIENT_ID', sec: 'CLICKUP_CLIENT_SECRET', json: true, re: /\bclickup\b/i },
   bitbucket: { name: 'Bitbucket', auth: 'https://bitbucket.org/site/oauth2/authorize', token: 'https://bitbucket.org/site/oauth2/access_token', id: 'BITBUCKET_CLIENT_ID', sec: 'BITBUCKET_CLIENT_SECRET', basic: true, re: /\bbitbucket\b/i }
 };
 const load = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
@@ -72,13 +75,18 @@ async function handle(req, res, sid, body) {
     const r = await fetch(p.token, { method: 'POST', headers, body: p.json ? JSON.stringify(Object.fromEntries(form)) : form.toString() });
     const j = await r.json().catch(() => ({})); if (!j.access_token) return page(res, 'Connect failed: ' + String(j.error_description || j.error || r.status).replace(/[<>&]/g, ''), false, rec.ext ? null : '/auth/' + svc + '/start', !!rec.ext);
     let lab = ''; if (p.g) { const ui = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { authorization: 'Bearer ' + j.access_token } }).then(r => r.json()).catch(() => ({})); lab = ui.email || ''; }
-    const tobj = { access: j.access_token, refresh: j.refresh_token || null, exp: j.expires_in ? Date.now() + j.expires_in * 1000 : 0, label: (lab || (j.team && j.team.name) || j.workspace_name || j.account_id || p.name).toString().slice(0, 60) }; put(rec.sid, svc, tobj); if (rec.ext) return page(res, p.name + ' connected \u2705', true, null, true); { let full = enc(JSON.stringify(tobj)); if (full.length > 2400 && tobj.refresh) full = enc(JSON.stringify({ access: '', refresh: tobj.refresh, exp: 1, label: tobj.label })); setck(res, svc, full.length > 12000 ? '' : full); }
+    const tobj = { access: j.access_token, refresh: j.refresh_token || null, teamId: j.team_id || null, exp: j.expires_in ? Date.now() + j.expires_in * 1000 : 0, label: (lab || (j.team && j.team.name) || j.workspace_name || j.account_id || p.name).toString().slice(0, 60) }; put(rec.sid, svc, tobj); if (rec.ext) return page(res, p.name + ' connected \u2705', true, null, true); { let full = enc(JSON.stringify(tobj)); if (full.length > 2400 && tobj.refresh) full = enc(JSON.stringify({ access: '', refresh: tobj.refresh, exp: 1, label: tobj.label })); setck(res, svc, full.length > 12000 ? '' : full); }
     return page(res, p.name + ' connected', true);
   }
   return json(404, { error: 'not found' });
 }
 const lastErr = {};
-async function refresh(sid, svc, t, force) {
+const refreshFlight = new Map();
+async function refresh(sid,svc,t,force){
+ const k=sid+'|'+svc;if(refreshFlight.has(k))return refreshFlight.get(k);
+ const job=refreshImpl(sid,svc,t,force);refreshFlight.set(k,job);try{return await job;}finally{refreshFlight.delete(k);}
+}
+async function refreshImpl(sid, svc, t, force) {
   const p = P[svc]; if (!t || !t.refresh || !t.exp || (!force && t.exp - 60000 > Date.now())) return t;
   const form = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: t.refresh }); const headers = { accept: 'application/json', 'content-type': p.json ? 'application/json' : 'application/x-www-form-urlencoded' };
   if (p.basic) headers.authorization = 'Basic ' + Buffer.from(E(p.id) + ':' + E(p.sec)).toString('base64'); else { form.set('client_id', E(p.id)); if (!p.pub) form.set('client_secret', E(p.sec)); }
@@ -88,7 +96,45 @@ async function refresh(sid, svc, t, force) {
 const dirty = new Map();
 function flush(res, sid) { try { for (const [k, n] of [...dirty]) { const [s2, svc] = k.split('|'); if (s2 !== sid) continue; dirty.delete(k); let full = enc(JSON.stringify(n)); if (full.length > 2400 && n.refresh) full = enc(JSON.stringify({ access: '', refresh: n.refresh, exp: 1, label: n.label })); setck(res, svc, full); } } catch {} }
 const get = (u, h) => fetch(u, { headers: h, signal: AbortSignal.timeout(8000) }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+async function clickupLists(t) {
+  const h = {authorization: 'Bearer ' + t.access};
+  const teams = (await get('https://api.clickup.com/api/v2/team', h)).teams || [];
+  const lists = [];
+  for (const team of teams.slice(0, 5)) {
+    const spaces = (await get('https://api.clickup.com/api/v2/team/' + team.id + '/space?archived=false', h)).spaces || [];
+    for (const space of spaces.slice(0, 10)) {
+      const loose = (await get('https://api.clickup.com/api/v2/space/' + space.id + '/list?archived=false', h)).lists || [];
+      lists.push(...loose.map(l => ({...l, workspace: team.name, space: space.name})));
+      const folders = (await get('https://api.clickup.com/api/v2/space/' + space.id + '/folder?archived=false', h)).folders || [];
+      for (const f of folders.slice(0, 10)) {
+        const nested = f.lists || (await get('https://api.clickup.com/api/v2/folder/' + f.id + '/list?archived=false', h)).lists || [];
+        lists.push(...nested.map(l => ({...l, workspace: team.name, space: space.name, folder: f.name})));
+      }
+    }
+  }
+  return lists;
+}
+async function mondayQuery(t, query, variables) {
+ const j=await jpost('https://api.monday.com/v2',{authorization:'Bearer '+t.access},{query,variables});
+ if(j.errors || !j.data) throw new Error(JSON.stringify(j.errors || j).slice(0,200)); return j.data;
+}
 const fetchers = {
+ monday: async t => {
+  const j=await mondayQuery(t,'query { boards(limit:10) { id name url items_page(limit:5) { items { id name url } } } }');
+  return (j.boards||[]).flatMap(b=>[{t:'Board: '+b.name,u:b.url||'',d:''},...(b.items_page?.items||[]).map(i=>({t:i.name+' in '+b.name,u:i.url||'',d:''}))]);
+ },
+ miro: async t => {const j=await get('https://api.miro.com/v2/boards?limit=10',{authorization:'Bearer '+t.access});return (j.data||[]).map(b=>({t:b.name,u:b.viewLink||'',d:b.description||''}));},
+  clickup: async t => {
+    const h = {authorization: 'Bearer ' + t.access};
+    const teams = (await get('https://api.clickup.com/api/v2/team', h)).teams || [];
+    const out = [];
+    for (const team of teams.slice(0, 3)) {
+      out.push({t: 'Workspace: ' + team.name, u: '', d: ''});
+      const tasks = (await get('https://api.clickup.com/api/v2/team/' + team.id + '/task?page=0&order_by=updated&reverse=true', h)).tasks || [];
+      out.push(...tasks.slice(0, 10).map(x => ({t: x.name + ' [' + (x.status && x.status.status || '') + '] in ' + (x.list && x.list.name || ''), u: x.url || '', d: ''})));
+    }
+    return out;
+  },
   airtable: async t => { const h = { authorization: 'Bearer ' + t.access }; const b = await get('https://api.airtable.com/v0/meta/bases', h); const out = []; for (const x of (b.bases || []).slice(0, 3)) { let tb = []; try { tb = (await get('https://api.airtable.com/v0/meta/bases/' + x.id + '/tables', h)).tables || []; } catch {} const t0 = tb[0]; let rec = ''; if (t0) { try { const r = await get('https://api.airtable.com/v0/' + x.id + '/' + t0.id + '?maxRecords=5', h); const pf = t0.fields && t0.fields[0] && t0.fields[0].name; rec = (r.records || []).map(q => String((q.fields && q.fields[pf]) || '').slice(0, 40)).filter(Boolean).join(' | '); } catch {} } out.push({ t: 'Base "' + x.name + '"' + (t0 ? ' / table "' + t0.name + '"' + (rec ? ': ' + rec : ' (khali)') : ''), u: 'https://airtable.com/' + x.id, d: '' }); } return out; },
   asana: async t => { const h = { authorization: 'Bearer ' + t.access }; const me = await get('https://app.asana.com/api/1.0/users/me?opt_fields=workspaces.name', h); const ws = (me.data && me.data.workspaces) || []; const out = []; for (const w of ws.slice(0, 2)) { const j = await get('https://app.asana.com/api/1.0/tasks?assignee=me&workspace=' + w.gid + '&completed_since=now&limit=15&opt_fields=name,due_on,permalink_url,completed', h); for (const x of (j.data || [])) out.push({ t: x.name + ' [' + w.name + ']', u: x.permalink_url, d: x.due_on || '' }); } return out; },
   slack: async t => { const h = { authorization: 'Bearer ' + t.access }; const l = await fetch('https://slack.com/api/conversations.list?types=public_channel&exclude_archived=true&limit=20', { headers: h }).then(r => r.json()); const chs = (l.channels || []).slice(0, 5); const out = []; for (const ch of chs) { let m = await fetch('https://slack.com/api/conversations.history?channel=' + ch.id + '&limit=5', { headers: h }).then(r => r.json()).catch(() => ({})); if (!m.ok && m.error === 'not_in_channel') { await fetch('https://slack.com/api/conversations.join', { method: 'POST', headers: { ...h, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify({ channel: ch.id }) }).then(r => r.json()).catch(() => ({})); m = await fetch('https://slack.com/api/conversations.history?channel=' + ch.id + '&limit=5', { headers: h }).then(r => r.json()).catch(() => ({})); } if (!m.ok) { out.push({ t: '#' + ch.name + (m.error === 'not_in_channel' ? ' (DAX bot is channel mein add nahi hai, isliye messages nahi padh sakta)' : ' (history access nahi: ' + (m.error || '?') + ')'), u: '', d: '' }); continue; } out.push({ t: '#' + ch.name + ': ' + ((m.messages || []).map(x => String(x.text || '').slice(0, 80)).filter(Boolean).slice(0, 3).join(' | ') || '(koi message nahi)'), u: '', d: '' }); } return out; },
@@ -124,6 +170,29 @@ const fetchers = {
 const WRITE_RX = /\b(create|add|bana|banao|banado|naya|nayi|new|move|upload|likh|likho|append|save|rakh|daal|dal do|post|send|bhej|bhejo|message likh)\b/i;
 const jpost = (u, h, b, m) => fetch(u, { method: m || 'POST', headers: { 'content-type': 'application/json', ...h }, body: b === undefined ? undefined : JSON.stringify(b), signal: AbortSignal.timeout(12000) }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j.message || j.error_description || (j.error && (j.error.message || j.error['.tag'] || j.error)) || r.status) + ''); return j; });
 const WA = {
+ monday_create_item: async(t,a)=>{
+  if(!a.name || !a.board)throw new Error('item name aur exact board name/ID chahiye; kuch create nahi hua');
+  const j=await mondayQuery(t,'query { boards(limit:100) { id name } }');
+  const mm=(j.boards||[]).filter(b=>String(b.id)===String(a.board)||b.name.toLowerCase()===String(a.board).toLowerCase());
+  if(mm.length!==1)throw new Error('exact unique board nahi mila; board ID do');
+  const b=mm[0],r=await mondayQuery(t,'mutation($b:ID!,$n:String!){create_item(board_id:$b,item_name:$n){id name url}}',{b:String(b.id),n:String(a.name).slice(0,200)});
+  const i=r.create_item;if(!i?.id)throw new Error('Monday did not confirm item');return 'Monday item bana: "'+i.name+'" (board "'+b.name+'") '+(i.url||'');
+ },
+ miro_create_board: async(t,a)=>{
+  if(!a.name)throw new Error('board name chahiye; kuch create nahi hua');
+  const j=await jpost('https://api.miro.com/v2/boards',{authorization:'Bearer '+t.access},{...(t.teamId?{teamId:t.teamId}:{}),name:String(a.name).slice(0,60),description:String(a.description||'').slice(0,300),policy:{sharingPolicy:{access:'private',teamAccess:'private',organizationAccess:'private',inviteToAccountAndBoardLinkAccess:'no_access'}}});
+  if(!j.id)throw new Error('Miro did not confirm board');return 'Miro private board bana: "'+j.name+'" '+(j.viewLink||'');
+ },
+  clickup_create_task: async (t, a) => {
+    if (!a.name || !a.list) throw new Error('task ka naam aur exact ClickUp list ka naam ya ID batao; kuch create nahi hua');
+    const lists = await clickupLists(t);
+    const matches = lists.filter(l => String(l.id) === String(a.list) || l.name.toLowerCase() === String(a.list).toLowerCase());
+    if (matches.length !== 1) throw new Error('list uniquely nahi mili; exact list ID do. Available: ' + lists.map(l => l.name + ' (' + l.id + ')').join(', ').slice(0, 700));
+    const l = matches[0];
+    const j = await jpost('https://api.clickup.com/api/v2/list/' + l.id + '/task', {authorization: 'Bearer ' + t.access}, {name: String(a.name).slice(0, 200), description: String(a.notes || '').slice(0, 2000), notify_all: false});
+    if (!j.id) throw new Error('ClickUp did not confirm a task');
+    return 'ClickUp task bana: "' + j.name + '" (list "' + l.name + '", workspace "' + l.workspace + '") ' + (j.url || '');
+  },
   airtable_create_record: async (t, a) => { const h = { authorization: 'Bearer ' + t.access }; const b = await get('https://api.airtable.com/v0/meta/bases', h); const x = b.bases && b.bases[0]; if (!x) throw new Error('koi Airtable base nahi mila'); const tb = (await get('https://api.airtable.com/v0/meta/bases/' + x.id + '/tables', h)).tables || []; const t0 = tb[0]; if (!t0) throw new Error('base mein koi table nahi'); const pf = t0.fields[0].name; const j = await jpost('https://api.airtable.com/v0/' + x.id + '/' + t0.id, h, { fields: { [pf]: String(a.name || 'DAX record').slice(0, 200) } }); if (!j.id) throw new Error(JSON.stringify(j).slice(0, 120)); return 'Airtable record bana: "' + (a.name || 'DAX record') + '" (base "' + x.name + '", table "' + t0.name + '") https://airtable.com/' + x.id + '/' + t0.id; },
   asana_create_task: async (t, a) => { const h = { authorization: 'Bearer ' + t.access }; const me = await get('https://app.asana.com/api/1.0/users/me?opt_fields=workspaces.name', h); const w = me.data && me.data.workspaces && me.data.workspaces[0]; if (!w) throw new Error('koi Asana workspace nahi mili'); const j = await jpost('https://app.asana.com/api/1.0/tasks', h, { data: { name: String(a.name || 'DAX task').slice(0, 200), notes: String(a.notes || '').slice(0, 2000), workspace: w.gid, assignee: 'me' } }); const x = j.data; if (!x) throw new Error(JSON.stringify(j).slice(0, 120)); return 'Asana task bana: "' + x.name + '" (' + w.name + ') ' + (x.permalink_url || ''); },
   slack_post_message: async (t, a) => { const h = { authorization: 'Bearer ' + t.access, 'content-type': 'application/json; charset=utf-8' }; const ch = String(a.channel || 'dax-test').replace(/^#/, ''); const j = await fetch('https://slack.com/api/chat.postMessage', { method: 'POST', headers: h, body: JSON.stringify({ channel: '#' + ch, text: String(a.text || '').slice(0, 2000) }) }).then(r => r.json()); if (!j.ok) throw new Error('Slack: ' + j.error); return 'Slack message post hua #' + ch + ' mein: "' + String(a.text || '').slice(0, 100) + '"'; },
@@ -139,10 +208,10 @@ const WA = {
   jira_create_issue: async (t, a) => { const h = { authorization: 'Bearer ' + t.access }; const rs = await get('https://api.atlassian.com/oauth/token/accessible-resources', h); const c = rs[0]; if (!c) throw new Error('koi Jira site nahi mili (pehle free Jira site banao)'); const pj = await get('https://api.atlassian.com/ex/jira/' + c.id + '/rest/api/3/project/search?maxResults=1', h); const p0 = pj.values && pj.values[0]; if (!p0) throw new Error('Jira site me koi project nahi'); const j = await jpost('https://api.atlassian.com/ex/jira/' + c.id + '/rest/api/3/issue', h, { fields: { project: { key: p0.key }, summary: String(a.title || 'DAX issue').slice(0, 200), issuetype: { name: 'Task' }, description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: String(a.desc || 'Created by DAX').slice(0, 1500) }] }] } } }); if (!j.key) throw new Error(JSON.stringify(j).slice(0, 120)); return 'Jira issue bana: ' + j.key + ' "' + (a.title || 'DAX issue') + '" (' + p0.name + ') ' + c.url + '/browse/' + j.key; },
   bitbucket_create_repo: async (t, a) => { const h = { authorization: 'Bearer ' + t.access }; const w = await get('https://api.bitbucket.org/2.0/user/workspaces?pagelen=1', h); const w00 = w.values && w.values[0]; const w0 = w00 && { slug: (w00.workspace && w00.workspace.slug) || w00.slug }; if (!w0) throw new Error('koi Bitbucket workspace nahi mila'); const slug = String(a.name || 'dax-repo').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'dax-repo'; const j = await jpost('https://api.bitbucket.org/2.0/repositories/' + w0.slug + '/' + slug, h, { scm: 'git', is_private: true, description: String(a.desc || 'Created by DAX').slice(0, 300) }); if (!j.full_name) throw new Error(JSON.stringify(j).slice(0, 120)); return 'Bitbucket repo bana (private): ' + j.full_name + ' ' + ((j.links && j.links.html && j.links.html.href) || ''); }
 };
-const WSVC = { airtable_create_record: 'airtable', asana_create_task: 'asana', slack_post_message: 'slack', linear_create_issue: 'linear', notion_create_page: 'notion', trello_create_card: 'trello', trello_move_card: 'trello', dropbox_upload: 'dropbox', canva_create_design: 'canva', gitlab_create_issue: 'gitlab', jira_create_issue: 'jira', bitbucket_create_repo: 'bitbucket' };
+const WSVC = { monday_create_item: 'monday', miro_create_board: 'miro', clickup_create_task: 'clickup', airtable_create_record: 'airtable', asana_create_task: 'asana', slack_post_message: 'slack', linear_create_issue: 'linear', notion_create_page: 'notion', trello_create_card: 'trello', trello_move_card: 'trello', dropbox_upload: 'dropbox', canva_create_design: 'canva', gitlab_create_issue: 'gitlab', jira_create_issue: 'jira', bitbucket_create_repo: 'bitbucket' };
 async function writeContext(sid, text) {
-  if (!WRITE_RX.test(text || '') || !/(notion|trello|dropbox|canva|linear|slack|asana|airtable|gitlab|jira|bitbucket)/i.test(text || '') || !process.env.GROQ_API_KEY) return null;
-  const sys = 'Extract ONE action from the user message as JSON only. Actions: notion_create_page{title,text}, trello_create_card{list,name,desc}, trello_move_card{card,list}, dropbox_upload{name,text}, canva_create_design{title,type:doc|whiteboard|presentation}, linear_create_issue{title,desc}, slack_post_message{channel,text}, asana_create_task{name,notes}, airtable_create_record{name}, gitlab_create_issue{title,desc}, jira_create_issue{title,desc}, bitbucket_create_repo{name,desc}. Output {"action":"<name>","args":{...}} or {"action":"none"} if the user is not asking to create/add/move/upload one of these (reading or listing is none). Delete, overwrite or share requests are none.';
+  if (!WRITE_RX.test(text || '') || !/(notion|trello|dropbox|canva|linear|slack|asana|airtable|gitlab|jira|bitbucket|clickup|monday|miro)/i.test(text || '') || !process.env.GROQ_API_KEY) return null;
+  const sys = 'Extract ONE action from the user message as JSON only. Actions: notion_create_page{title,text}, trello_create_card{list,name,desc}, trello_move_card{card,list}, dropbox_upload{name,text}, canva_create_design{title,type:doc|whiteboard|presentation}, linear_create_issue{title,desc}, slack_post_message{channel,text}, asana_create_task{name,notes}, airtable_create_record{name}, gitlab_create_issue{title,desc}, jira_create_issue{title,desc}, bitbucket_create_repo{name,desc}, clickup_create_task{name,notes,list:exact list name or ID supplied by user}. monday_create_item{name,board:exact board name or ID from user}, miro_create_board{name,description}. Never invent any destination or title. Output {"action":"<name>","args":{...}} or {"action":"none"} if the user is not asking to create/add/move/upload one of these (reading or listing is none). Delete, overwrite or share requests are none.';
   let plan; try { const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.GROQ_API_KEY }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ model: 'openai/gpt-oss-20b', temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: sys }, { role: 'user', content: String(text).slice(0, 1500) }] }) }).then(r => r.json()); plan = JSON.parse(r.choices[0].message.content); } catch { plan = null; }
   if (!plan || !plan.action) { const tx = String(text || ''), tail = (tx.split(':').slice(1).join(':') || tx).trim(); if (/airtable/i.test(tx)) plan = { action: 'airtable_create_record', args: { name: tail.slice(0, 200) } }; else if (/asana/i.test(tx)) plan = { action: 'asana_create_task', args: { name: tail.slice(0, 200) } }; else if (/linear/i.test(tx)) plan = { action: 'linear_create_issue', args: { title: tail.slice(0, 200) } }; else if (/slack/i.test(tx)) { const mm = tx.match(/#([\w-]+)/); plan = { action: 'slack_post_message', args: { channel: mm ? mm[1] : 'dax-test', text: tail } }; } }
   if (!plan || !WA[plan.action]) return null; const svc = WSVC[plan.action], t0 = tok(sid, svc);
