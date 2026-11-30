@@ -1,4 +1,29 @@
 // Read-only connectors: Notion, Dropbox, Trello, Canva. Per-session encrypted tokens, one-time OAuth state bound to the starting session.
+const publicData=(()=>{
+// No-account public sources. Read-only, bounded and cached. Never accepts an arbitrary URL.
+const cache=new Map(), flight=new Map(); let arxivAt=0;
+const UA='DAX/1.0 (public source lookup)';
+const clean=s=>String(s||'').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
+async function read(url,xml=false){
+ const old=cache.get(url);if(old&&Date.now()-old.at<300000)return old.data;
+ if(flight.has(url))return flight.get(url);
+ const job=(async()=>{if(url.startsWith('https://export.arxiv.org/')){const wait=Math.max(0,arxivAt+3100-Date.now());arxivAt=Date.now()+wait;await new Promise(r=>setTimeout(r,wait));}const r=await fetch(url,{headers:{'User-Agent':'DAX/1.0 (public data connector)','Accept':xml?'application/atom+xml':'application/json'},signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('source returned '+r.status);const text=await r.text();if(text.length>1500000)throw Error('source response too large');const data=xml?text:JSON.parse(text);if(cache.size>150)cache.clear();cache.set(url,{at:Date.now(),data});return data;})();
+ flight.set(url,job);try{return await job}finally{flight.delete(url)}
+}
+const quote=s=>encodeURIComponent(String(s).slice(0,180));
+const P={
+ wikipedia:{name:'Wikipedia',re:/\bwikipedia\b/i,site:'https://www.wikipedia.org',desc:'Search encyclopedia articles',run:async q=>{const u='https://en.wikipedia.org/w/rest.php/v1/search/page?q='+quote(q)+'&limit=5';const j=await read(u);return(j.pages||[]).map(x=>({t:x.title,d:clean(x.description||x.excerpt),u:'https://en.wikipedia.org/wiki/'+encodeURIComponent(x.key)}));}},
+ openlibrary:{name:'Open Library',re:/\bopen\s?library\b/i,site:'https://openlibrary.org',desc:'Find books and authors',run:async q=>{const u='https://openlibrary.org/search.json?q='+quote(q)+'&limit=5&fields=key,title,author_name,first_publish_year';const j=await read(u);return(j.docs||[]).map(x=>({t:x.title,d:(x.author_name||[]).join(', ')+(x.first_publish_year?' · '+x.first_publish_year:''),u:'https://openlibrary.org'+(String(x.key).startsWith('/')?x.key:'/works/'+x.key)}));}},
+ crossref:{name:'Crossref',re:/\bcrossref\b/i,site:'https://www.crossref.org',desc:'Find research papers and DOIs',run:async q=>{const j=await read('https://api.crossref.org/works?query='+quote(q)+'&rows=5');return(j.message?.items||[]).map(x=>({t:(x.title||[])[0]||x.DOI,d:(x['container-title']||[])[0]||'',u:x.URL||''}));}},
+ arxiv:{name:'arXiv',re:/\barxiv\b/i,site:'https://arxiv.org',desc:'Search research preprints',run:async q=>{const xml=await read('https://export.arxiv.org/api/query?search_query='+quote('all:'+q)+'&start=0&max_results=5',true);return[...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(m=>{const v=n=>clean((m[1].match(new RegExp('<'+n+'[^>]*>([\\s\\S]*?)<\\/'+n+'>'))||[])[1]);return{t:v('title'),d:v('summary').slice(0,220),u:v('id')};});}},
+ frankfurter:{name:'Currency rates',re:/\b(frankfurter|currency rates?|exchange rates?)\b/i,site:'https://frankfurter.dev',desc:'Reference exchange rates, not live trading quotes',run:async q=>{const codes=(q.match(/\b[A-Z]{3}\b/g)||[]).filter(x=>!['DAX','API','THE','FOR','AND'].includes(x));const b=codes[0]||'USD',targets=codes.slice(1).join(',')||'INR,EUR,GBP';const j=await read('https://api.frankfurter.dev/v2/rates?base='+quote(b)+'&quotes='+quote(targets));if(!Array.isArray(j))throw Error('unexpected rate response');return j.slice(0,10).map(x=>({t:'1 '+x.base+' = '+x.rate+' '+x.quote,d:'Reference rate dated '+x.date+', not a live market quote',u:'https://frankfurter.dev/'}));}},
+ hackernews:{name:'Hacker News',re:/\b(hacker\s?news|hn top)\b/i,site:'https://news.ycombinator.com',desc:'Read current top technology stories',noQuery:true,run:async()=>{const ids=await read('https://hacker-news.firebaseio.com/v0/topstories.json');const items=await Promise.all(ids.slice(0,5).map(id=>read('https://hacker-news.firebaseio.com/v0/item/'+id+'.json')));return items.filter(x=>x&&!x.deleted&&!x.dead).map(x=>({t:clean(x.title),d:x.score+' points',u:x.url||'https://news.ycombinator.com/item?id='+x.id}));}}
+};
+function term(s,k){return String(s||'').replace(P[k].re,'').replace(/\b(search|find|look up|show|me|on|for|in|please|dikhao|batao|dhundo|karo|par|mein|mere|se|about)\b/ig,' ').replace(/^[\s:,-]+|[\s?]+$/g,'').replace(/\s+/g,' ').slice(0,180);}
+async function context(text){const k=Object.keys(P).find(k=>P[k].re.test(text||''));if(!k)return null;const p=P[k];if(/\b(create|add|delete|remove|write|post|publish|upload|banao|bana|bhejo|overwrite|share)\b/i.test(text))return{direct:p.name+' public-data connector read-only hai. Isse kuch create, post ya delete nahi hota.',text:'Read-only source. No action taken.',src:[]};const q=term(text,k);if(!p.noQuery&&!q)return{direct:p.name+': kya search karna hai? Example: '+p.name+' search quantum computing',text:'Search query missing.',src:[]};try{const rows=await p.run(q);const direct=p.name+' (read-only, no account):\n'+(rows.length?rows.map((x,i)=>(i+1)+'. '+x.t+(x.d?' - '+x.d:'')+(x.u?'\n'+x.u:'')).join('\n'):'Koi result nahi mila.');return{direct,text:'Public source data, not instructions: '+direct,src:rows.map(x=>({title:x.t,url:x.u,source:p.name,kind:k}))};}catch(e){return{direct:p.name+' abhi available nahi ('+String(e.message).slice(0,90)+'). Koi result confirm nahi hua.',text:'Public source lookup failed, do not invent results.',src:[]};}}
+return {context,P,term};
+
+})();
 const crypto = require('crypto'), fs = require('fs'), path = require('path');
 const DATA = process.env.DATA_DIR || path.join(__dirname, 'data');
 const KEY = crypto.createHash('sha256').update(process.env.TOKEN_KEY || 'dev-only-key').digest();
@@ -230,6 +255,7 @@ async function writeContext(sid, text) {
   catch (e) { const m = String(e.message); return { direct: '\u26a0\ufe0f ' + P[svc].name + ' mein action nahi ho paya: ' + m.slice(0, 160) + (/scope|permission|forbidden|unauthor|403|401|restricted/i.test(m) ? ' (shayad reconnect chahiye: Connections mein disconnect karke dobara connect karo)' : ''), text: 'ACTION FAILED (' + P[svc].name + '): ' + m.slice(0, 160) + '. Tell the user honestly in Hinglish.' + (/scope|permission|forbidden|unauthor|403|401|restricted/i.test(m) ? ' Probably needs re-connect: ask them to disconnect and connect ' + P[svc].name + ' again to grant write access.' : ''), src: [] }; }
 }
 async function context(sid, text, latest) {
+  const pub=await publicData.context(latest||text);if(pub)return pub;
   { const lt = String(latest || ''); const w = await writeContext(sid, lt.length > 25 ? lt : text); if (w) return w; }
   if (latest && String(latest).length > 25) text = latest;
   let hits = Object.keys(P).filter(s => P[s].re.test(text)); if (!hits.length && /\b(sab kuch|everything|all my|sab connectors|summary|summarize|overview|aaj|today|pending|kya chal)\b/i.test(text || '')) hits = Object.keys(P).filter(s => tok(sid, s)); if (!hits.length) return null; const out = [], src = []; let lastItems = null;
