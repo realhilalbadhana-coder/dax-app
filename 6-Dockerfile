@@ -1,5 +1,5 @@
 FROM node:22-alpine
-RUN apk add --no-cache chromium nss freetype harfbuzz ca-certificates ttf-freefont
+RUN apk add --no-cache chromium nss freetype harfbuzz ca-certificates ttf-freefont poppler-utils
 RUN ln -sf "$(command -v chromium || command -v chromium-browser)" /usr/local/bin/chrome
 WORKDIR /app
 COPY . /src
