@@ -277,6 +277,32 @@ async function handle(req, res, body) {
     try { return J(res, 200, { username: tp.handle, name: tp.name, reply: await persona(tid, tp, uid, me, text) }) } catch (e) { return J(res, 502, { error: 'The AI is busy right now. Please try again shortly.' }) }
   }
 
+  // ---- Pollable notifications feed: pending friend requests + unread chats. Poll every 30-60 s; pass ?v=<last v> to get {same:1} when nothing changed ----
+  if (u === '/api/social/notifications' && req.method === 'GET') {
+    if (await limit('rl:ntf:' + uid, 90, 60)) return J(res, 429, { error: 'Polling too fast. Wait a moment.' });
+    const items = []; let nreq = 0, nmsg = 0;
+    const inc = (await rc(['SMEMBERS', 'sin:' + uid])) || [];
+    for (const row of await listFull(inc.slice(0, 50), 'lite')) { items.push({ id: 'fr:' + row.username, type: 'friend_request', username: row.username, name: row.name, dp: row.dp, ts: 0, text: (row.name || row.username) + ' sent you a friend request' }); nreq++ }
+    let set = (await rc(['SMEMBERS', 'dmun:' + uid])) || [];
+    if (!(await rc(['GET', 'dmunb:' + uid]))) { // one-time backfill for unread counts that existed before this feed
+      const cons = (await rc(['SMEMBERS', 'scon:' + uid])) || []; set = [];
+      for (const t of cons.slice(0, 100)) { const n = +(await rc(['GET', 'dmu:' + uid + ':' + dmKey(uid, t)])) || 0; if (n > 0) { set.push(t); await rc(['SADD', 'dmun:' + uid, t]) } }
+      await rc(['SET', 'dmunb:' + uid, '1']);
+    }
+    for (const t of set.slice(0, 100)) {
+      const ck4 = dmKey(uid, t); const n = +(await rc(['GET', 'dmu:' + uid + ':' + ck4])) || 0;
+      if (n <= 0 || !(await isMember('scon:' + uid, t)) || (await blockedPair(uid, t))) { await rc(['SREM', 'dmun:' + uid, t]); continue }
+      const tp = await profOf(t); if (!tp || !tp.handle) continue; const f = await getFl(uid, t); if (f.muted) continue;
+      const lid = ((await rc(['ZRANGE', 'dmz:' + ck4, '-1', '-1'])) || [])[0]; let lm = null; if (lid) { try { const lv = await rc(['HGET', 'dmh:' + ck4, lid]); lm = lv ? JSON.parse(lv) : null } catch { } }
+      if (lm && f.cleared && lm.ts <= f.cleared) continue;
+      items.push({ id: 'dm:' + tp.handle + ':' + (lm ? lm.ts : 0), type: 'message', username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), count: n, ts: lm ? lm.ts : 0, text: lm ? String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : ''))).slice(0, 80) : '' }); nmsg += n;
+    }
+    items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const vv = require('crypto').createHash('sha1').update(JSON.stringify(items.map(x => [x.id, x.count || 0]))).digest('hex').slice(0, 12);
+    if (String(url.searchParams.get('v') || '') === vv) return J(res, 200, { same: 1, v: vv });
+    return J(res, 200, { v: vv, unread: nreq + nmsg, requests: nreq, messages: nmsg, items });
+  }
+
   // ---- Human-to-human chat between ACCEPTED friends only (stored in Redis, visible only to the two people) ----
   if (u.indexOf('/api/social/dm/') === 0) {
     const un = String((req.method === 'POST' ? j.username : url.searchParams.get('u')) || ''); const tid = un ? await uidOfHandle(un) : null;
@@ -299,6 +325,23 @@ async function handle(req, res, body) {
       const want = String(url.searchParams.get('archived') || 'all'); const list = want === '1' ? rows.filter(r => r.archived) : want === '0' ? rows.filter(r => !r.archived) : rows;
       return J(res, 200, { convos: list, archivedCount: rows.filter(r => r.archived).length });
     }
+    if (u === '/api/social/dm/search' && req.method === 'GET') { // search the text of MY chats with accepted friends; only conversations I am part of
+      const q = String(url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 60);
+      if (q.length < 2) return J(res, 400, { error: 'Type at least 2 characters to search' });
+      if (await limit('rl:dms:' + uid, 20, 60)) return J(res, 429, { error: 'Searching too fast. Wait a moment.' });
+      const only = tid || null; const cons = only ? [only] : ((await rc(['SMEMBERS', 'scon:' + uid])) || []).slice(0, 60); const hits = []; const lim = Math.min(50, Math.max(1, +(url.searchParams.get('limit')) || 30));
+      for (const t of cons) {
+        if (only && (t === uid || !(await isMember('scon:' + uid, t)) || !(await isMember('scon:' + t, uid)))) return J(res, 403, { error: 'You can only search chats with accepted friends' });
+        const tp = await profOf(t); if (!tp || !tp.handle || (await blockedPair(uid, t))) continue;
+        const ck3 = dmKey(uid, t); const f = await getFl(uid, t); let flat = []; try { flat = (await rc(['HGETALL', 'dmh:' + ck3])) || [] } catch { continue }
+        for (let i = 1; i < flat.length; i += 2) {
+          let m; try { m = JSON.parse(flat[i]) } catch { continue } if (!m || !m.t) continue; if (f.cleared && m.ts <= f.cleared) continue;
+          const low = String(m.t).toLowerCase(); const at = low.indexOf(q); if (at < 0) continue;
+          const a = Math.max(0, at - 30); hits.push({ username: tp.handle, name: tp.name, id: m.id, ts: m.ts, me: m.from === uid, snippet: (a > 0 ? '...' : '') + String(m.t).slice(a, at + q.length + 50) + (at + q.length + 50 < String(m.t).length ? '...' : ''), matchAt: at - a + (a > 0 ? 3 : 0), matchLen: q.length });
+        }
+      }
+      hits.sort((a, b) => b.ts - a.ts); return J(res, 200, { q, results: hits.slice(0, lim), total: hits.length });
+    }
     if (tid && tid !== uid && (await blockedPair(uid, tid))) return J(res, 403, { error: 'blocked' });
     if (!tid || tid === uid || !(await isMember('scon:' + uid, tid)) || !(await isMember('scon:' + tid, uid))) return J(res, 403, { error: 'You can only message accepted friends' });
     const ck = dmKey(uid, tid), H = 'dmh:' + ck, Z = 'dmz:' + ck, V = 'dmv:' + ck;
@@ -308,15 +351,15 @@ async function handle(req, res, body) {
       const act = String(j.action || ''); const f = await getFl(uid, tid);
       if (act === 'archive') f.archived = 1; else if (act === 'unarchive') delete f.archived; else if (act === 'mute') f.muted = 1; else if (act === 'unmute') delete f.muted;
       else if (act === 'flag') f.flagged = 1; else if (act === 'unflag') delete f.flagged; else if (act === 'markUnread') f.markedUnread = 1;
-      else if (act === 'markRead') { delete f.markedUnread; await rc(['SET', 'dmu:' + uid + ':' + ck, '0']) }
-      else if (act === 'delete') { f.cleared = Date.now(); delete f.archived; delete f.flagged; delete f.markedUnread; await rc(['SET', 'dmu:' + uid + ':' + ck, '0']); await rc(['INCR', V]) }
+      else if (act === 'markRead') { delete f.markedUnread; await rc(['SET', 'dmu:' + uid + ':' + ck, '0']); await rc(['SREM', 'dmun:' + uid, tid]) }
+      else if (act === 'delete') { f.cleared = Date.now(); delete f.archived; delete f.flagged; delete f.markedUnread; await rc(['SET', 'dmu:' + uid + ':' + ck, '0']); await rc(['SREM', 'dmun:' + uid, tid]); await rc(['INCR', V]) }
       else return J(res, 400, { error: 'action must be archive, unarchive, mute, unmute, flag, unflag, markUnread, markRead or delete' });
       const o = await setFl(uid, tid, f); return J(res, 200, { ok: true, username: String(j.username || '').replace(/^@/, '').toLowerCase(), archived: !!o.archived, muted: !!o.muted, flagged: !!o.flagged, markedUnread: !!o.markedUnread, deleted: act === 'delete' });
     }
     if (u === '/api/social/dm/list' && req.method === 'GET') {
       const v = +(await rc(['GET', V])) || 0; const cv = String(url.searchParams.get('v') || '');
       if (cv && String(v) === cv) return J(res, 200, { same: 1, v: v }); // unchanged: 4 cheap commands, no message read
-      await rc(['SET', 'dmu:' + uid + ':' + ck, '0']); const mf = await getFl(uid, tid); if (mf.markedUnread) { delete mf.markedUnread; await setFl(uid, tid, mf) } return J(res, 200, { v: v, messages: (await readAll()).filter(m => !mf.cleared || m.ts > mf.cleared).map(pub) });
+      await rc(['SET', 'dmu:' + uid + ':' + ck, '0']); await rc(['SREM', 'dmun:' + uid, tid]); const mf = await getFl(uid, tid); if (mf.markedUnread) { delete mf.markedUnread; await setFl(uid, tid, mf) } return J(res, 200, { v: v, messages: (await readAll()).filter(m => !mf.cleared || m.ts > mf.cleared).map(pub) });
     }
     if (u === '/api/social/dm/send' && req.method === 'POST') {
       if (await limit('rl:dm:' + uid, 60, 60)) return J(res, 429, { error: 'You are sending too fast. Wait a moment.' });
@@ -330,7 +373,7 @@ async function handle(req, res, body) {
       if (j.re) { const rv = await rc(['HGET', H, String(j.re)]); try { const r0 = rv ? JSON.parse(rv) : null; if (r0) m.re = { id: r0.id, t: String(r0.t || (r0.img ? 'Photo' : (r0.aud ? 'Voice note' : ''))).slice(0, 140), me: r0.from === uid } } catch { } }
       if (j.fw) m.fw = 1; if (img) { m.img = 1; await rc(['SET', 'dmi:' + ck + ':' + id, img]); await rc(['EXPIRE', 'dmi:' + ck + ':' + id, '2592000']) } // photos are deleted automatically after 30 days
       if (aud) { m.aud = 1; await rc(['SET', 'dma:' + ck + ':' + id, aud]); await rc(['EXPIRE', 'dma:' + ck + ':' + id, '2592000']) } // voice notes too
-      await rc(['HSET', H, id, JSON.stringify(m)]); await rc(['ZADD', Z, String(m.ts), id]); await rc(['INCR', 'dmu:' + tid + ':' + ck]); await rc(['INCR', V]);
+      await rc(['HSET', H, id, JSON.stringify(m)]); await rc(['ZADD', Z, String(m.ts), id]); await rc(['INCR', 'dmu:' + tid + ':' + ck]); await rc(['SADD', 'dmun:' + tid, uid]); await rc(['INCR', V]);
       try { for (const [a, b] of [[tid, uid], [uid, tid]]) { const ff = await getFl(a, b); if (ff.archived && (a === uid || !ff.muted)) { delete ff.archived; await setFl(a, b, ff) } } } catch { }
       const n = await rc(['ZCARD', Z]); if (n > 500) { const old = (await rc(['ZRANGE', Z, '0', String(n - 501)])) || []; if (old.length) { for (const oid of old) { await rc(['DEL', 'dmi:' + ck + ':' + oid]); await rc(['DEL', 'dma:' + ck + ':' + oid]) } await rc(['HDEL', H].concat(old)); await rc(['ZREM', Z].concat(old)) } }
       return J(res, 200, { message: pub(m) });
