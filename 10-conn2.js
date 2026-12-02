@@ -58,7 +58,7 @@ S.push({
 let ccList = null;
 async function countries() { if (!ccList) ccList = await getJ('https://date.nager.at/api/v3/AvailableCountries', 86400000); return ccList; }
 S.push({
-  id: 'holidays', name: 'Holidays', desc: 'Public holidays by country and year, next holiday', re: /\b(public holidays?|bank holidays?|national holidays?|holiday list|holidays in|next holiday|upcoming holidays?|chhutti(yan| list)?|govt holidays?|government holidays?)\b/i,
+  id: 'holidays', dormant: true, name: 'Holidays', desc: 'Public holidays by country and year, next holiday', re: /\b(public holidays?|bank holidays?|national holidays?|holiday list|holidays in|next holiday|upcoming holidays?|chhutti(yan| list)?|govt holidays?|government holidays?)\b/i,
   async run(text) {
     const list = await countries(); const low = ' ' + text.toLowerCase() + ' ';
     const c = list.find(x => low.includes(' ' + x.name.toLowerCase() + ' ') || low.replace(/[?.!,]/g, ' ').includes(' ' + x.name.toLowerCase() + ' ')) || (/\b(usa|america)\b/i.test(text) ? list.find(x => x.countryCode === 'US') : null) || (/\b(uk|britain)\b/i.test(text) ? list.find(x => x.countryCode === 'GB') : null);
@@ -113,7 +113,7 @@ S.push({
 // 5. Translate (MyMemory)
 const LANG = { english: 'en', hindi: 'hi', urdu: 'ur', arabic: 'ar', french: 'fr', german: 'de', spanish: 'es', italian: 'it', portuguese: 'pt', russian: 'ru', turkish: 'tr', persian: 'fa', farsi: 'fa', bengali: 'bn', punjabi: 'pa', gujarati: 'gu', marathi: 'mr', tamil: 'ta', telugu: 'te', kannada: 'kn', malayalam: 'ml', nepali: 'ne', japanese: 'ja', korean: 'ko', chinese: 'zh-CN', indonesian: 'id', dutch: 'nl', swedish: 'sv', greek: 'el', thai: 'th', vietnamese: 'vi', pashto: 'ps', sindhi: 'sd', kashmiri: 'ks' };
 S.push({
-  id: 'translate', name: 'Translate (limited)', limited: true, desc: 'Translate text between languages (limited: free daily quota, text is sent to MyMemory)', re: /\btranslate\b/i,
+  id: 'translate', dormant: true, name: 'Translate (limited)', limited: true, desc: 'Translate text between languages (limited: free daily quota, text is sent to MyMemory)', re: /\btranslate\b/i,
   async run(text) {
     const m = text.match(/\btranslate\b\s*(?:this|the following|text|sentence)?\s*(?:from\s+(\w+)\s+)?(?:in(?:to)?|to)\s+(\w+)\s*[:\-]?\s*([\s\S]+)$/i) || text.match(/\btranslate\b\s*["“]?([\s\S]+?)["”]?\s+(?:in(?:to)?|to)\s+(\w+)\s*[?.!]*$/i);
     if (!m) return null;
@@ -237,9 +237,11 @@ S.push({
 const write = /\b(create|delete|remove|write|post|publish|upload|banao|bhejo|overwrite|share)\b/i;
 async function context(text) {
   const t = String(text || ''); if (!t || t.length > 600) return null;
-  const s = S.find(x => x.re.test(t)); if (!s) return null;
+  const s = S.find(x => !x.dormant && x.re.test(t)); if (!s) return null;
   try { const r = await s.run(t); return r; }
   catch (e) { return { direct: s.name + ' is not available right now (' + String(e.message).slice(0, 90) + '). No result could be confirmed.', text: 'Public source lookup failed, do not invent results.', src: [] }; }
 }
-const list = () => S.map(x => Object.assign({ service: x.id, name: x.name, desc: x.desc, kind: 'public', connected: true, configured: true, label: null }, x.limited ? { limited: true } : {}));
+// Public tools are not account connectors: hidden from /api/conn/status (Hilal's decision, Dec 2 2026). Set PUBLIC_LISTED = true to re-list them (with builtin:true and no null label).
+const PUBLIC_LISTED = false;
+const list = () => PUBLIC_LISTED ? S.map(x => Object.assign({ service: x.id, name: x.name, desc: x.desc, kind: 'public', connected: true, configured: true, builtin: true }, x.limited ? { limited: true } : {})) : [];
 module.exports = { context, list, S };
