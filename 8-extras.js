@@ -1,6 +1,6 @@
 // DAX: small public endpoints: app version, crash reports.
 const LIM = require('./lim');
-const VERSION = { versionCode: 58, versionName: '5.9.3-native', apkUrl: 'https://github.com/realhilalbadhana-coder/dax-app/releases/download/v5.9.3-native/DAX-native-5.9.3.apk' };
+const VERSION = { versionCode: 59, versionName: '5.9.4-native', apkUrl: 'https://github.com/realhilalbadhana-coder/dax-app/releases/download/v5.9.4-native/DAX-native-5.9.4.apk' };
 let rc = null;
 function init(r) { rc = r; }
 function J(res, code, o) { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); }
