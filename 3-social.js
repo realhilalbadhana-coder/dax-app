@@ -342,10 +342,10 @@ async function handle(req, res, body) {
     const ids = [uid].concat((await rc(['SMEMBERS', 'scon:' + uid])) || []);
     const authors = [];
     for (const id of ids.slice(0, 101)) {
-      const idx = (await getJ('stidx:' + id)) || []; const live = [];
-      for (const sid of idx) { const s = await getJ('story:' + sid); if (!s || s.exp <= Date.now()) continue; if (id !== uid && s.aud === 'close' && !(await isMember('scf:' + id, uid))) continue; live.push(s); }
+      const idx = (await getJ('stidx:' + id)) || []; const live = [], unexp = [];
+      for (const sid of idx) { const s = await getJ('story:' + sid); if (!s || s.exp <= Date.now()) continue; unexp.push(s); if (id !== uid && s.aud === 'close' && !(await isMember('scf:' + id, uid))) continue; live.push(s); }
+      if (idx.length !== unexp.length) { await rc(['SET', 'stidx:' + id, JSON.stringify(unexp.map(s => s.id))]); await rc(['EXPIRE', 'stidx:' + id, 90000]); }
       if (!live.length) continue;
-      if (idx.length !== live.length) { await rc(['SET', 'stidx:' + id, JSON.stringify(live.map(s => s.id))]); await rc(['EXPIRE', 'stidx:' + id, 90000]); }
       const tp = await profOf(id); if (!tp || !tp.handle) continue;
       if (id !== uid && (await blockedPair(uid, id))) continue;
       let unviewed = 0;
