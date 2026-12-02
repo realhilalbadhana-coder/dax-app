@@ -103,7 +103,15 @@ async function handle(req,res,sid,body){
     if(LIM.hit('a-ip:'+ip,15,36e5)||LIM.day('agent',120))return J(res,429,{error:'Limit reached. Please try again shortly.'});
     if(body.length>4000)return J(res,413,{error:'task too long'});
     res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});
-    const send=o=>res.write('data: '+JSON.stringify(o)+'\n\n');
+    let _an=0;
+    const _aw=o=>res.write('data: '+JSON.stringify({activity:o})+'\n\n');
+    _aw({id:'main',type:'agent.started',label:'Starting the browser agent',status:'running',ts:Date.now()});
+    const send=o=>{res.write('data: '+JSON.stringify(o)+'\n\n');
+      if(o.type==='step'){_an=o.n;const lbl=o.action==='goto'?('Opening '+String(o.detail||'').slice(0,80)):o.action==='search'?'Searching the web':o.action==='click'?'Opening a link':o.action==='back'?'Going back':'Working';_aw({id:'a'+o.n,type:'tool.started',tool:'browser_agent',label:lbl,status:'running',ts:Date.now()})}
+      else if(o.type==='page'&&_an){_aw({id:'a'+_an,type:'tool.completed',tool:'browser_agent',label:o.title?('Read: '+String(o.title).slice(0,60)):'Read the page',status:'done',ts:Date.now()})}
+      else if(o.type==='stepfail'&&_an){_aw({id:'a'+_an,type:'tool.failed',tool:'browser_agent',label:String(o.text||'Step failed').slice(0,60),status:'failed',ts:Date.now()})}
+      else if(o.type==='done'){_aw({id:'main',type:'agent.completed',label:'Task completed',status:'done',ts:Date.now()})}
+      else if(o.type==='error'){_aw({id:'main',type:'agent.completed',label:'Task failed',status:'failed',ts:Date.now()})}};
     running++;sidRun.add(sid);try{const {task}=JSON.parse(body||'{}');if(!task||task.length>500)throw new Error('bad task');await run(task,send)}catch(e){send({type:'error',error:String(e.message)})}
     running--;sidRun.delete(sid);return res.end();
   }
