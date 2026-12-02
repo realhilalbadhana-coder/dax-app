@@ -49,11 +49,16 @@ function runHtml(m){const r=m.run;const st=r.status;
   return `<div class="run"><div class="rh">${ic('globe')}<div class="t">${esc(m.task)}</div>${pill}</div>
   <div class="frame"><div class="fbar"><i class="dot"></i><span>${esc(r.url||'about:blank')}</span></div>${r.shot?`<img alt="Live browser view" src="data:image/jpeg;base64,${r.shot}">`:`<div class="ph">${st==='run'?'Starting browser…':'No screenshot'}</div>`}</div>
   <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b>${s.sub?`<small>${esc(s.sub)}</small>`:''}</div></div>`).join('')}${thinking?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>${r.steps.length?'Thinking about next step':'Starting up'}</b><div class="shim"></div></div></div>`:''}${st==='fail'&&r.error?`<div class="res err">${esc(r.error)}</div>`:''}</div></div>`}
+function actRunHtml(m){const r=m.act;const st=r.status;
+  const pill=st==='run'?'<span class="pill going">Working</span>':st==='ok'?'<span class="pill ok">Done</span>':'<span class="pill fail">Failed</span>';
+  const more=st==='run'&&!r.steps.some(s=>s.state==='run');
+  return `<div class="run"><div class="rh">${ic('brain')}<div class="t">Agent activity</div>${pill}</div>
+  <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b>${s.sub?`<small>${esc(s.sub)}</small>`:''}</div></div>`).join('')}${more?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>Working</b><div class="shim"></div></div></div>`:''}</div></div>`}
 function msgHtml(m){
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
-  if(m.run)h+=runHtml(m);
-  if(m.content)h+=md(m.content);else if(!m.run&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
+  if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
+  if(m.content)h+=md(m.content);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
   h+=actHtml(m.action)+srcsHtml(m);
   if(m.content&&!m.streaming)h+='<div class="macts"><button data-copy type="button" aria-label="Copy">'+ic('copy')+'</button>'+(cur&&cur.m[cur.m.length-1]===m?'<button data-retry type="button" aria-label="Regenerate">'+ic('retry')+'</button>':'')+'</div>';
   return h+'</div>'}
@@ -133,7 +138,7 @@ async function runChat(bm){
   const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
   try{for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+1);if(!line.startsWith('data:')||line.includes('[DONE]'))continue;
-    try{const j=JSON.parse(line.slice(5));if(j.route==='agent'){bm.toAgent=j.task;continue}if(j.fallback){toast('Selected model busy, answered by '+j.fallback);continue}if(j.action){bm.action=j.action;paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){bm.content+=d;paint(bm)}}catch{}}}
+    try{const j=JSON.parse(line.slice(5));if(j.route==='agent'){bm.toAgent=j.task;continue}if(j.fallback){toast('Selected model busy, answered by '+j.fallback);continue}if(j.action){bm.action=j.action;paint(bm);continue}if(j.activity){const A=j.activity;if(A.type==='agent.completed'){if(bm.act){bm.act.steps.forEach(s=>{if(s.state==='run')s.state='ok'});bm.act.status=A.status==='failed'?'fail':'ok'}paint(bm);continue}if(!bm.act)bm.act={status:'run',steps:[]};const R2=bm.act;if(A.type==='tool.started'){R2.steps.forEach(s=>{if(s.state==='run')s.state='ok'});R2.steps.push({id:A.id,state:'run',title:A.label||'Working',sub:''})}else if(A.type==='tool.completed'||A.type==='tool.failed'){const s=R2.steps.find(x=>x.id===A.id)||R2.steps[R2.steps.length-1];if(s){s.state=A.type==='tool.failed'?'fail':'ok';if(A.label)s.title=A.label;if(A.detail)s.sub=A.detail}}paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){bm.content+=d;paint(bm)}}catch{}}}
   }catch(e){if(e.name==='AbortError')bm.content=(bm.content?bm.content+'\n\n':'')+'(stopped)'}
   bm.streaming=false;
   if(bm.toAgent){bm.task=bm.toAgent;bm.run={status:'run',steps:[],shot:'',url:'',error:''};paint(bm);await runAgent(bm,bm.task);return}
@@ -304,8 +309,8 @@ applySet();
 msgHtml=function(m){
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div><div class="uacts"><button data-copyu type="button" aria-label="Copy">${ic('copy')}</button><button data-editu type="button" aria-label="Edit message">${ic('edit')}</button></div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
-  if(m.run)h+=runHtml(m);
-  if(m.content)h+=md(m.content);else if(!m.run&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
+  if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
+  if(m.content)h+=md(m.content);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
   h+=actHtml(m.action)+srcsHtml(m);
   if(m.content&&!m.streaming)h+='<div class="macts"><button data-copy type="button" aria-label="Copy">'+ic('copy')+'</button><button data-fb="up" class="'+(m.fb==='up'?'on':'')+'" type="button" aria-label="Good response">'+ic('up')+'</button><button data-fb="down" class="'+(m.fb==='down'?'on':'')+'" type="button" aria-label="Bad response">'+ic('down')+'</button><button data-share type="button" aria-label="Share">'+ic('share')+'</button><button data-say type="button" aria-label="Read aloud">'+ic('vol')+'</button>'+(cur&&cur.m[cur.m.length-1]===m?'<button data-retry type="button" aria-label="Regenerate">'+ic('retry')+'</button>':'')+'</div>';
   return h+'</div>'};
