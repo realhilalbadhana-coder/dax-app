@@ -58,6 +58,31 @@ async function persona(target, tp, asker, ap, text) {
   if (!r.ok) throw new Error('model ' + r.status);
   const j = await r.json(); return String(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '').trim().slice(0, 3000);
 }
+async function notifFeed(uid, v) {
+    if (await limit('rl:ntf:' + uid, 90, 60)) return { code: 429, error: 'Polling too fast. Wait a moment.' };
+    const items = []; let nreq = 0, nmsg = 0;
+    const inc = (await rc(['SMEMBERS', 'sin:' + uid])) || [];
+    for (const row of await listFull(inc.slice(0, 50), 'lite')) { items.push({ id: 'fr:' + row.username, type: 'friend_request', username: row.username, name: row.name, dp: row.dp, ts: 0, text: (row.name || row.username) + ' sent you a friend request' }); nreq++ }
+    let set = (await rc(['SMEMBERS', 'dmun:' + uid])) || [];
+    if (!(await rc(['GET', 'dmunb:' + uid]))) { // one-time backfill for unread counts that existed before this feed
+      const cons = (await rc(['SMEMBERS', 'scon:' + uid])) || []; set = [];
+      for (const t of cons.slice(0, 100)) { const n = +(await rc(['GET', 'dmu:' + uid + ':' + dmKey(uid, t)])) || 0; if (n > 0) { set.push(t); await rc(['SADD', 'dmun:' + uid, t]) } }
+      await rc(['SET', 'dmunb:' + uid, '1']);
+    }
+    for (const t of set.slice(0, 100)) {
+      const ck4 = dmKey(uid, t); const n = +(await rc(['GET', 'dmu:' + uid + ':' + ck4])) || 0;
+      if (n <= 0 || !(await isMember('scon:' + uid, t)) || (await blockedPair(uid, t))) { await rc(['SREM', 'dmun:' + uid, t]); continue }
+      const tp = await profOf(t); if (!tp || !tp.handle) continue; const f = await getFl(uid, t); if (f.muted) continue;
+      const lid = ((await rc(['ZRANGE', 'dmz:' + ck4, '-1', '-1'])) || [])[0]; let lm = null; if (lid) { try { const lv = await rc(['HGET', 'dmh:' + ck4, lid]); lm = lv ? JSON.parse(lv) : null } catch { } }
+      if (lm && f.cleared && lm.ts <= f.cleared) continue;
+      items.push({ id: 'dm:' + tp.handle + ':' + (lm ? lm.ts : 0), type: 'message', username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), count: n, ts: lm ? lm.ts : 0, text: lm ? String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : ''))).slice(0, 80) : '' }); nmsg += n;
+    }
+    items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const vv = require('crypto').createHash('sha1').update(JSON.stringify(items.map(x => [x.id, x.count || 0]))).digest('hex').slice(0, 12);
+    if (String(v || '') === vv) return { same: 1, v: vv };
+    return { v: vv, unread: nreq + nmsg, requests: nreq, messages: nmsg, items };
+}
+
 async function handle(req, res, body) {
   const url = new URL(req.url, 'http://x'); const u = url.pathname;
   const uid = await AU.sessUid(AU.tokenOf(req)); if (!uid) return J(res, 401, { error: 'Please log in first' });
@@ -278,30 +303,7 @@ async function handle(req, res, body) {
   }
 
   // ---- Pollable notifications feed: pending friend requests + unread chats. Poll every 30-60 s; pass ?v=<last v> to get {same:1} when nothing changed ----
-  if (u === '/api/social/notifications' && req.method === 'GET') {
-    if (await limit('rl:ntf:' + uid, 90, 60)) return J(res, 429, { error: 'Polling too fast. Wait a moment.' });
-    const items = []; let nreq = 0, nmsg = 0;
-    const inc = (await rc(['SMEMBERS', 'sin:' + uid])) || [];
-    for (const row of await listFull(inc.slice(0, 50), 'lite')) { items.push({ id: 'fr:' + row.username, type: 'friend_request', username: row.username, name: row.name, dp: row.dp, ts: 0, text: (row.name || row.username) + ' sent you a friend request' }); nreq++ }
-    let set = (await rc(['SMEMBERS', 'dmun:' + uid])) || [];
-    if (!(await rc(['GET', 'dmunb:' + uid]))) { // one-time backfill for unread counts that existed before this feed
-      const cons = (await rc(['SMEMBERS', 'scon:' + uid])) || []; set = [];
-      for (const t of cons.slice(0, 100)) { const n = +(await rc(['GET', 'dmu:' + uid + ':' + dmKey(uid, t)])) || 0; if (n > 0) { set.push(t); await rc(['SADD', 'dmun:' + uid, t]) } }
-      await rc(['SET', 'dmunb:' + uid, '1']);
-    }
-    for (const t of set.slice(0, 100)) {
-      const ck4 = dmKey(uid, t); const n = +(await rc(['GET', 'dmu:' + uid + ':' + ck4])) || 0;
-      if (n <= 0 || !(await isMember('scon:' + uid, t)) || (await blockedPair(uid, t))) { await rc(['SREM', 'dmun:' + uid, t]); continue }
-      const tp = await profOf(t); if (!tp || !tp.handle) continue; const f = await getFl(uid, t); if (f.muted) continue;
-      const lid = ((await rc(['ZRANGE', 'dmz:' + ck4, '-1', '-1'])) || [])[0]; let lm = null; if (lid) { try { const lv = await rc(['HGET', 'dmh:' + ck4, lid]); lm = lv ? JSON.parse(lv) : null } catch { } }
-      if (lm && f.cleared && lm.ts <= f.cleared) continue;
-      items.push({ id: 'dm:' + tp.handle + ':' + (lm ? lm.ts : 0), type: 'message', username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), count: n, ts: lm ? lm.ts : 0, text: lm ? String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : ''))).slice(0, 80) : '' }); nmsg += n;
-    }
-    items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    const vv = require('crypto').createHash('sha1').update(JSON.stringify(items.map(x => [x.id, x.count || 0]))).digest('hex').slice(0, 12);
-    if (String(url.searchParams.get('v') || '') === vv) return J(res, 200, { same: 1, v: vv });
-    return J(res, 200, { v: vv, unread: nreq + nmsg, requests: nreq, messages: nmsg, items });
-  }
+  if (u === '/api/social/notifications' && req.method === 'GET') { const f = await notifFeed(uid, String(url.searchParams.get('v') || '')); return J(res, f.code || 200, f); }
 
   // ---- Human-to-human chat between ACCEPTED friends only (stored in Redis, visible only to the two people) ----
   if (u.indexOf('/api/social/dm/') === 0) {
@@ -403,4 +405,4 @@ async function handle(req, res, body) {
   }
   return J(res, 404, { error: 'not found' });
 }
-module.exports = { init: (f, au, keys) => { rc = f; AU = au; KEY = keys || {} }, handle, isComplete, profOf };
+module.exports = { init: (f, au, keys) => { rc = f; AU = au; KEY = keys || {} }, handle, isComplete, profOf, notifFeed };
