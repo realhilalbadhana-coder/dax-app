@@ -28,12 +28,15 @@ async function pollinations(prompt, w, h) {
   if (buf.length < 2000) throw new Error('pollinations tiny response');
   return buf.toString('base64');
 }
-async function imageGen(promptRaw, sizeRaw) {
+async function imageGen(promptRaw, sizeRaw, uid) {
   const prompt = String(promptRaw || '').replace(/[<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400);
   if (prompt.length < 3) return { error: 'Describe the image you want in a few words.' };
+  if (!uid) return { error: 'Please sign in to create images.', auth: true };
   const size = IMGSIZES[sizeRaw] ? sizeRaw : '1024x1024'; const wh = IMGSIZES[size];
   const id = imgId(prompt, size);
-  try { if (rc) { const hit = await rc(['GET', 'img:' + id]); if (hit) return { ok: true, id, url: '/api/image/get?id=' + id, model: 'cache', cached: true, size }; } } catch { }
+  const own = async () => { try { if (rc && uid) { await rc(['SADD', 'imgown:' + id, uid]); await rc(['EXPIRE', 'imgown:' + id, 7 * 86400]); } } catch { } };
+  try { if (rc) { const hit = await rc(['GET', 'img:' + id]); if (hit) { await own(); return { ok: true, id, url: '/api/image/get?id=' + id, model: 'cache', cached: true, size }; } } } catch { }
+  if (LIM.hit('img-u:' + uid, 10, 86400e3)) return { error: 'You have reached your daily image limit (10 per account). Please try again tomorrow.' };
   if (LIM.day('img', 150)) return { error: 'Daily free image limit reached. Please try again tomorrow.' };
   let b64 = '', model = '';
   if (CF_ACC && CF_TOK) {
@@ -44,19 +47,22 @@ async function imageGen(promptRaw, sizeRaw) {
   if (!b64) { try { b64 = await pollinations(prompt, wh[0], wh[1]); model = 'pollinations'; } catch (e) { console.log('imagegen', e.message); } }
   if (!b64) return { error: 'Image generation is unavailable right now. Please try again in a minute.' };
   try { if (rc) { await rc(['SET', 'img:' + id, 'data:image/jpeg;base64,' + b64]); await rc(['EXPIRE', 'img:' + id, 7 * 86400]); } } catch { }
+  await own();
   return { ok: true, id, url: '/api/image/get?id=' + id, model, cached: false, size };
 }
-async function handle(req, res, ip) {
+async function handle(req, res, ip, uid) {
   const u = req.url.split('?')[0];
   if (req.method === 'GET' && u === '/api/app/version') { J(res, 200, VERSION); return true; }
   if (req.method === 'GET' && u === '/api/image/get') {
     const id = (String(req.url).match(/[?&]id=([a-f0-9]{16})/) || [])[1];
     if (!id) { J(res, 400, { error: 'bad id' }); return true; }
-    let d = null; try { if (rc) d = await rc(['GET', 'img:' + id]); } catch { }
+    let d = null, owners = null; try { if (rc) { d = await rc(['GET', 'img:' + id]); owners = await rc(['SMEMBERS', 'imgown:' + id]); } } catch { }
     if (!d) { J(res, 404, { error: 'Image not found or expired' }); return true; }
+    if (owners && owners.length && (!uid || owners.indexOf(uid) < 0)) { J(res, uid ? 404 : 401, { error: uid ? 'Image not found or expired' : 'Sign in to view this image.' }); return true; }
+    if ((!owners || !owners.length) && !uid) { J(res, 401, { error: 'Sign in to view images.' }); return true; }
     const b64 = String(d).replace(/^data:image\/[a-z]+;base64,/, '');
     const buf = Buffer.from(b64, 'base64');
-    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=604800', 'content-length': buf.length });
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=604800', 'content-length': buf.length });
     res.end(buf); return true;
   }
   if (req.method === 'POST' && u === '/api/image') {
@@ -65,7 +71,7 @@ async function handle(req, res, ip) {
     req.on('data', c => { b += c; if (b.length > 4000) { big = true; req.destroy(); } });
     req.on('end', async () => {
       if (big) return;
-      try { const j = JSON.parse(b || '{}'); const r = await imageGen(j.prompt, j.size); J(res, r.ok ? 200 : 502, r); }
+      try { const j = JSON.parse(b || '{}'); const r = await imageGen(j.prompt, j.size, uid); J(res, r.ok ? 200 : (r.auth ? 401 : 502), r); }
       catch (e) { J(res, 400, { error: 'Bad request.' }); }
     });
     return true;
