@@ -58,27 +58,37 @@ async function run(task,send){
   }catch(e){let shot='';try{shot=(await page.screenshot({type:'jpeg',quality:60})).toString('base64')}catch{}const m=String(e.message);send({type:'done',answer:/AI busy|429|rate/i.test(m)?'The AI is busy. Please try again in a minute.':'Something went wrong on this page and the task was not finished. Try again or give me the full site name or URL.',shot})}finally{await ctx.close().catch(()=>{})}
 }
 
-// ---- per-user scheduler + notifications (stored per session id, never shared) ----
+// ---- per-user scheduler + notifications. Redis-backed (survives deploys/restarts); keyed by the stable account id 'au_<uid>' when logged in, else by the device session. ----
 const sh=sid=>crypto.createHash('sha256').update(sid).digest('hex');
-const F=path.join(DATA,'sched.json');
-const load=()=>{try{return JSON.parse(fs.readFileSync(F,'utf8'))}catch{return {}}};
-const store=o=>{fs.mkdirSync(DATA,{recursive:true});fs.writeFileSync(F,JSON.stringify(o),{mode:0o600})};
-const user=(db,sid)=>(db[sh(sid)]=db[sh(sid)]||{tasks:[],notifs:[]});
+const F=path.join(DATA,'sched.json'); // legacy file store, imported into Redis once at startup
+let RC=null,SOFEED=null,migDone=false;
+const KEYSSET='sched:v2:keys';
+async function migrate(){try{if(!RC)return;if(fs.existsSync(F)){const old=JSON.parse(fs.readFileSync(F,'utf8')||'{}');for(const[k,v]of Object.entries(old)){if(!+(await RC(['EXISTS','sched:v2:'+k])))await RC(['SET','sched:v2:'+k,JSON.stringify(v)]);await RC(['SADD',KEYSSET,k])}try{fs.renameSync(F,F+'.migrated')}catch{}}}catch(e){console.log('sched migrate',e.message)}migDone=true}
+function init(rc,sofeed){RC=rc;SOFEED=sofeed||null;migrate().catch(()=>{migDone=true})}
+const emptyU=()=>({tasks:[],notifs:[]});
+async function uget(sid){if(!RC)return emptyU();try{const d=await RC(['GET','sched:v2:'+sh(sid)]);return d?JSON.parse(d):emptyU()}catch{return emptyU()}}
+async function uput(sid,u){if(!RC)return;try{await RC(['SET','sched:v2:'+sh(sid),JSON.stringify(u)]);await RC(['SADD',KEYSSET,sh(sid)])}catch(e){console.log('sched store',e.message)}}
+async function uset(sid,u){if(!RC)return;try{await RC(['SET','sched:v2:'+sh(sid),JSON.stringify(u)])}catch(e){console.log('sched store',e.message)}}
 async function runCollect(task){let ans='',err='';await run(task,o=>{if(o.type==='done')ans=o.answer;if(o.type==='error')err=o.error}).catch(e=>{err=e.message});return {ans,err}}
 let busy=false;
 async function tick(){
-  if(busy)return;busy=true;
-  try{const db=load();const now=Date.now();
-    for(const u of Object.values(db))for(const t of u.tasks){
-      if(!t.next||t.next>now||t.running)continue;
-      if(t.kind==='remind'){u.notifs.unshift({id:crypto.randomBytes(6).toString('hex'),at:Date.now(),title:'Reminder',text:t.task,read:false});u.notifs=u.notifs.slice(0,50);t.runs=(t.runs||0)+1;t.last=Date.now();t.next=t.every>0?Date.now()+t.every*60000:0;store(db);continue}
-      if(dayLimited()){break}
-      t.running=true;store(db);
-      const r=await runCollect(t.task);
-      t.running=false;t.last=Date.now();t.runs=(t.runs||0)+1;
-      u.notifs.unshift({id:crypto.randomBytes(6).toString('hex'),at:Date.now(),title:t.task.slice(0,60),text:r.err?('Failed: '+r.err):r.ans,read:false});u.notifs=u.notifs.slice(0,50);
-      if(t.every>0)t.next=Date.now()+t.every*60000;else t.next=0;
-      store(db);
+  if(busy||!RC||!migDone)return;busy=true;
+  try{const now=Date.now();const members=(await RC(['SMEMBERS',KEYSSET]))||[];
+    for(const m of members){
+      const d=await RC(['GET','sched:v2:'+m]);const u=d?JSON.parse(d):null;if(!u||!Array.isArray(u.tasks))continue;let dirty=false;
+      for(const t of u.tasks){
+        if(!t.next||t.next>now||t.running)continue;
+        const late=(now-t.next>60000)?{late:true,dueAt:t.next}:{}; // delay-tolerant: late fires are marked, repeating tasks skip missed runs
+        if(t.kind==='remind'){u.notifs.unshift(Object.assign({id:crypto.randomBytes(6).toString('hex'),at:Date.now(),title:'Reminder',text:t.task,read:false},late));u.notifs=u.notifs.slice(0,50);t.runs=(t.runs||0)+1;t.last=Date.now();t.next=t.every>0?Date.now()+t.every*60000:0;dirty=true;continue}
+        if(dayLimited()){break}
+        t.running=true;await RC(['SET','sched:v2:'+m,JSON.stringify(u)]);
+        const r=await runCollect(t.task);
+        t.running=false;t.last=Date.now();t.runs=(t.runs||0)+1;
+        u.notifs.unshift(Object.assign({id:crypto.randomBytes(6).toString('hex'),at:Date.now(),title:t.task.slice(0,60),text:r.err?('Failed: '+r.err):r.ans,read:false},late));u.notifs=u.notifs.slice(0,50);
+        if(t.every>0)t.next=Date.now()+t.every*60000;else t.next=0;
+        dirty=true;
+      }
+      if(dirty)await RC(['SET','sched:v2:'+m,JSON.stringify(u)]);
     }
   }catch(e){console.log('sched',e.message)}
   busy=false;
@@ -97,20 +107,29 @@ async function handle(req,res,sid,body){
     running++;sidRun.add(sid);try{const {task}=JSON.parse(body||'{}');if(!task||task.length>500)throw new Error('bad task');await run(task,send)}catch(e){send({type:'error',error:String(e.message)})}
     running--;sidRun.delete(sid);return res.end();
   }
-  const db=load(),me=user(db,sid);
+  const me=await uget(sid);
   if(u==='/api/sched/list')return J(res,200,{tasks:me.tasks.map(({id,task,every,next,last,runs,kind})=>({id,task,every,next,last,runs,kind}))});
   if(u==='/api/sched/add'){const b=JSON.parse(body||'{}');const every=[0,60,360,1440].includes(+b.every)?+b.every:null,delay=Math.max(1,Math.min(1440,+b.delay||(every||60)));
     if(!b.task||String(b.task).length>300||every===null)return J(res,400,{error:'bad task or interval'});
     if(me.tasks.filter(t=>t.kind!=='remind').length>=3)return J(res,400,{error:'max 3 scheduled tasks'});
-    const t={id:crypto.randomBytes(6).toString('hex'),task:String(b.task),every,next:Date.now()+delay*60000,runs:0};me.tasks.push(t);store(db);return J(res,200,{ok:true,id:t.id,next:t.next})}
-  if(u==='/api/sched/del'){const b=JSON.parse(body||'{}');me.tasks=me.tasks.filter(t=>t.id!==b.id);store(db);return J(res,200,{ok:true})}
+    const t={id:crypto.randomBytes(6).toString('hex'),task:String(b.task),every,next:Date.now()+delay*60000,runs:0};me.tasks.push(t);await uput(sid,me);return J(res,200,{ok:true,id:t.id,next:t.next})}
+  if(u==='/api/sched/del'){const b=JSON.parse(body||'{}');me.tasks=me.tasks.filter(t=>t.id!==b.id);await uput(sid,me);return J(res,200,{ok:true})}
   if(u==='/api/notifs')return J(res,200,{notifs:me.notifs,unread:me.notifs.filter(n=>!n.read).length});
-  if(u==='/api/notifs/read'){me.notifs.forEach(n=>n.read=true);store(db);return J(res,200,{ok:true})}
+  if(u==='/api/notifs/read'){me.notifs.forEach(n=>n.read=true);await uset(sid,me);return J(res,200,{ok:true})}
+  if(u==='/api/notifs/poll'){ // one cheap call for the app: agent reminders/notifs + social feed, single version stamp
+    const vq=(String(req.url).match(/[?&]v=([a-f0-9]{6,16})/)||[])[1]||'';
+    const agent={unread:me.notifs.filter(n=>!n.read).length,notifs:me.notifs.slice(0,20)};
+    let social=null;const uid=sid.indexOf('au_')===0?sid.slice(3):null;
+    if(uid&&SOFEED){try{social=await SOFEED(uid,'')}catch(e){social={error:'social feed unavailable'}}}
+    const vv=crypto.createHash('sha1').update(JSON.stringify([agent.notifs.map(n=>[n.id,n.read?1:0]),social&&social.v||''])).digest('hex').slice(0,12);
+    if(vq&&vq===vv)return J(res,200,{same:1,v:vv});
+    return J(res,200,Object.assign({v:vv,agent},social?{social}:{}));
+  }
   J(res,404,{error:'not found'});
 }
-function addTask(sid,{kind,task,delayMin,every}){const db=load(),me=user(db,sid);
+async function addTask(sid,{kind,task,delayMin,every}){const me=await uget(sid);
   if(kind==='remind'){if(me.tasks.filter(t=>t.kind==='remind'&&t.next).length>=20)return {error:'Max 20 active reminders.'}}
   else if(me.tasks.filter(t=>t.kind!=='remind').length>=3)return {error:'Max 3 scheduled browser tasks.'};
   const t={id:crypto.randomBytes(6).toString('hex'),kind:kind==='remind'?'remind':'browse',task:String(task).slice(0,300),every:[0,60,360,1440].includes(+every)?+every:0,next:Date.now()+Math.max(0.3,Math.min(10080,delayMin))*60000,runs:0};
-  me.tasks.push(t);store(db);return {ok:true,id:t.id,next:t.next}}
-module.exports={handle,tick,run,addTask};
+  me.tasks.push(t);await uput(sid,me);return {ok:true,id:t.id,next:t.next}}
+module.exports={init,handle,tick,run,addTask};
