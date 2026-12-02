@@ -305,6 +305,81 @@ async function handle(req, res, body) {
   // ---- Pollable notifications feed: pending friend requests + unread chats. Poll every 30-60 s; pass ?v=<last v> to get {same:1} when nothing changed ----
   if (u === '/api/social/notifications' && req.method === 'GET') { const f = await notifFeed(uid, String(url.searchParams.get('v') || '')); return J(res, f.code || 200, f); }
 
+  // ---- Stories: photo or short video, visible to the owner and their accepted contacts, auto-expire after 24 hours ----
+  if (u === '/api/social/stories' && req.method === 'POST') { // create: {media: data:image/(jpeg|png|webp) or data:video/mp4 base64, caption?}
+    if (await limit('rl:story:' + uid, 20, 86400)) return J(res, 429, { error: 'You can post up to 20 stories per day' });
+    const media = String(j.media || ''); const caption = clean(j.caption, 200);
+    if (!/^data:(image\/(jpeg|png|webp)|video\/mp4);base64,/.test(media)) return J(res, 400, { error: 'Send a JPEG, PNG or WebP image, or an MP4 video, as a base64 data URL' });
+    if (media.length > 800000) return J(res, 400, { error: 'File too large. Use a smaller photo or a shorter video (about 600 KB max).' });
+    const id = crypto.randomBytes(8).toString('hex'); const now = Date.now(); const exp = now + 86400000;
+    await rc(['SET', 'storymedia:' + id, media]); await rc(['EXPIRE', 'storymedia:' + id, 90000]);
+    await rc(['SET', 'story:' + id, JSON.stringify({ id, uid, ts: now, exp, caption, kind: media.indexOf('data:video') === 0 ? 'video' : 'image' })]); await rc(['EXPIRE', 'story:' + id, 90000]);
+    const idx = (await getJ('stidx:' + uid)) || []; idx.push(id);
+    await rc(['SET', 'stidx:' + uid, JSON.stringify(idx)]); await rc(['EXPIRE', 'stidx:' + uid, 90000]);
+    return J(res, 200, { ok: true, id, ts: now, exp });
+  }
+  if (u === '/api/social/stories' && req.method === 'GET') { // authors with active stories: self + contacts
+    const ids = [uid].concat((await rc(['SMEMBERS', 'scon:' + uid])) || []);
+    const authors = [];
+    for (const id of ids.slice(0, 101)) {
+      const idx = (await getJ('stidx:' + id)) || []; const live = [];
+      for (const sid of idx) { const s = await getJ('story:' + sid); if (s && s.exp > Date.now()) live.push(s); }
+      if (!live.length) continue;
+      if (idx.length !== live.length) { await rc(['SET', 'stidx:' + id, JSON.stringify(live.map(s => s.id))]); await rc(['EXPIRE', 'stidx:' + id, 90000]); }
+      const tp = await profOf(id); if (!tp || !tp.handle) continue;
+      if (id !== uid && (await blockedPair(uid, id))) continue;
+      let unviewed = 0;
+      for (const s of live) { const vw = (await getJ('stview:' + s.id)) || {}; if (!vw[uid]) unviewed++; }
+      authors.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), storyCount: live.length, latestTs: Math.max.apply(null, live.map(s => s.ts)), unviewed, self: id === uid });
+    }
+    authors.sort((a, b) => ((b.self ? 1 : 0) - (a.self ? 1 : 0)) || (b.latestTs - a.latestTs));
+    return J(res, 200, { authors });
+  }
+  if (u === '/api/social/stories/user' && req.method === 'GET') { // one author's live stories with media; fetching marks them viewed
+    const tid = await uidOfHandle(url.searchParams.get('u')); if (!tid) return J(res, 404, { error: 'User not found' });
+    if (tid !== uid && !(await isMember('scon:' + uid, tid))) return J(res, 403, { error: 'Stories are visible to contacts only' });
+    if (tid !== uid && (await blockedPair(uid, tid))) return J(res, 404, { error: 'User not found' });
+    const idx = (await getJ('stidx:' + tid)) || []; const out = [];
+    for (const sid of idx) {
+      const s = await getJ('story:' + sid); if (!s || s.exp <= Date.now()) continue;
+      const media = await rc(['GET', 'storymedia:' + sid]);
+      const vw = (await getJ('stview:' + sid)) || {};
+      const already = !!vw[uid];
+      if (tid !== uid && !already) { vw[uid] = Date.now(); await rc(['SET', 'stview:' + sid, JSON.stringify(vw)]); await rc(['EXPIRE', 'stview:' + sid, 90000]); }
+      const hearts = (await rc(['SMEMBERS', 'stheart:' + sid])) || [];
+      out.push({ id: sid, ts: s.ts, exp: s.exp, kind: s.kind, caption: s.caption || '', media: media || '', viewed: already || tid === uid, viewCount: Object.keys(vw).length, heartCount: hearts.length, hearted: hearts.indexOf(uid) >= 0, own: tid === uid });
+    }
+    return J(res, 200, { stories: out });
+  }
+  if (u === '/api/social/stories/heart' && req.method === 'POST') { // toggle a heart on a story: {id}
+    const id = String(j.id || ''); const s = await getJ('story:' + id);
+    if (!s || s.exp <= Date.now()) return J(res, 404, { error: 'Story not found or expired' });
+    if (s.uid !== uid && !(await isMember('scon:' + uid, s.uid))) return J(res, 403, { error: 'Stories are visible to contacts only' });
+    if (s.uid !== uid && (await blockedPair(uid, s.uid))) return J(res, 403, { error: 'blocked' });
+    const has = await isMember('stheart:' + id, uid);
+    if (has) { await rc(['SREM', 'stheart:' + id, uid]); } else { await rc(['SADD', 'stheart:' + id, uid]); await rc(['EXPIRE', 'stheart:' + id, 90000]); }
+    return J(res, 200, { ok: true, hearted: !has });
+  }
+  if (u === '/api/social/stories/viewers' && req.method === 'GET') { // owner only: who viewed and who hearted
+    const id = String(url.searchParams.get('id') || ''); const s = await getJ('story:' + id);
+    if (!s) return J(res, 404, { error: 'Story not found or expired' });
+    if (s.uid !== uid) return J(res, 403, { error: 'Only the story owner can see the viewers list' });
+    const vw = (await getJ('stview:' + id)) || {}; const hearts = (await rc(['SMEMBERS', 'stheart:' + id])) || [];
+    const viewers = [];
+    for (const pair of Object.entries(vw)) { const tp = await profOf(pair[0]); if (tp && tp.handle) viewers.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), ts: pair[1], hearted: hearts.indexOf(pair[0]) >= 0 }); }
+    viewers.sort((a, b) => b.ts - a.ts);
+    return J(res, 200, { viewers, viewCount: viewers.length, heartCount: hearts.length });
+  }
+  if (u === '/api/social/stories/delete' && req.method === 'POST') { // owner only, anytime before expiry: {id}
+    const id = String(j.id || ''); const s = await getJ('story:' + id);
+    if (!s) return J(res, 404, { error: 'Story not found or already expired' });
+    if (s.uid !== uid) return J(res, 403, { error: 'Only the story owner can delete it' });
+    await rc(['DEL', 'story:' + id]); await rc(['DEL', 'storymedia:' + id]); await rc(['DEL', 'stview:' + id]); await rc(['DEL', 'stheart:' + id]);
+    const idx = ((await getJ('stidx:' + uid)) || []).filter(x => x !== id);
+    await rc(['SET', 'stidx:' + uid, JSON.stringify(idx)]); await rc(['EXPIRE', 'stidx:' + uid, 90000]);
+    return J(res, 200, { ok: true });
+  }
+
   // ---- Human-to-human chat between ACCEPTED friends only (stored in Redis, visible only to the two people) ----
   if (u.indexOf('/api/social/dm/') === 0) {
     const un = String((req.method === 'POST' ? j.username : url.searchParams.get('u')) || ''); const tid = un ? await uidOfHandle(un) : null;
