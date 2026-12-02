@@ -21,7 +21,7 @@ async function emailOf(uid) { try { const nm = await rc(['GET', 'uid:' + uid]); 
 const dmKey = (a, b) => [String(a), String(b)].sort().join('_');
 const isMember = async (set, uid) => (await rc(['SISMEMBER', set, uid])) === 1;
 // privacy settings live in the profile; defaults keep the original behaviour
-const privOf = p => ({ privateAccount: !!(p && p.privateAccount), friendsVisibility: ['everyone', 'contacts', 'me'].includes(p && p.friendsVisibility) ? p.friendsVisibility : 'contacts', requestsFrom: p && p.requestsFrom === 'nobody' ? 'nobody' : 'everyone', showBio: !p || p.showBio !== false, genderVisible: !!(p && p.genderVisible), pronounsVisible: (p && p.pronounsVisible === 'contacts') ? 'contacts' : 'everyone', phoneDiscoverable: !p || p.phoneDiscoverable !== false });
+const privOf = p => ({ privateAccount: !!(p && p.privateAccount), friendsVisibility: ['everyone', 'contacts', 'me'].includes(p && p.friendsVisibility) ? p.friendsVisibility : 'contacts', requestsFrom: p && p.requestsFrom === 'nobody' ? 'nobody' : 'everyone', showBio: !p || p.showBio !== false, genderVisible: !!(p && p.genderVisible), pronounsVisible: (p && p.pronounsVisible === 'contacts') ? 'contacts' : 'everyone', phoneDiscoverable: !!(p && p.phoneDiscoverable === true) });
 const blockedPair = async (a, b) => (await rc(['SISMEMBER', 'sblk:' + a, b])) === 1 || (await rc(['SISMEMBER', 'sblk:' + b, a])) === 1;
 const visBio = (p, pv, self, contact) => (self || (pv.showBio && (!pv.privateAccount || contact))) ? (p.bio || '') : '';
 // what anyone logged in may see when searching
