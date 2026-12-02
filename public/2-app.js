@@ -49,11 +49,13 @@ function runHtml(m){const r=m.run;const st=r.status;
   return `<div class="run"><div class="rh">${ic('globe')}<div class="t">${esc(m.task)}</div>${pill}</div>
   <div class="frame"><div class="fbar"><i class="dot"></i><span>${esc(r.url||'about:blank')}</span></div>${r.shot?`<img alt="Live browser view" src="data:image/jpeg;base64,${r.shot}">`:`<div class="ph">${st==='run'?'Starting browser…':'No screenshot'}</div>`}</div>
   <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b>${s.sub?`<small>${esc(s.sub)}</small>`:''}</div></div>`).join('')}${thinking?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>${r.steps.length?'Thinking about next step':'Starting up'}</b><div class="shim"></div></div></div>`:''}${st==='fail'&&r.error?`<div class="res err">${esc(r.error)}</div>`:''}</div></div>`}
-function actRunHtml(m){const r=m.act;const st=r.status;
+function actRunHtml(m){const r=m.act;if(!r||r.hide)return '';const st=r.status;
+  const n=r.steps.length,fail=st==='fail';
+  if(st!=='run'&&!r.xp){return `<div class="run"><button type="button" data-acttog="${m.id}" class="rh" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;color:inherit">${ic(fail?'x':'check')}<div class="t">${fail?'Something needs attention':'Activity'} · ${n} step${n===1?'':'s'} · ${fail?'Failed':'Done'}</div><span class="pill ${fail?'fail':'ok'}">${fail?'Failed':'Done'}</span></button></div>`}
   const pill=st==='run'?'<span class="pill going">Working</span>':st==='ok'?'<span class="pill ok">Done</span>':'<span class="pill fail">Failed</span>';
   const more=st==='run'&&!r.steps.some(s=>s.state==='run');
-  return `<div class="run"><div class="rh">${ic('brain')}<div class="t">Agent activity</div>${pill}</div>
-  <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b>${s.sub?`<small>${esc(s.sub)}</small>`:''}</div></div>`).join('')}${more?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>Working</b><div class="shim"></div></div></div>`:''}</div></div>`}
+  return `<div class="run"><div class="rh"${st!=='run'?` data-acttog="${m.id}" style="cursor:pointer"`:''}>${ic('spark')}<div class="t">Agent activity</div>${pill}</div>
+  <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b></div></div>`).join('')}${more?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>Working</b><div class="shim"></div></div></div>`:''}</div></div>`}
 function msgHtml(m){
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
@@ -138,7 +140,11 @@ async function runChat(bm){
   const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
   try{for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+1);if(!line.startsWith('data:')||line.includes('[DONE]'))continue;
-    try{const j=JSON.parse(line.slice(5));if(j.route==='agent'){bm.toAgent=j.task;continue}if(j.fallback){toast('Selected model busy, answered by '+j.fallback);continue}if(j.action){bm.action=j.action;paint(bm);continue}if(j.activity){const A=j.activity;if(A.type==='agent.completed'){if(bm.act){bm.act.steps.forEach(s=>{if(s.state==='run')s.state='ok'});bm.act.status=A.status==='failed'?'fail':'ok'}paint(bm);continue}if(!bm.act)bm.act={status:'run',steps:[]};const R2=bm.act;if(A.type==='tool.started'){R2.steps.forEach(s=>{if(s.state==='run')s.state='ok'});R2.steps.push({id:A.id,state:'run',title:A.label||'Working',sub:''})}else if(A.type==='tool.completed'||A.type==='tool.failed'){const s=R2.steps.find(x=>x.id===A.id)||R2.steps[R2.steps.length-1];if(s){s.state=A.type==='tool.failed'?'fail':'ok';if(A.label)s.title=A.label;if(A.detail)s.sub=A.detail}}paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){bm.content+=d;paint(bm)}}catch{}}}
+    try{const j=JSON.parse(line.slice(5));if(j.route==='agent'){bm.toAgent=j.task;continue}if(j.fallback){toast('Selected model busy, answered by '+j.fallback);continue}if(j.action){bm.action=j.action;paint(bm);continue}if(j.activity){const A=j.activity;if(!bm.act||bm.act.taskId!==A.taskId){if(bm.act&&bm.act.status==='run')bm.act.status='ok';bm.act={taskId:A.taskId,status:'run',steps:[],seen:{},t0:Date.now(),show:false,hide:false,xp:false};setTimeout(()=>{const R3=bm.act;if(R3&&!R3.show&&!R3.hide){R3.show=true;paint(bm)}},200)}const R2=bm.act;if(R2.seen[A.eventId]){paint(bm);continue}R2.seen[A.eventId]=1;
+if(A.type==='tool.started'){if(R2.status!=='run'){paint(bm);continue}R2.steps.forEach(s=>{if(s.state==='run')s.state='ok'});R2.steps.push({eventId:A.eventId,state:'run',title:A.message||(A.tool&&A.tool.label)||'Working'})}
+else if(A.type==='tool.completed'||A.type==='tool.failed'){const s=R2.steps.find(x=>x.eventId===A.operationId)||R2.steps[R2.steps.length-1];if(s){s.state=A.type==='tool.failed'?'fail':'ok';if(A.message)s.title=A.message}}
+else if(A.type==='task.completed'||A.type==='task.failed'){R2.steps.forEach(s=>{if(s.state==='run')s.state=A.type==='task.failed'?'fail':'ok'});R2.status=A.type==='task.failed'?'fail':'ok';if(!R2.show&&(Date.now()-R2.t0)<200){R2.hide=true}else R2.show=true}
+paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){bm.content+=d;paint(bm)}}catch{}}}
   }catch(e){if(e.name==='AbortError')bm.content=(bm.content?bm.content+'\n\n':'')+'(stopped)'}
   bm.streaming=false;
   if(bm.toAgent){bm.task=bm.toAgent;bm.run={status:'run',steps:[],shot:'',url:'',error:''};paint(bm);await runAgent(bm,bm.task);return}
@@ -315,6 +321,7 @@ msgHtml=function(m){
   if(m.content&&!m.streaming)h+='<div class="macts"><button data-copy type="button" aria-label="Copy">'+ic('copy')+'</button><button data-fb="up" class="'+(m.fb==='up'?'on':'')+'" type="button" aria-label="Good response">'+ic('up')+'</button><button data-fb="down" class="'+(m.fb==='down'?'on':'')+'" type="button" aria-label="Bad response">'+ic('down')+'</button><button data-share type="button" aria-label="Share">'+ic('share')+'</button><button data-say type="button" aria-label="Read aloud">'+ic('vol')+'</button>'+(cur&&cur.m[cur.m.length-1]===m?'<button data-retry type="button" aria-label="Regenerate">'+ic('retry')+'</button>':'')+'</div>';
   return h+'</div>'};
 document.addEventListener('click',e=>{
+  const tg=e.target.closest('[data-acttog]');if(tg){const g0=tg.closest('.m');const m0=cur&&cur.m.find(x=>x.id===g0.dataset.id);if(m0&&m0.act){m0.act.xp=!m0.act.xp;save();paint(m0,false)}return}
   const g=e.target.closest('.m');if(!g)return;
   const m=cur&&cur.m.find(x=>x.id===g.dataset.id);if(!m)return;
   const fb=e.target.closest('[data-fb]');if(fb){m.fb=m.fb===fb.dataset.fb?null:fb.dataset.fb;save();paint(m,false);toast(m.fb?'Thanks for the feedback':'Feedback removed');return}
