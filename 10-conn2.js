@@ -235,11 +235,11 @@ S.push({
 });
 
 const write = /\b(create|delete|remove|write|post|publish|upload|banao|bhejo|overwrite|share)\b/i;
-async function context(text) {
+async function context(text, emit) {
   const t = String(text || ''); if (!t || t.length > 600) return null;
   const s = S.find(x => !x.dormant && x.re.test(t)); if (!s) return null;
-  try { const r = await s.run(t); return r; }
-  catch (e) { return { direct: s.name + ' is not available right now (' + String(e.message).slice(0, 90) + '). No result could be confirmed.', text: 'Public source lookup failed, do not invent results.', src: [] }; }
+  try { emit && emit({ type: 'tool.started', tool: s.id, label: 'Searching ' + s.name }); const r = await s.run(t); emit && emit({ type: 'tool.completed', tool: s.id, label: 'Searched ' + s.name }); return r; }
+  catch (e) { emit && emit({ type: 'tool.failed', tool: s.id, label: s.name + ' unavailable' }); return { direct: s.name + ' is not available right now (' + String(e.message).slice(0, 90) + '). No result could be confirmed.', text: 'Public source lookup failed, do not invent results.', src: [] }; }
 }
 // Public tools are not account connectors: hidden from /api/conn/status (Hilal's decision, Dec 2 2026). Set PUBLIC_LISTED = true to re-list them (with builtin:true and no null label).
 const PUBLIC_LISTED = false;
