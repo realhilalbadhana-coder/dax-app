@@ -1,7 +1,7 @@
 // DAX connectors batch 2: free public sources with no account. Read-only, cached, bounded.
 // Contract: context(text) -> null | { direct, text, src } (same shape as the other connectors).
 // Only the words the user typed (a place, a text to translate) are sent to the upstream service. Never an arbitrary URL.
-const UA = 'DAX/1.0 (public data connector)';
+const UA = 'Mozilla/5.0 (compatible; DAX/1.0; public data connector)';
 const cache = new Map(), gate = new Map();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function getJ(url, ttl = 300000, min = 0) {
@@ -11,6 +11,12 @@ async function getJ(url, ttl = 300000, min = 0) {
   if (!r.ok) throw Error('source returned ' + r.status);
   const txt = await r.text(); if (txt.length > 1500000) throw Error('source response too large');
   const data = JSON.parse(txt); if (cache.size > 300) cache.clear(); cache.set(url, { at: Date.now(), data }); return data;
+}
+async function getT(url, ttl = 300000) {
+  const old = cache.get(url); if (old && Date.now() - old.at < ttl) return old.data;
+  const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw Error('source returned ' + r.status);
+  const t = await r.text(); if (t.length > 1500000) throw Error('source response too large'); cache.set(url, { at: Date.now(), data: t }); return t;
 }
 const q = s => encodeURIComponent(String(s).slice(0, 180));
 const STOP = /\b(direction|from|what|whats|what's|is|are|the|today|todays|today's|tonight|now|time|times|timing|timings|for|in|at|of|near|please|plz|ka|ke|ki|mein|me|se|batao|bata|dikhao|dikha|current|tomorrow|my|kya|hai|hain|show|give|tell|check|get|me|city|town|and|a|an|to|status|level|levels|report|like|how|much|there|here|us)\b/ig;
@@ -90,7 +96,7 @@ S.push({
 });
 // 4. Route and distance (OSRM public server, driving only)
 S.push({
-  id: 'route', name: 'Route and distance', desc: 'Driving distance and time between two places', re: /\b(distance (from|between)|how far|driving (time|distance)|route from|directions? (from|to)|travel time|drive from|kitni door|kitna door)\b/i,
+  id: 'route', name: 'Route planner', desc: 'Driving distance and time between two places', re: /\b(distance (from|between)|how far|driving (time|distance)|route from|directions? (from|to)|travel time|drive from|kitni door|kitna door)\b/i,
   async run(text) {
     const m = text.match(/\b(?:from|between)\s+(.+?)\s+(?:to|and|se)\s+(.+?)(?:\s+(?:by|via|in)\s+\w+)?[?.!]*$/i) || text.match(/\b(?:distance|route|directions?)\s+(.+?)\s+to\s+(.+?)[?.!]*$/i);
     if (!m) return { direct: 'Route and distance: tell me both places. Example: distance from Srinagar to Jammu', text: 'Both places needed.', src: [] };
@@ -107,7 +113,7 @@ S.push({
 // 5. Translate (MyMemory)
 const LANG = { english: 'en', hindi: 'hi', urdu: 'ur', arabic: 'ar', french: 'fr', german: 'de', spanish: 'es', italian: 'it', portuguese: 'pt', russian: 'ru', turkish: 'tr', persian: 'fa', farsi: 'fa', bengali: 'bn', punjabi: 'pa', gujarati: 'gu', marathi: 'mr', tamil: 'ta', telugu: 'te', kannada: 'kn', malayalam: 'ml', nepali: 'ne', japanese: 'ja', korean: 'ko', chinese: 'zh-CN', indonesian: 'id', dutch: 'nl', swedish: 'sv', greek: 'el', thai: 'th', vietnamese: 'vi', pashto: 'ps', sindhi: 'sd', kashmiri: 'ks' };
 S.push({
-  id: 'translate', name: 'Translate', desc: 'Translate text between languages (text is sent to MyMemory)', re: /\btranslate\b/i,
+  id: 'translate', name: 'Translate (limited)', limited: true, desc: 'Translate text between languages (limited: free daily quota, text is sent to MyMemory)', re: /\btranslate\b/i,
   async run(text) {
     const m = text.match(/\btranslate\b\s*(?:this|the following|text|sentence)?\s*(?:from\s+(\w+)\s+)?(?:in(?:to)?|to)\s+(\w+)\s*[:\-]?\s*([\s\S]+)$/i) || text.match(/\btranslate\b\s*["“]?([\s\S]+?)["”]?\s+(?:in(?:to)?|to)\s+(\w+)\s*[?.!]*$/i);
     if (!m) return null;
@@ -127,7 +133,7 @@ const fmtT = (tz, d) => { const o = zoneParts(tz, d); return o.weekday + ' ' + o
 function offMin(tz, d) { const o = zoneParts(tz, d); const asUtc = Date.UTC(+o.year, +o.month - 1, +o.day, +(o.hour === '24' ? 0 : o.hour), +o.minute); return Math.round((asUtc - Math.floor(d.getTime() / 60000) * 60000) / 60000); }
 const offStr = m => 'UTC' + (m >= 0 ? '+' : '-') + String(Math.floor(Math.abs(m) / 60)).padStart(2, '0') + ':' + String(Math.abs(m) % 60).padStart(2, '0');
 S.push({
-  id: 'worldtime', name: 'World time', desc: 'Current time in any city and time zone conversion', re: /\b(time in|time at|current time|local time|what time is it in|convert\b[^.]*\d\s*(am|pm)?[^.]*\bto\b|time difference|samay)\b/i,
+  id: 'worldtime', name: 'World clock', desc: 'Current time in any city and time zone conversion', re: /\b(time in|time at|current time|local time|what time is it in|convert\b[^.]*\d\s*(am|pm)?[^.]*\bto\b|time difference|samay)\b/i,
   async run(text) {
     const cv = text.match(/\b(\d{1,2})(?::(\d\d))?\s*(am|pm)?\s*(?:in|at)?\s+([A-Za-z .'-]{2,40}?)\s+(?:to|in)\s+([A-Za-z .'-]{2,40}?)[?.!]*$/i);
     if (/\bconvert\b/i.test(text) && cv) {
@@ -142,6 +148,82 @@ S.push({
   }
 });
 
+// ---- Batch 2 ----
+const xmlText = s => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+const num = (v, d = 2) => v == null ? 'n/a' : Number(v).toLocaleString('en-US', { maximumFractionDigits: d });
+// 7. Crypto prices (CoinGecko free API)
+S.push({
+  id: 'crypto', name: 'Crypto prices', desc: 'Live price, 24h change and market cap for a coin, in USD and INR', re: /\b(crypto(currency)?|bitcoin|btc|ethereum|eth|solana|dogecoin|doge|xrp|litecoin|bnb|coin price|price of [a-z]+ coin|token price)\b/i,
+  async run(text) {
+    let name = String(text).replace(/\b(crypto(currency)?|coin|token|price|prices|rate|of|the|what|is|how|much|worth|value|today|now|current|in|usd|inr|rupees?|dollars?|kya|hai|ka|ki|bhav|batao|check|show|me|market|cap)\b/ig, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (/\bbtc\b/i.test(text) && !name) name = 'bitcoin';
+    if (!name) return ask('Crypto prices', 'bitcoin price');
+    const sr = await getJ('https://api.coingecko.com/api/v3/search?query=' + q(name), 3600000, 1500);
+    const c = sr.coins && sr.coins[0]; if (!c) return { direct: 'Crypto prices: no coin found for "' + name + '".', text: 'Coin not found, do not invent a price.', src: [] };
+    const j = await getJ('https://api.coingecko.com/api/v3/simple/price?ids=' + q(c.id) + '&vs_currencies=usd,inr&include_24hr_change=true&include_market_cap=true', 60000, 1500);
+    const p = j[c.id]; if (!p) throw Error('no price returned');
+    return out('Crypto prices', [c.name + ' (' + String(c.symbol).toUpperCase() + ', market cap rank ' + (c.market_cap_rank || 'n/a') + ')', 'Price: $' + num(p.usd, p.usd < 1 ? 6 : 2) + ' | Rs ' + num(p.inr, p.inr < 1 ? 4 : 2), '24h change: ' + num(p.usd_24h_change, 2) + '% (USD)', 'Market cap: $' + num(p.usd_market_cap, 0), 'Prices are delayed by a minute or so and are not financial advice.'], [{ title: 'CoinGecko ' + c.name, url: 'https://www.coingecko.com/en/coins/' + c.id, source: 'Crypto prices', kind: 'crypto' }]);
+  }
+});
+// 8. Stock quotes (Yahoo Finance public endpoints, unofficial, delayed)
+S.push({
+  id: 'stocks', name: 'Stock quotes', desc: 'Delayed share price for NSE, BSE and global stocks (Yahoo Finance public data)', re: /\b(stock price|share price|stock quote|shares? of|nse:|bse:|nifty|sensex|stock market|stocks?\b.*\b(price|today)|price of [a-z0-9&. ]+ (stock|share)s?)\b/i,
+  async run(text) {
+    const idx = /\bnifty\b/i.test(text) ? '^NSEI' : /\bsensex\b/i.test(text) ? '^BSESN' : null;
+    let name = String(text).replace(/\b(stock|stocks|share|shares|price|prices|quote|of|the|what|is|how|much|today|now|current|nse|bse|market|ka|ki|kya|hai|bhav|batao|check|show|me|trading|at|for|in|rs|inr)\b/ig, ' ').replace(/[:?!,]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    let sym = idx;
+    if (!sym) {
+      if (!name) return ask('Stock quotes', 'stock price Reliance');
+      if (/^[A-Za-z0-9.^-]{1,12}\.(NS|BO)$/i.test(name)) sym = name.toUpperCase();
+      else { const sr = await getJ('https://query1.finance.yahoo.com/v1/finance/search?q=' + q(name) + '&quotesCount=6&newsCount=0', 3600000, 800); const hit = (sr.quotes || []).find(x => x.quoteType === 'EQUITY' || x.quoteType === 'INDEX' || x.quoteType === 'ETF'); if (!hit) return { direct: 'Stock quotes: no listed company found for "' + name + '".', text: 'Stock not found, do not invent a price.', src: [] }; sym = hit.symbol; }
+    }
+    const j = await getJ('https://query1.finance.yahoo.com/v8/finance/chart/' + q(sym) + '?range=5d&interval=1d', 120000, 800);
+    const r = j.chart && j.chart.result && j.chart.result[0]; if (!r) throw Error('no quote returned');
+    const m = r.meta, price = m.regularMarketPrice, prev = m.chartPreviousClose != null ? m.chartPreviousClose : m.previousClose, ch = prev ? (price - prev) / prev * 100 : null;
+    const when = m.regularMarketTime ? new Date(m.regularMarketTime * 1000).toLocaleString('en-GB', { timeZone: m.exchangeTimezoneName || 'UTC', dateStyle: 'medium', timeStyle: 'short' }) + ' (' + (m.exchangeTimezoneName || 'UTC') + ')' : 'n/a';
+    return out('Stock quotes', [(m.longName || m.shortName || sym) + ' (' + sym + ', ' + (m.fullExchangeName || m.exchangeName || '') + ')', 'Last price: ' + (m.currency || '') + ' ' + num(price), 'Change vs previous close: ' + (ch == null ? 'n/a' : (ch >= 0 ? '+' : '') + num(ch, 2) + '%'), 'Day range: ' + num(m.regularMarketDayLow) + ' to ' + num(m.regularMarketDayHigh), 'As of: ' + when, 'Unofficial public data, may be delayed. Not financial advice.'], [{ title: 'Yahoo Finance ' + sym, url: 'https://finance.yahoo.com/quote/' + encodeURIComponent(sym), source: 'Stock quotes', kind: 'stocks' }]);
+  }
+});
+// 9. Barcode / nutrition (Open Food Facts)
+S.push({
+  id: 'food', name: 'Food barcode', desc: 'Product name, ingredients, Nutri-Score and nutrition from a barcode number (Open Food Facts)', re: /\b(barcode|ean|upc|nutrition (facts|info)|nutri-?score|ingredients? of)\b|\b\d{8,14}\b.*\b(product|food|nutrition)\b/i,
+  async run(text) {
+    const m = String(text).match(/\b(\d{8,14})\b/); if (!m) return { direct: 'Food barcode: send the barcode number (8 to 14 digits) printed under the bars. Example: barcode 3017620422003', text: 'Barcode number missing.', src: [] };
+    const j = await getJ('https://world.openfoodfacts.org/api/v2/product/' + m[1] + '.json?fields=product_name,brands,quantity,nutriscore_grade,nova_group,ingredients_text,allergens_tags,nutriments', 3600000, 500);
+    if (j.status !== 1 || !j.product) return out('Food barcode', ['No product with barcode ' + m[1] + ' in Open Food Facts. It is a community database, so some Indian products are missing.']);
+    const p = j.product, n = p.nutriments || {}; const L = ['Product: ' + (p.product_name || 'unnamed') + (p.brands ? ' (' + p.brands + ')' : '') + (p.quantity ? ', ' + p.quantity : '')];
+    if (p.nutriscore_grade) L.push('Nutri-Score: ' + String(p.nutriscore_grade).toUpperCase() + (p.nova_group ? ', NOVA group ' + p.nova_group : ''));
+    L.push('Per 100 g: ' + ['energy-kcal_100g|kcal', 'fat_100g|g fat', 'saturated-fat_100g|g saturated', 'carbohydrates_100g|g carbs', 'sugars_100g|g sugar', 'proteins_100g|g protein', 'salt_100g|g salt'].map(x => { const [k, u] = x.split('|'); return n[k] != null ? num(n[k], 1) + ' ' + u : null; }).filter(Boolean).join(', '));
+    if (p.ingredients_text) L.push('Ingredients: ' + p.ingredients_text.slice(0, 400));
+    if (p.allergens_tags && p.allergens_tags.length) L.push('Allergens: ' + p.allergens_tags.map(a => a.replace(/^en:/, '')).join(', '));
+    L.push('Community-edited data, check the pack for medical or allergy decisions.');
+    return out('Food barcode', L, [{ title: 'Open Food Facts ' + m[1], url: 'https://world.openfoodfacts.org/product/' + m[1], source: 'Food barcode', kind: 'food' }]);
+  }
+});
+// 10. News headlines (Google News RSS)
+S.push({
+  id: 'news', name: 'News headlines', desc: 'Latest headlines on a topic or top stories (Google News RSS, links to the publishers)', re: /\b(news|headlines?|khabar|khabrein)\b/i,
+  async run(text) {
+    const topic = String(text).replace(/\b(latest|top|today'?s?|todays|news|headlines?|about|on|for|the|what|is|are|whats|what's|show|give|me|tell|any|khabar|khabrein|ki|ka|kya|hai|batao|dikhao|check|get|in|of|and|new|recent|breaking)\b/ig, ' ').replace(/[?!.,"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const u = topic ? 'https://news.google.com/rss/search?q=' + q(topic) + '&hl=en-IN&gl=IN&ceid=IN:en' : 'https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en';
+    const x = await getT(u, 600000); const items = [...x.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(m => { const b = m[1]; return { t: xmlText((b.match(/<title>([\s\S]*?)<\/title>/) || [])[1]), u: xmlText((b.match(/<link>([\s\S]*?)<\/link>/) || [])[1]), d: xmlText((b.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1]).replace(/ \d\d:\d\d:\d\d GMT/, '') }; }).filter(i => i.t);
+    if (!items.length) return out('News headlines', ['No headlines found' + (topic ? ' for "' + topic + '"' : '') + '.']);
+    return out('News headlines', [(topic ? 'Headlines for "' + topic + '"' : 'Top stories (India edition)') + ':'].concat(items.map((i, n) => (n + 1) + '. ' + i.t + (i.d ? ' (' + i.d + ')' : '') + '\n' + i.u)).concat(['Headlines come from Google News and link to the publishers; DAX has not verified the stories.']), items.map(i => ({ title: i.t, url: i.u, source: 'News headlines', kind: 'news' })));
+  }
+});
+// 11. Domain check (RDAP)
+S.push({
+  id: 'domain', name: 'Domain check', desc: 'Is a domain registered, by whom (registrar), created and expiry dates (RDAP)', re: /\b(whois|rdap|domain (check|lookup|available|availability|expiry|registered)|is [a-z0-9-]+\.[a-z.]{2,} (available|taken|registered)|who owns [a-z0-9-]+\.[a-z.]{2,})\b/i,
+  async run(text) {
+    const m = String(text).toLowerCase().match(/\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})\b/); if (!m) return { direct: 'Domain check: which domain? Example: whois example.com', text: 'Domain missing.', src: [] };
+    const d = m[1];
+    let j; try { j = await getJ('https://rdap.org/domain/' + d, 600000, 1000); } catch (e) { if (/404/.test(e.message)) return out('Domain check', [d + ' has no registration record, so it looks available (confirm with a registrar before buying).']); throw e; }
+    const ev = a => { const e = (j.events || []).find(x => x.eventAction === a); return e ? String(e.eventDate).slice(0, 10) : 'n/a'; };
+    const reg = (j.entities || []).find(e => (e.roles || []).includes('registrar')); let regName = 'n/a'; if (reg && reg.vcardArray) { const f = (reg.vcardArray[1] || []).find(x => x[0] === 'fn'); if (f) regName = f[3]; }
+    return out('Domain check', [d + ' is registered.', 'Registrar: ' + regName, 'Created: ' + ev('registration'), 'Expires: ' + ev('expiration'), 'Last changed: ' + ev('last changed'), 'Status: ' + (j.status || []).join(', '), 'Owner details are hidden by privacy rules (RDAP shows registry data only).'], [{ title: 'RDAP ' + d, url: 'https://rdap.org/domain/' + d, source: 'Domain check', kind: 'domain' }]);
+  }
+});
+
 const write = /\b(create|delete|remove|write|post|publish|upload|banao|bhejo|overwrite|share)\b/i;
 async function context(text) {
   const t = String(text || ''); if (!t || t.length > 600) return null;
@@ -149,5 +231,5 @@ async function context(text) {
   try { const r = await s.run(t); return r; }
   catch (e) { return { direct: s.name + ' is not available right now (' + String(e.message).slice(0, 90) + '). No result could be confirmed.', text: 'Public source lookup failed, do not invent results.', src: [] }; }
 }
-const list = () => S.map(x => ({ service: x.id, name: x.name, desc: x.desc, kind: 'public', connected: true, configured: true }));
+const list = () => S.map(x => Object.assign({ service: x.id, name: x.name, desc: x.desc, kind: 'public', connected: true, configured: true, label: null }, x.limited ? { limited: true } : {}));
 module.exports = { context, list, S };
