@@ -7,7 +7,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 async function getJ(url, ttl = 300000, min = 0) {
   const old = cache.get(url); if (old && Date.now() - old.at < ttl) return old.data;
   if (min) { const host = new URL(url).host; const t = Math.max(0, (gate.get(host) || 0) + min - Date.now()); gate.set(host, Date.now() + t); if (t) await wait(t); }
-  const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+  let r; for (let k = 0; k < 2; k++) { try { r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) }); } catch (e) { if (k) throw Error('network error reaching the source'); await wait(1200); continue; } if (r.status === 429 && !k) { await wait(2500); continue; } break; }
   if (!r.ok) throw Error('source returned ' + r.status);
   const txt = await r.text(); if (txt.length > 1500000) throw Error('source response too large');
   const data = JSON.parse(txt); if (cache.size > 300) cache.clear(); cache.set(url, { at: Date.now(), data }); return data;
@@ -58,7 +58,7 @@ S.push({
 let ccList = null;
 async function countries() { if (!ccList) ccList = await getJ('https://date.nager.at/api/v3/AvailableCountries', 86400000); return ccList; }
 S.push({
-  id: 'holidays', name: 'Public holidays', desc: 'Public holidays by country and year, next holiday', re: /\b(public holidays?|bank holidays?|national holidays?|holiday list|holidays in|next holiday|upcoming holidays?|chhutti(yan| list)?|govt holidays?|government holidays?)\b/i,
+  id: 'holidays', name: 'Holidays', desc: 'Public holidays by country and year, next holiday', re: /\b(public holidays?|bank holidays?|national holidays?|holiday list|holidays in|next holiday|upcoming holidays?|chhutti(yan| list)?|govt holidays?|government holidays?)\b/i,
   async run(text) {
     const list = await countries(); const low = ' ' + text.toLowerCase() + ' ';
     const c = list.find(x => low.includes(' ' + x.name.toLowerCase() + ' ') || low.replace(/[?.!,]/g, ' ').includes(' ' + x.name.toLowerCase() + ' ')) || (/\b(usa|america)\b/i.test(text) ? list.find(x => x.countryCode === 'US') : null) || (/\b(uk|britain)\b/i.test(text) ? list.find(x => x.countryCode === 'GB') : null);
@@ -151,6 +151,16 @@ S.push({
 // ---- Batch 2 ----
 const xmlText = s => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
 const num = (v, d = 2) => v == null ? 'n/a' : Number(v).toLocaleString('en-US', { maximumFractionDigits: d });
+async function cryptoYahoo(name, err) {
+  const sr = await getJ('https://query1.finance.yahoo.com/v1/finance/search?q=' + q(name) + '&quotesCount=6&newsCount=0', 3600000, 800);
+  const hit = (sr.quotes || []).find(x => x.quoteType === 'CRYPTOCURRENCY' && /-USD$/.test(x.symbol)) || (sr.quotes || []).find(x => x.quoteType === 'CRYPTOCURRENCY');
+  if (!hit) throw err;
+  const j = await getJ('https://query1.finance.yahoo.com/v8/finance/chart/' + q(hit.symbol) + '?range=5d&interval=1d', 60000, 800), r = j.chart && j.chart.result && j.chart.result[0]; if (!r) throw err;
+  const m = r.meta, price = m.regularMarketPrice, prev = m.chartPreviousClose, ch = prev ? (price - prev) / prev * 100 : null; const lines = [(m.longName || m.shortName || hit.symbol) + ' (' + hit.symbol + ')', 'Price: ' + (m.currency || 'USD') + ' ' + num(price, price < 1 ? 6 : 2)];
+  try { const fx = await getJ('https://query1.finance.yahoo.com/v8/finance/chart/INR%3DX?range=1d&interval=1d', 600000, 800); const rate = fx.chart.result[0].meta.regularMarketPrice; if (rate && (m.currency || 'USD') === 'USD') lines.push('About Rs ' + num(price * rate, price < 1 ? 4 : 2) + ' at ' + num(rate, 2) + ' INR per USD'); } catch {}
+  if (ch != null) lines.push('Change vs previous close: ' + (ch >= 0 ? '+' : '') + num(ch, 2) + '%'); lines.push('Backup source (Yahoo Finance), may be delayed. Not financial advice.');
+  return out('Crypto prices', lines, [{ title: 'Yahoo Finance ' + hit.symbol, url: 'https://finance.yahoo.com/quote/' + encodeURIComponent(hit.symbol), source: 'Crypto prices', kind: 'crypto' }]);
+}
 // 7. Crypto prices (CoinGecko free API)
 S.push({
   id: 'crypto', name: 'Crypto prices', desc: 'Live price, 24h change and market cap for a coin, in USD and INR', re: /\b(crypto(currency)?|bitcoin|btc|ethereum|eth|solana|dogecoin|doge|xrp|litecoin|bnb|coin price|price of [a-z]+ coin|token price)\b/i,
@@ -158,9 +168,9 @@ S.push({
     let name = String(text).replace(/\b(crypto(currency)?|coin|token|price|prices|rate|of|the|what|is|how|much|worth|value|today|now|current|in|usd|inr|rupees?|dollars?|kya|hai|ka|ki|bhav|batao|check|show|me|market|cap)\b/ig, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (/\bbtc\b/i.test(text) && !name) name = 'bitcoin';
     if (!name) return ask('Crypto prices', 'bitcoin price');
-    const sr = await getJ('https://api.coingecko.com/api/v3/search?query=' + q(name), 3600000, 1500);
+    let sr; try { sr = await getJ('https://api.coingecko.com/api/v3/search?query=' + q(name), 3600000, 1500); } catch (e) { return await cryptoYahoo(name, e); }
     const c = sr.coins && sr.coins[0]; if (!c) return { direct: 'Crypto prices: no coin found for "' + name + '".', text: 'Coin not found, do not invent a price.', src: [] };
-    const j = await getJ('https://api.coingecko.com/api/v3/simple/price?ids=' + q(c.id) + '&vs_currencies=usd,inr&include_24hr_change=true&include_market_cap=true', 60000, 1500);
+    let j; try { j = await getJ('https://api.coingecko.com/api/v3/simple/price?ids=' + q(c.id) + '&vs_currencies=usd,inr&include_24hr_change=true&include_market_cap=true', 60000, 1500); } catch (e) { return await cryptoYahoo(name, e); }
     const p = j[c.id]; if (!p) throw Error('no price returned');
     return out('Crypto prices', [c.name + ' (' + String(c.symbol).toUpperCase() + ', market cap rank ' + (c.market_cap_rank || 'n/a') + ')', 'Price: $' + num(p.usd, p.usd < 1 ? 6 : 2) + ' | Rs ' + num(p.inr, p.inr < 1 ? 4 : 2), '24h change: ' + num(p.usd_24h_change, 2) + '% (USD)', 'Market cap: $' + num(p.usd_market_cap, 0), 'Prices are delayed by a minute or so and are not financial advice.'], [{ title: 'CoinGecko ' + c.name, url: 'https://www.coingecko.com/en/coins/' + c.id, source: 'Crypto prices', kind: 'crypto' }]);
   }
@@ -175,7 +185,7 @@ S.push({
     if (!sym) {
       if (!name) return ask('Stock quotes', 'stock price Reliance');
       if (/^[A-Za-z0-9.^-]{1,12}\.(NS|BO)$/i.test(name)) sym = name.toUpperCase();
-      else { const sr = await getJ('https://query1.finance.yahoo.com/v1/finance/search?q=' + q(name) + '&quotesCount=6&newsCount=0', 3600000, 800); const hit = (sr.quotes || []).find(x => x.quoteType === 'EQUITY' || x.quoteType === 'INDEX' || x.quoteType === 'ETF'); if (!hit) return { direct: 'Stock quotes: no listed company found for "' + name + '".', text: 'Stock not found, do not invent a price.', src: [] }; sym = hit.symbol; }
+      else { const sr = await getJ('https://query1.finance.yahoo.com/v1/finance/search?q=' + q(name) + '&quotesCount=6&newsCount=0', 3600000, 800); const okQ = x => x.quoteType === 'EQUITY' || x.quoteType === 'INDEX' || x.quoteType === 'ETF', tickerLike = /^[A-Z]{1,5}$/.test(name); const hit = (!tickerLike && (sr.quotes || []).find(x => okQ(x) && /\.(NS|BO)$/.test(x.symbol))) || (sr.quotes || []).find(okQ); if (!hit) return { direct: 'Stock quotes: no listed company found for "' + name + '".', text: 'Stock not found, do not invent a price.', src: [] }; sym = hit.symbol; }
     }
     const j = await getJ('https://query1.finance.yahoo.com/v8/finance/chart/' + q(sym) + '?range=5d&interval=1d', 120000, 800);
     const r = j.chart && j.chart.result && j.chart.result[0]; if (!r) throw Error('no quote returned');
