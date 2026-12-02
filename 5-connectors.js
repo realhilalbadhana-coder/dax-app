@@ -325,7 +325,7 @@ async function writeContext(sid, text, emit) {
 const NOOP=()=>{};
 async function context(sid, text, latest, emit) {
   emit=emit||NOOP;
-  const pub=await publicData.context(latest||text,emit);if(pub)return pub;try{const c2=await require('./conn2').context(latest&&String(latest).length>8?latest:text);if(c2)return c2;}catch{}
+  const pub=await publicData.context(latest||text,emit);if(pub)return pub;try{const c2=await require('./conn2').context(latest&&String(latest).length>8?latest:text,emit);if(c2)return c2;}catch{}
   { const lt = String(latest || ''); const w = await writeContext(sid, lt.length > 25 ? lt : text, emit); if (w) return w; }
   if (latest && String(latest).length > 25) text = latest;
   let hits = Object.keys(P).filter(s => P[s].re.test(text)); if (!hits.length && /\b(sab kuch|everything|all my|sab connectors|summary|summarize|overview|aaj|today|pending|kya chal)\b/i.test(text || '')) hits = Object.keys(P).filter(s => tok(sid, s)); if (!hits.length) return null; const out = [], src = []; let lastItems = null;
