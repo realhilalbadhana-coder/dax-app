@@ -42,7 +42,7 @@ const msgsEl=$('#msgs'),chatEl=$('#chat');
 function host(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch{return u||''}}
 function srcsHtml(m){return m.sources&&m.sources.length&&m.content?'<div class="srcs">'+m.sources.map((r,i)=>`<a class="src" href="${esc(r.u)}" target="_blank" rel="noopener"><b>${i+1}. ${esc((r.t||'').slice(0,90))}</b><span>${esc(r.s||host(r.u))}</span></a>`).join('')+'</div>':''}
 function actHtml(a){if(!a)return'';const done=a.done;return `<div class="act" data-id="${esc(a.id)}"><div class="h">${ic('github')} Confirm GitHub action</div><div>${esc(a.summary)}</div>${a.preview?`<pre>${esc(a.preview)}</pre>`:''}${done?'':`<div class="btns"><button class="btn primary ok" style="flex:1">${ic('check')} Confirm</button><button class="btn no">Cancel</button></div>`}${a.result?`<div class="res${a.err?' err':''}">${a.resultHtml||esc(a.result)}</div>`:''}</div>`}
-function stepIcon(s){return s.state==='run'?'<div class="spin"></div>':s.state==='ok'?ic('check'):s.state==='fail'?ic('x'):ic('cursor')}
+function stepIcon(s){return s.state==='run'?'<div class="spin"></div>':s.state==='ok'?ic('check'):s.state==='fail'?ic('x'):s.state==='cancel'?ic('stop'):ic('cursor')}
 function runHtml(m){const r=m.run;const st=r.status;
   const pill=st==='run'?'<span class="pill going">Running</span>':st==='ok'?'<span class="pill ok">Done</span>':'<span class="pill fail">Failed</span>';
   const thinking=st==='run'&&!r.steps.some(s=>s.state==='run');
@@ -51,8 +51,8 @@ function runHtml(m){const r=m.run;const st=r.status;
   <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b>${s.sub?`<small>${esc(s.sub)}</small>`:''}</div></div>`).join('')}${thinking?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>${r.steps.length?'Thinking about next step':'Starting up'}</b><div class="shim"></div></div></div>`:''}${st==='fail'&&r.error?`<div class="res err">${esc(r.error)}</div>`:''}</div></div>`}
 function actRunHtml(m){const r=m.act;if(!r||r.hide)return '';const st=r.status;
   const n=r.steps.length,fail=st==='fail';
-  if(st!=='run'&&!r.xp){return `<div class="run"><button type="button" data-acttog="${m.id}" class="rh" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;color:inherit">${ic(fail?'x':'check')}<div class="t">${fail?'Something needs attention':'Activity'} · ${n} step${n===1?'':'s'} · ${fail?'Failed':'Done'}</div><span class="pill ${fail?'fail':'ok'}">${fail?'Failed':'Done'}</span></button></div>`}
-  const pill=st==='run'?'<span class="pill going">Working</span>':st==='ok'?'<span class="pill ok">Done</span>':'<span class="pill fail">Failed</span>';
+  if(st!=='run'&&!r.xp){return `<div class="run"><button type="button" data-acttog="${m.id}" class="rh" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;color:inherit">${ic(st==='fail'?'x':st==='cancel'?'stop':'check')}<div class="t">${fail?'Something needs attention':'Activity'} · ${n} step${n===1?'':'s'} · ${fail?'Failed':'Done'}</div><span class="pill ${fail?'fail':'ok'}">${fail?'Failed':'Done'}</span></button></div>`}
+  const pill=st==='run'?'<span class="pill going">Working</span>':st==='ok'?'<span class="pill ok">Done</span>':st==='cancel'?'<span class="pill">Stopped</span>':'<span class="pill fail">Failed</span>';
   const more=st==='run'&&!r.steps.some(s=>s.state==='run');
   return `<div class="run"><div class="rh"${st!=='run'?` data-acttog="${m.id}" style="cursor:pointer"`:''}>${ic('spark')}<div class="t">Agent activity</div>${pill}</div>
   <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b></div></div>`).join('')}${more?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>Working</b><div class="shim"></div></div></div>`:''}</div></div>`}
@@ -143,9 +143,10 @@ async function runChat(bm){
     try{const j=JSON.parse(line.slice(5));if(j.route==='agent'){bm.toAgent=j.task;continue}if(j.fallback){toast('Selected model busy, answered by '+j.fallback);continue}if(j.action){bm.action=j.action;paint(bm);continue}if(j.activity){const A=j.activity;if(!bm.act||bm.act.taskId!==A.taskId){if(bm.act&&bm.act.status==='run')bm.act.status='ok';bm.act={taskId:A.taskId,status:'run',steps:[],seen:{},t0:Date.now(),show:false,hide:false,xp:false};setTimeout(()=>{const R3=bm.act;if(R3&&!R3.show&&!R3.hide){R3.show=true;paint(bm)}},200)}const R2=bm.act;if(R2.seen[A.eventId]){paint(bm);continue}R2.seen[A.eventId]=1;
 if(A.type==='tool.started'){if(R2.status!=='run'){paint(bm);continue}R2.steps.forEach(s=>{if(s.state==='run')s.state='ok'});R2.steps.push({eventId:A.eventId,state:'run',title:A.message||(A.tool&&A.tool.label)||'Working'})}
 else if(A.type==='tool.completed'||A.type==='tool.failed'){const s=R2.steps.find(x=>x.eventId===A.operationId)||R2.steps[R2.steps.length-1];if(s){s.state=A.type==='tool.failed'?'fail':'ok';if(A.message)s.title=A.message}}
+else if(A.type==='tool.progress'){const s=R2.steps.find(x=>x.eventId===A.operationId);if(s&&A.message)s.title=A.message}
 else if(A.type==='task.completed'||A.type==='task.failed'){R2.steps.forEach(s=>{if(s.state==='run')s.state=A.type==='task.failed'?'fail':'ok'});R2.status=A.type==='task.failed'?'fail':'ok';if(!R2.show&&(Date.now()-R2.t0)<200){R2.hide=true}else R2.show=true}
 paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){bm.content+=d;paint(bm)}}catch{}}}
-  }catch(e){if(e.name==='AbortError')bm.content=(bm.content?bm.content+'\n\n':'')+'(stopped)'}
+  }catch(e){if(e.name==='AbortError'){bm.content=(bm.content?bm.content+'\n\n':'')+'(stopped)';if(bm.act){bm.act.steps.forEach(s=>{if(s.state==='run')s.state='cancel'});if(bm.act.status==='run')bm.act.status='cancel';paint(bm)}}}
   bm.streaming=false;
   if(bm.toAgent){bm.task=bm.toAgent;bm.run={status:'run',steps:[],shot:'',url:'',error:''};paint(bm);await runAgent(bm,bm.task);return}
   if(!bm.content&&!bm.action)bm.content='(no reply, try another model)'}
