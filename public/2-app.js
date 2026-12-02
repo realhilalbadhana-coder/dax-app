@@ -271,8 +271,8 @@ add('brain','<path d="M9 4a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 0V4a3
 add('shield','<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>');
 add('chev','<path d="M9 6l6 6-6 6"/>');
 const css=document.createElement('style');css.textContent=`
-body.dark{--bg:#212121;--s1:#2a2a2a;--s2:#303030;--s3:#3a3a3a;--line:#363636;--tx:#ececec;--mut:#a3a3a3;--hov:rgba(255,255,255,.08);--ub:#2f3b52;--ut:#e8f0ff}
-body.dark #drawer{background:#171717}body.dark .m.bot .body{color:var(--tx)}
+body.dark{--bg:#141413;--s1:#1F1E1D;--s2:#1F1E1D;--s3:rgba(177,173,161,.14);--line:rgba(177,173,161,.22);--tx:#FAF9F5;--mut:#B1ADA1;--hov:rgba(250,249,245,.07);--ub:#1F1E1D;--ut:#FAF9F5}
+body.dark #drawer{background:#141413}body.dark .m.bot .body{color:var(--tx)}
 body.dark #sheet .sh,body.dark .pop,body.dark .composer,body.dark #setpage{background:var(--s1);color:var(--tx)}
 .macts{display:flex;gap:2px;margin-top:6px}.macts button{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--mut);background:none;border:0}.macts button:hover{background:var(--hov);color:var(--tx)}.macts button.on{color:var(--ac)}
 .m.user{position:relative}.uacts{display:flex;justify-content:flex-end;gap:2px;opacity:0;transition:opacity .15s}.m.user:hover .uacts,.m.user:focus-within .uacts{opacity:1}@media(hover:none){.uacts{opacity:1}}
