@@ -350,7 +350,7 @@ async function handle(req, res, body) {
       if (id !== uid && (await blockedPair(uid, id))) continue;
       let unviewed = 0;
       for (const s of live) { const vw = (await getJ('stview:' + s.id)) || {}; if (!vw[uid]) unviewed++; }
-      authors.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), storyCount: live.length, latestTs: Math.max.apply(null, live.map(s => s.ts)), unviewed, self: id === uid });
+      authors.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), storyCount: live.length, latestTs: Math.max.apply(null, live.map(s => s.ts)), unviewed, self: id === uid, close: live.some(s => s.aud === 'close') });
     }
     authors.sort((a, b) => ((b.self ? 1 : 0) - (a.self ? 1 : 0)) || (b.latestTs - a.latestTs));
     return J(res, 200, { authors });
