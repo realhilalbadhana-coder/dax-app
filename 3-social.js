@@ -137,7 +137,8 @@ async function handle(req, res, body) {
     const gender = j.gender !== undefined ? clean(j.gender, 40) : (me && me.gender || '');
     const pronouns = j.pronouns !== undefined ? clean(j.pronouns, 30) : (me && me.pronouns || '');
     const genderVisible = j.genderVisible !== undefined ? !!j.genderVisible : (me ? !!me.genderVisible : false);
-    const link = j.link !== undefined ? clean(j.link, 100) : (me && me.link || '');
+    const link = j.link !== undefined ? clean(String(j.link).slice(0, 140), 140) : (me && me.link || '');
+    if (link.length > 100) return J(res, 400, { error: 'Keep the link within 100 characters' });
     if (link && !/^https?:\/\/\S+$/.test(link)) return J(res, 400, { error: 'The link must start with http:// or https:// and have no spaces' });
     if (bio.length > 300 || (bio && bio.split(/\s+/).length > 50)) return J(res, 400, { error: 'Keep the bio within 300 characters and 50 words' });
     if (name.length < 2) return J(res, 400, { error: 'Enter your full name (at least 2 letters)' });
