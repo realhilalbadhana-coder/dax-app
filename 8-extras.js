@@ -53,12 +53,31 @@ async function imageGen(promptRaw, sizeRaw, uid) {
 async function handle(req, res, ip, uid) {
   const u = req.url.split('?')[0];
   if (req.method === 'GET' && u === '/api/app/version') { J(res, 200, VERSION); return true; }
-  if (req.method === 'GET' && u === '/api/tts-probe') {
-    const key = (String(req.url).match(/[?&]key=([a-z0-9]+)/) || [])[1];
-    if (key !== 'p3x9kq72zt') { J(res, 404, { error: 'Not found' }); return true; }
-    if (LIM.hit('ttsprobe:' + ip, 10, 3600e3)) { J(res, 429, { error: 'Too many probes.' }); return true; }
-    try { const r = await synthTts('Read aloud test from the DAX server.', 'en-US-EmmaMultilingualNeural', '+0%', 15000); J(res, 200, { ok: true, ms: r.ms, bytes: r.buf.length }); }
-    catch (e) { J(res, 502, { ok: false, err: String(e && e.message || e).slice(0, 120) }); }
+  if (req.method === 'POST' && u === '/api/tts') {
+    if (LIM.hit('tts-ip:' + ip, 20, 3600e3)) { J(res, 429, { error: 'Too many requests. Please try again shortly.' }); return true; }
+    let b = '', big = false;
+    req.on('data', c => { b += c; if (b.length > 12000) { big = true; req.destroy(); } });
+    req.on('end', async () => {
+      if (big) return;
+      let j = {};
+      try { j = JSON.parse(b || '{}'); } catch { J(res, 400, { error: 'Bad request.' }); return; }
+      if (!uid) { J(res, 401, { error: 'Please sign in to use read aloud.' }); return; }
+      const text = String(j.text == null ? '' : j.text).replace(/\s+/g, ' ').trim();
+      if (text.length < 1 || text.length > 1500) { J(res, 400, { error: 'Text must be 1-1500 characters.' }); return; }
+      const voice = String(j.voice || 'en-US-EmmaMultilingualNeural');
+      if (TTS_VOICES.indexOf(voice) < 0) { J(res, 400, { error: 'Unknown voice.' }); return; }
+      let rate = String(j.rate || '+0%');
+      if (!/^[+-]([0-9]|[1-4][0-9]|50)%$/.test(rate)) rate = '+0%';
+      if (LIM.hit('tts-u:' + uid, 30, 86400e3)) { J(res, 429, { error: 'You have reached your daily read-aloud limit (30 per account). Please try again tomorrow.' }); return; }
+      if (LIM.day('tts', 400)) { J(res, 429, { error: 'Daily free read-aloud limit reached. Please try again tomorrow.' }); return; }
+      try {
+        const r = await synthTts(text, voice, rate, 25000);
+        res.writeHead(200, { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', 'content-length': r.buf.length });
+        res.end(r.buf);
+      } catch (e) {
+        J(res, 502, { error: 'Read aloud is unavailable right now. Please try again.' });
+      }
+    });
     return true;
   }
   if (req.method === 'GET' && u === '/api/image/get') {
@@ -104,6 +123,12 @@ async function handle(req, res, ip, uid) {
   return false;
 }
 
+const TTS_VOICES = [
+  'hi-IN-SwaraNeural', 'hi-IN-MadhurNeural',
+  'ur-PK-UzmaNeural', 'ur-PK-AsadNeural', 'ur-IN-GulNeural', 'ur-IN-SalmanNeural',
+  'en-US-EmmaMultilingualNeural', 'en-US-AndrewMultilingualNeural', 'en-US-AvaMultilingualNeural', 'en-US-BrianMultilingualNeural',
+  'en-IN-NeerjaNeural', 'en-IN-PrabhatNeural', 'en-GB-SoniaNeural',
+];
 // --- read-aloud TTS: free Edge neural voices endpoint (unofficial, may break; client falls back to on-device TTS)
 const TTS_TLS = require('tls'), TTS_CRYPTO = require('crypto');
 // Node port of edge_tts drm.py v2 Sec-MS-GEC token (BigInt transliteration).
