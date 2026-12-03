@@ -20,6 +20,7 @@ async function profOf(uid) { return uid ? await getJ('prof:' + uid) : null }
 async function emailOf(uid) { try { const nm = await rc(['GET', 'uid:' + uid]); const u = nm ? await getJ('user:' + nm) : null; return (u && u.email) || '' } catch { return '' } }
 const dmKey = (a, b) => [String(a), String(b)].sort().join('_');
 const isMember = async (set, uid) => (await rc(['SISMEMBER', set, uid])) === 1;
+const feedCache = new Map(); // uid -> {ts, a}: 5s stories-feed cache (single instance)
 // privacy settings live in the profile; defaults keep the original behaviour
 const privOf = p => ({ privateAccount: !!(p && p.privateAccount), friendsVisibility: ['everyone', 'contacts', 'me'].includes(p && p.friendsVisibility) ? p.friendsVisibility : 'contacts', requestsFrom: p && p.requestsFrom === 'nobody' ? 'nobody' : 'everyone', showBio: !p || p.showBio !== false, genderVisible: !!(p && p.genderVisible), pronounsVisible: (p && p.pronounsVisible === 'contacts') ? 'contacts' : 'everyone', phoneDiscoverable: !!(p && p.phoneDiscoverable === true), showActivity: !p || p.showActivity !== false });
 const blockedPair = async (a, b) => (await rc(['SISMEMBER', 'sblk:' + a, b])) === 1 || (await rc(['SISMEMBER', 'sblk:' + b, a])) === 1;
@@ -345,10 +346,12 @@ async function handle(req, res, body) {
     await rc(['SET', 'sarcidx:' + uid, JSON.stringify(aidx0)]); await rc(['EXPIRE', 'sarcidx:' + uid, 2592000]);
     const idx = (await getJ('stidx:' + uid)) || []; idx.push(id);
     await rc(['SET', 'stidx:' + uid, JSON.stringify(idx)]); await rc(['EXPIRE', 'stidx:' + uid, 90000]);
+    feedCache.delete(uid);
     for (const mid of mentIds) { try { await rc(['LPUSH', 'snm:' + mid, JSON.stringify({ f: uid, s: id, ts: now })]); await rc(['LTRIM', 'snm:' + mid, 0, 19]); await rc(['EXPIRE', 'snm:' + mid, 90000]) } catch { } }
     return J(res, 200, { ok: true, id, ts: now, exp, audience: aud, mentions: mentHandles });
   }
-  if (u === '/api/social/stories' && req.method === 'GET') { // authors with active stories: self + contacts (parallel reads)
+  if (u === '/api/social/stories' && req.method === 'GET') { // authors with active stories: self + contacts (parallel reads, 5s cache)
+    const fc0 = feedCache.get(uid); if (fc0 && Date.now() - fc0.ts < 5000) return J(res, 200, { authors: fc0.a });
     const ids = [uid].concat((await rc(['SMEMBERS', 'scon:' + uid])) || []);
     const idl = ids.slice(0, 101);
     const idxs = await Promise.all(idl.map(id => getJ('stidx:' + id)));
@@ -371,6 +374,7 @@ async function handle(req, res, body) {
     let vi = 0; const authors = [];
     for (const x of allLive) { let unviewed = 0; for (const s of x.r.live) { const vw = vwAll[vi++] || {}; if (!vw[uid]) unviewed++ } const live = x.r.live; authors.push({ username: x.tp.handle, name: x.tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(x.tp.handle) + '&v=' + (x.tp.updated || 0), storyCount: live.length, latestTs: Math.max.apply(null, live.map(s => s.ts)), unviewed, self: x.r.id === uid, close: live.some(s => s.aud === 'close') }) }
     authors.sort((a, b) => ((b.self ? 1 : 0) - (a.self ? 1 : 0)) || (b.latestTs - a.latestTs));
+    feedCache.set(uid, { ts: Date.now(), a: authors }); if (feedCache.size > 5000) feedCache.clear();
     return J(res, 200, { authors });
   }
   if (u === '/api/social/stories/user' && req.method === 'GET') { // one author's live stories with media; fetching marks them viewed
@@ -419,6 +423,7 @@ async function handle(req, res, body) {
     await rc(['SET', 'stidx:' + uid, JSON.stringify(idx)]); await rc(['EXPIRE', 'stidx:' + uid, 90000]);
     const aidx1 = ((await getJ('sarcidx:' + uid)) || []).filter(x => x !== id);
     await rc(['SET', 'sarcidx:' + uid, JSON.stringify(aidx1)]); await rc(['EXPIRE', 'sarcidx:' + uid, 2592000]);
+    feedCache.delete(uid);
     return J(res, 200, { ok: true });
   }
 
