@@ -173,7 +173,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, enabled: true, generating: true }));
     });
   }
-  if (req.url.startsWith('/api/app/') || req.url.startsWith('/api/crash') || req.url.startsWith('/api/image')) { EX.init(rc); let _iu = null; try { _iu = await AU.sessUid(AU.tokenOf(req)); if (!_iu) { const _qt = (String(req.url).match(/[?&]t=([a-f0-9]{64})/) || [])[1]; if (_qt) _iu = await AU.sessUid(_qt); } } catch { } if (await EX.handle(req, res, LIM.ip(req), _iu)) return; }
+  if (req.url.startsWith('/api/app/') || req.url.startsWith('/api/crash') || req.url.startsWith('/api/image')) { EX.init(rc); let _iu = null; try { _iu = await AU.sessUid(AU.tokenOf(req)); } catch { } if (await EX.handle(req, res, LIM.ip(req), _iu)) return; }
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res); const sidE1 = await effSid(req, res); CN.hydrate(req, sidE1); GH.hydrate(req, sidE1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sidE1); return _wh(...a); }; }
