@@ -41,7 +41,7 @@ async function memSumBuild(id, tok) { // built from the saved facts ONLY (never 
   } catch (e) { console.log('memsum err', e.message); await done() }
 }
 
-async function rcp(cmds){if(!RU||!RT)throw new Error('no redis');if(RDOWN>Date.now())throw new Error('redis cooldown');try{const r=await fetch(RU+'/pipeline',{method:'POST',headers:{authorization:'Bearer '+RT,'content-type':'application/json'},body:JSON.stringify(cmds),signal:AbortSignal.timeout(4000)});const j=await r.json();if(!Array.isArray(j))throw new Error('pipe');RDOWN=0;return j.map(x=>x.result)}catch(e){RDOWN=Date.now()+20000;throw e}}
+async function rcp(cmds){if(!Array.isArray(cmds)||!cmds.length)return [];if(!RU||!RT)throw new Error('no redis');if(RDOWN>Date.now())throw new Error('redis cooldown');try{const r=await fetch(RU+'/pipeline',{method:'POST',headers:{authorization:'Bearer '+RT,'content-type':'application/json'},body:JSON.stringify(cmds),signal:AbortSignal.timeout(4000)});const j=await r.json();if(!Array.isArray(j))throw new Error('pipe');RDOWN=0;return j.map(x=>x.result)}catch(e){RDOWN=Date.now()+20000;throw e}}
 const SW=new Set('the and for that this with have from your what when where which about kya hai hain mera meri mere tum aap main hum nahi nhi kuch yeh woh kaise kaun kitna please bata batao mujhe tujhe usko isko aur bhi ko ka ki ke se me mein par ye wo hi tha thi the was are you can will'.split(' '));
 const kw=t=>[...new Set(String(t||'').toLowerCase().replace(/[^a-z0-9\u0900-\u097f ]+/g,' ').split(/\s+/).filter(w=>w.length>3&&!SW.has(w)))].slice(0,12);
 async function histCtx(uid,ch,userText){const out={recent:null,summary:'',recall:'',n:0};if(!ch)return out;
