@@ -63,6 +63,28 @@ async function histSave(uid,ch,clientMsgs,u,a,steps){try{const key='c:'+uid+':'+
 async function memExtract(id,u,a){try{if(!KEYS.groq||String(u||'').length<3)return;const t0=Date.now();let facts=await memGet(id);
  const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+KEYS.groq},signal:AbortSignal.timeout(12000),body:JSON.stringify({model:'openai/gpt-oss-20b',reasoning_effort:'low',max_tokens:900,temperature:0,response_format:{type:'json_object'},messages:[{role:'system',content:'You maintain a short list of durable facts about the user of a chat assistant (name, location, job/study, preferences, projects, people, language, goals, things they ask to remember). Given the current list and the newest user message, return JSON {"facts":[...]} with the FULL updated list (max 40 short items, each under 120 chars, in English). Add only stable personal facts the user stated about themself or explicitly asked to remember. Never store passwords, tokens, card numbers, OTPs or one-off questions. If the user asks to forget something or corrects a fact, remove or fix it; if they ask to forget everything return {"facts":[]}. If nothing changes return the list unchanged.'},{role:'user',content:'Current list: '+JSON.stringify(facts)+'\nNewest user message: '+String(u).slice(0,1500)}]})});
  if(!r.ok)return;const k=JSON.parse((await r.json()).choices[0].message.content);if(Array.isArray(k.facts)){const f=k.facts.map(x=>String(x).slice(0,200)).filter(Boolean).slice(0,40);if(await memOff(id)||(+(await rc(['GET','memclr:'+id]))||0)>=t0)return;await rc(['SET','mem:'+id,JSON.stringify(f)]);console.log('mem saved',id.slice(0,8),f.length)}}catch(e){console.log('mem err',e.message)}}
+async function titleRoute(req, res) { // POST /api/chat/title {chatId}: short auto title from the first user messages; cached per user+chat
+  const j = (c, o) => { res.writeHead(c, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)) };
+  try {
+    let b = ''; await new Promise(r => { req.on('data', c => { if (b.length < 4000) b += c }); req.on('end', r) });
+    let o = {}; try { o = JSON.parse(b || '{}') } catch { }
+    const ch = String(o.chatId || '').replace(/[^a-z0-9]/gi, '').slice(0, 20); if (ch.length < 3) return j(400, { error: 'bad chatId' });
+    const uid = await ident(GH.getSid(req, res)); if (!uid) return j(401, { error: 'Please log in first' });
+    const tk = 'title:' + uid + ':' + ch; const force = /[?&]force=1(&|$)/.test(req.url);
+    if (!force) { const c = await rc(['GET', tk]); if (c) return j(200, { chatId: o.chatId, title: c }) }
+    const raw = (await rc(['LRANGE', 'c:' + uid + ':' + ch, 0, 59])) || []; const us = [];
+    for (const x of raw) { try { const m = JSON.parse(x); if (m.r === 'user') us.push(String(m.c).replace(/\s+/g, ' ').slice(0, 300)) } catch { } }
+    if (us.length < 2) return j(404, { error: 'Not enough messages yet' });
+    const rk = 'rl:title:' + uid; const n = await rc(['INCR', rk]); if (n === 1) await rc(['EXPIRE', rk, '3600']); if (n > 10) return j(429, { error: 'Too many title requests. Try again later.' });
+    if (!KEYS.groq) return j(502, { error: 'Title model unavailable' });
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + KEYS.groq }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ model: 'openai/gpt-oss-20b', reasoning_effort: 'low', max_tokens: 200, temperature: 0.3, messages: [{ role: 'system', content: 'Write a short title (2 to 6 words, under 50 characters) for a chat, based on the user messages below. Use the same language as the user (Roman letters for Hinglish). No quotes, no emoji, no final punctuation. Output only the title.' }, { role: 'user', content: us.slice(0, 3).map((t, i) => (i + 1) + '. ' + t).join('\n') }] }) });
+    if (!r.ok) return j(502, { error: 'Title model busy' });
+    const jj = await r.json(); let t = String((jj.choices && jj.choices[0] && jj.choices[0].message && jj.choices[0].message.content) || '');
+    t = t.split('\n')[0].replace(/["`*#_]/g, '').replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF]/gu, '').replace(/^title\s*:\s*/i, '').replace(/\s+/g, ' ').trim().replace(/[.!?:;,\s]+$/, '').slice(0, 60).trim();
+    if (!t) return j(502, { error: 'Title model busy' });
+    await rc(['SET', tk, t, 'EX', '15552000']); return j(200, { chatId: o.chatId, title: t });
+  } catch (e) { return j(502, { error: 'Title unavailable' }) }
+}
 const MODELS = {
   'groq:openai/gpt-oss-120b': { name: 'DAX Fast', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', id: 'openai/gpt-oss-120b' },
   'groq:qwen/qwen3.8-27b': { name: 'DAX Think', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', id: 'qwen/qwen3.8-27b' },
@@ -138,7 +160,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.url === '/favicon.ico') return res.writeHead(204), res.end();
   if (req.url === '/api/sync') {
     const sid = GH.getSid(req, res); try{GH.hydrate(req, await effSid(req, res))}catch{} const idc = await ident(sid);
-    if (req.method === 'GET') { let d = null; try { d = await rc(['GET', 'chats:' + idc]) } catch {} res.writeHead(200, { 'content-type': 'application/json' }); return res.end(d || '[]') }
+    if (req.method === 'GET') { let d = null; try { d = await rc(['GET', 'chats:' + idc]) } catch {} if (d) { try { const arr = JSON.parse(d); if (Array.isArray(arr) && arr.length) { const tv = await rc(['MGET'].concat(arr.map(c => 'title:' + idc + ':' + String(c && c.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 20)))); let chg = false; arr.forEach((c, i) => { if (c && !c.titleLocked && tv && tv[i] && c.title !== tv[i]) { c.title = tv[i]; chg = true } }); if (chg) d = JSON.stringify(arr) } } catch { } } res.writeHead(200, { 'content-type': 'application/json' }); return res.end(d || '[]') }
     if (req.method === 'PUT') { let b = ''; let big = false; req.on('data', c => { b += c; if (b.length > 900000) { big = true; req.destroy() } }); return req.on('end', async () => { if (big) return; try { const j = JSON.parse(b); if (!Array.isArray(j)) throw 0; await rc(['SET', 'chats:' + idc, JSON.stringify(j.slice(0, 40))]); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') } catch { res.writeHead(400); res.end('{"error":"bad"}') } }) }
   }
   if (req.method === 'GET' && req.url.startsWith('/api/activity')) {
@@ -174,6 +196,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
     });
   }
   if (req.url.startsWith('/api/app/') || req.url.startsWith('/api/crash') || req.url.startsWith('/api/image') || req.url.startsWith('/api/tts')) { EX.init(rc); let _iu = null; try { _iu = await AU.sessUid(AU.tokenOf(req)); } catch { } if (await EX.handle(req, res, LIM.ip(req), _iu)) return; }
+  if (req.method === 'POST' && req.url.split('?')[0] === '/api/chat/title') return titleRoute(req, res);
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res); const sidE1 = await effSid(req, res); CN.hydrate(req, sidE1); GH.hydrate(req, sidE1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sidE1); return _wh(...a); }; }
