@@ -30,7 +30,14 @@ async function sendImg(res, buf, ctype, cacheKey, w, maxAge) { // serves origina
   res.writeHead(200, { 'content-type': ctype, 'cache-control': 'private, max-age=' + maxAge, 'x-content-type-options': 'nosniff' }); return res.end(buf)
 }
 const isComplete = p => !!(p && p.name && p.handle && p.dob && p.phone && p.address && p.category && p.dp);
-async function profOf(uid) { return uid ? await getJ('prof:' + uid) : null }
+async function profOf(uid) { // profile JSON; the photo itself lives under dpimg:<uid> so profile reads stay small
+  if (!uid) return null; let p = await getJ('prof:' + uid);
+  if (p && typeof p.dp === 'string' && p.dp.indexOf('data:') === 0) { // one-time move of legacy inline photos
+    try { await rc(['SET', 'dpimg:' + uid, p.dp]); const fresh = await getJ('prof:' + uid); if (fresh && fresh.dp === p.dp) { fresh.dp = '1'; await rc(['SET', 'prof:' + uid, JSON.stringify(fresh)]); p = fresh } } catch { }
+  }
+  return p
+}
+async function dpOf(uid, p) { if (!p || !p.dp) return ''; if (typeof p.dp === 'string' && p.dp.indexOf('data:') === 0) return p.dp; return (await rc(['GET', 'dpimg:' + uid])) || '' }
 async function emailOf(uid) { try { const nm = await rc(['GET', 'uid:' + uid]); const u = nm ? await getJ('user:' + nm) : null; return (u && u.email) || '' } catch { return '' } }
 const dmKey = (a, b) => [String(a), String(b)].sort().join('_');
 const isMember = async (set, uid) => (await rc(['SISMEMBER', set, uid])) === 1;
@@ -162,8 +169,9 @@ async function handle(req, res, body) {
     if (!validPhone(phone)) return J(res, 400, { error: 'Enter a valid contact number' });
     if (address.length < 5) return J(res, 400, { error: 'Enter your address' });
     if (!CATS.includes(category)) return J(res, 400, { error: 'Choose a category: personal, organization or student' });
-    let dp = me && me.dp || ''; if (j.dp) { if (!DP_RE.test(String(j.dp)) || String(j.dp).length > 160000) return J(res, 400, { error: 'The photo is invalid or too large' }); dp = String(j.dp) }
-    if (!dp) return J(res, 400, { error: 'Add a profile photo' });
+    let dpNew = ''; if (j.dp) { if (!DP_RE.test(String(j.dp)) || String(j.dp).length > 160000) return J(res, 400, { error: 'The photo is invalid or too large' }); dpNew = String(j.dp) }
+    const dpHad = me && me.dp; if (!dpNew && !dpHad) return J(res, 400, { error: 'Add a profile photo' });
+    if (dpNew) await rc(['SET', 'dpimg:' + uid, dpNew]); else if (typeof dpHad === 'string' && dpHad.indexOf('data:') === 0) try { await rc(['SET', 'dpimg:' + uid, dpHad]) } catch { }
     // claim the username atomically; a user keeps exactly one
     const old = me && me.handle;
     if (old !== h) {
@@ -171,7 +179,7 @@ async function handle(req, res, body) {
       const ok = await rc(['SETNX', 'handle:' + h, uid]); if (!ok) { const o = await rc(['GET', 'handle:' + h]); if (o !== uid) return J(res, 409, { error: 'This username is already taken' }) }
       if (old && (await rc(['GET', 'handle:' + old])) === uid) await rc(['DEL', 'handle:' + old]);
     }
-    const p = Object.assign({ name, handle: h, bio, gender, pronouns, genderVisible, link, dob, phone, address, category, dp, mention: me ? me.mention !== false : true, updated: Date.now(), done: (me && me.done) || Date.now() }, me ? privOf(me) : {});
+    const p = Object.assign({ name, handle: h, bio, gender, pronouns, genderVisible, link, dob, phone, address, category, dp: '1', mention: me ? me.mention !== false : true, updated: Date.now(), done: (me && me.done) || Date.now() }, me ? privOf(me) : {});
     p.genderVisible = genderVisible;
     await rc(['SET', 'prof:' + uid, JSON.stringify(p)]);
     try { const nh = phHash(phone), oh = me && me.phone ? phHash(me.phone) : ''; if (oh && oh !== nh) await rc(['SREM', 'phx:' + oh, uid]); if (nh) await rc(['SADD', 'phx:' + nh, uid]) } catch { }
@@ -200,7 +208,7 @@ async function handle(req, res, body) {
   if (u === '/api/social/dp' && req.method === 'GET') { // image bytes: self, accepted contact or any search result (logged in)
     const tid = await uidOfHandle(url.searchParams.get('u')); const tp = tid ? await profOf(tid) : null;
     if (!tp || !tp.dp || (tp.mention === false && tid !== uid && !(await isMember('scon:' + uid, tid))) || (tid && tid !== uid && (await blockedPair(uid, tid)))) { res.writeHead(404); return res.end() }
-    const m = /^data:(image\/[a-z]+);base64,(.*)$/.exec(tp.dp); if (!m) { res.writeHead(404); return res.end() }
+    const m = /^data:(image\/[a-z]+);base64,(.*)$/.exec(await dpOf(tid, tp)); if (!m) { res.writeHead(404); return res.end() }
     return sendImg(res, Buffer.from(m[2], 'base64'), m[1], 'thumb:dp:' + tid + ':' + (tp.updated || 0), thumbW(url.searchParams.get('w')), 3600);
   }
   // everything below needs a finished profile
