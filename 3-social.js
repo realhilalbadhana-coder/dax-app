@@ -107,6 +107,15 @@ async function notifFeed(uid, v) {
     return { v: vv, unread: nreq + nmsg, requests: nreq, messages: nmsg, items };
 }
 
+async function storyGate(s, uid) { // [code, message] when this viewer may not interact with the story, else null
+  if (!s || s.exp <= Date.now()) return [404, 'Story not found or expired']; if (s.uid === uid) return null;
+  const cmds = [['SISMEMBER', 'scon:' + uid, s.uid], ['SISMEMBER', 'sblk:' + uid, s.uid], ['SISMEMBER', 'sblk:' + s.uid, uid], ['SISMEMBER', 'sthide:' + s.uid, uid], ['SISMEMBER', 'scf:' + s.uid, uid]];
+  const g = rp ? await rp(cmds) : await Promise.all(cmds.map(c => rc(c)));
+  if (g[0] !== 1) return [403, 'Stories are visible to contacts only']; if (g[1] === 1 || g[2] === 1) return [403, 'blocked']; if (g[3] === 1) return [404, 'Story not found or expired']; if (s.aud === 'close' && g[4] !== 1) return [403, 'Close friends only']; return null;
+}
+async function thumbOf(media) { // tiny webp preview of an image story, '' for video or when sharp is missing
+  try { const m = /^data:image\/(?:jpeg|png|webp);base64,(.*)$/.exec(media || ''); if (!m || !sharp) return ''; const out = await sharp(Buffer.from(m[1], 'base64')).resize(96, 96, { fit: 'cover' }).webp({ quality: 60 }).toBuffer(); return 'data:image/webp;base64,' + out.toString('base64') } catch { return '' }
+}
 async function handle(req, res, body) {
   const url = new URL(req.url, 'http://x'); const u = url.pathname;
   const uid = await AU.sessUid(AU.tokenOf(req)); if (!uid) return J(res, 401, { error: 'Please log in first' });
@@ -374,18 +383,19 @@ async function handle(req, res, body) {
     if (!/^data:(image\/(jpeg|png|webp)|video\/mp4);base64,/.test(media)) return J(res, 400, { error: 'Send a JPEG, PNG or WebP image, or an MP4 video, as a base64 data URL' });
     if (media.length > 900000) return J(res, 400, { error: 'File too large. Use a smaller photo or a shorter video (about 675 KB max).' });
     const aud = String(j.audience || 'all') === 'close' ? 'close' : 'all';
+    let poll = null; if (j.poll !== undefined && j.poll !== null) { const pq = clean(j.poll.q, 80), pa = clean(j.poll.a, 30), pb = clean(j.poll.b, 30); if (!pq || !pa || !pb) return J(res, 400, { error: 'A poll needs a question and two options' }); poll = { q: pq, a: pa, b: pb } }
     const mentIds = [], mentHandles = [];
     if (Array.isArray(j.mentions)) { for (const m of j.mentions.slice(0, 10)) { const mh = String(m || '').trim().toLowerCase().replace(/^@/, ''); if (!mh) continue; const mid = await uidOfHandle(mh); if (mid && mid !== uid && mentIds.indexOf(mid) < 0) { mentIds.push(mid); mentHandles.push(mh) } } }
     const id = crypto.randomBytes(8).toString('hex'); const now = Date.now(); const exp = now + 86400000;
     await rc(['SET', 'storymedia:' + id, media]); await rc(['EXPIRE', 'storymedia:' + id, 259200]);
-    await rc(['SET', 'story:' + id, JSON.stringify({ id, uid, ts: now, exp, caption, kind: media.indexOf('data:video') === 0 ? 'video' : 'image', aud, mentions: mentHandles })]); await rc(['EXPIRE', 'story:' + id, 259200]);
+    await rc(['SET', 'story:' + id, JSON.stringify({ id, uid, ts: now, exp, caption, kind: media.indexOf('data:video') === 0 ? 'video' : 'image', aud, mentions: mentHandles, poll })]); await rc(['EXPIRE', 'story:' + id, 259200]);
     const aidx0 = (await getJ('sarcidx:' + uid)) || []; aidx0.push(id); while (aidx0.length > 60) aidx0.shift();
     await rc(['SET', 'sarcidx:' + uid, JSON.stringify(aidx0)]); await rc(['EXPIRE', 'sarcidx:' + uid, 2592000]);
     const idx = (await getJ('stidx:' + uid)) || []; idx.push(id);
     await rc(['SET', 'stidx:' + uid, JSON.stringify(idx)]); await rc(['EXPIRE', 'stidx:' + uid, 90000]);
     feedCache.delete(uid);
     for (const mid of mentIds) { try { await rc(['LPUSH', 'snm:' + mid, JSON.stringify({ f: uid, s: id, ts: now })]); await rc(['LTRIM', 'snm:' + mid, 0, 19]); await rc(['EXPIRE', 'snm:' + mid, 90000]) } catch { } }
-    return J(res, 200, { ok: true, id, ts: now, exp, audience: aud, mentions: mentHandles });
+    return J(res, 200, { ok: true, id, ts: now, exp, audience: aud, mentions: mentHandles, poll });
   }
   if (u === '/api/social/stories' && req.method === 'GET') { // authors with active stories: self + contacts (parallel reads, 5s cache)
     const fc0 = feedCache.get(uid); if (fc0 && Date.now() - fc0.ts < 5000) return J(res, 200, { authors: fc0.a });
@@ -400,8 +410,9 @@ async function handle(req, res, body) {
     const cfChecks = new Set(); for (let i = 0; i < idl.length; i++) { if (idl[i] === uid) continue; for (const sid of (idxs[i] || [])) { const s = sMap.get(sid); if (s && s.exp > now0 && s.aud === 'close') cfChecks.add(idl[i]) } }
     const cfIds = Array.from(cfChecks);
     const cfRes = await Promise.all(cfIds.map(id => isMember('scf:' + id, uid)));
+    const hidIds = idl.filter(id => id !== uid); const hidRes = hidIds.length ? (rp ? await rp(hidIds.map(id => ['SISMEMBER', 'sthide:' + id, uid])) : await Promise.all(hidIds.map(id => rc(['SISMEMBER', 'sthide:' + id, uid])))) : []; const hidSet = new Set(); hidIds.forEach((id, i) => { if (hidRes[i] === 1) hidSet.add(id) });
     const cfOk = new Map(); cfIds.forEach((id, i) => cfOk.set(id, cfRes[i]));
-    const livePer = idl.map((id, i) => { const idx = idxs[i] || []; const live = [], unexp = []; for (const sid of idx) { const s = sMap.get(sid); if (!s || s.exp <= now0) continue; unexp.push(s); if (id !== uid && s.aud === 'close' && !cfOk.get(id)) continue; live.push(s); } return { id, idx, live, unexp } });
+    const livePer = idl.map((id, i) => { const idx = idxs[i] || []; const live = [], unexp = []; for (const sid of idx) { const s = sMap.get(sid); if (!s || s.exp <= now0) continue; unexp.push(s); if (id !== uid && hidSet.has(id)) continue; if (id !== uid && s.aud === 'close' && !cfOk.get(id)) continue; live.push(s); } return { id, idx, live, unexp } });
     for (const r of livePer) { if (r.idx.length !== r.unexp.length) { rc(['SET', 'stidx:' + r.id, JSON.stringify(r.unexp.map(s => s.id))]).then(() => rc(['EXPIRE', 'stidx:' + r.id, 90000])).catch(() => { }) } }
     const need = livePer.filter(r => r.live.length);
     const profs = await Promise.all(need.map(r => profOf(r.id)));
@@ -418,6 +429,7 @@ async function handle(req, res, body) {
     const tid = await uidOfHandle(url.searchParams.get('u')); if (!tid) return J(res, 404, { error: 'User not found' });
     if (tid !== uid && !(await isMember('scon:' + uid, tid))) return J(res, 403, { error: 'Stories are visible to contacts only' });
     if (tid !== uid && (await blockedPair(uid, tid))) return J(res, 404, { error: 'User not found' });
+    if (tid !== uid && (await isMember('sthide:' + tid, uid))) return J(res, 200, { stories: [] });
     const idx = (await getJ('stidx:' + tid)) || []; const out = [];
     for (const sid of idx) {
       const s = await getJ('story:' + sid); if (!s || s.exp <= Date.now()) continue;
@@ -427,7 +439,9 @@ async function handle(req, res, body) {
       const already = !!vw[uid];
       if (tid !== uid && !already) { vw[uid] = Date.now(); await rc(['SET', 'stview:' + sid, JSON.stringify(vw)]); await rc(['EXPIRE', 'stview:' + sid, 90000]); }
       const hearts = (await rc(['SMEMBERS', 'stheart:' + sid])) || [];
-      out.push({ id: sid, ts: s.ts, exp: s.exp, kind: s.kind, caption: s.caption || '', audience: s.aud || 'all', mentions: s.mentions || [], media: media || '', viewed: already || tid === uid, viewCount: Object.keys(vw).length, heartCount: hearts.length, hearted: hearts.indexOf(uid) >= 0, own: tid === uid });
+      let pollOut = null; if (s.poll) { const pv = (await rc(['HGETALL', 'stpoll:' + sid])) || []; let ca = 0, cb = 0, mine = ''; for (let i = 0; i + 1 < pv.length; i += 2) { if (pv[i + 1] === 'a') ca++; else if (pv[i + 1] === 'b') cb++; if (pv[i] === uid) mine = pv[i + 1] } pollOut = { q: s.poll.q, a: s.poll.a, b: s.poll.b, counts: { a: ca, b: cb }, mine } }
+      const myReact = (await rc(['HGET', 'strx:' + sid, uid])) || '';
+      out.push({ id: sid, ts: s.ts, exp: s.exp, kind: s.kind, caption: s.caption || '', audience: s.aud || 'all', mentions: s.mentions || [], media: media || '', viewed: already || tid === uid, viewCount: Object.keys(vw).length, heartCount: hearts.length, hearted: hearts.indexOf(uid) >= 0, own: tid === uid, poll: pollOut, myReact });
     }
     return J(res, 200, { stories: out });
   }
@@ -446,16 +460,54 @@ async function handle(req, res, body) {
     if (!s) return J(res, 404, { error: 'Story not found or expired' });
     if (s.uid !== uid) return J(res, 403, { error: 'Only the story owner can see the viewers list' });
     const vw = (await getJ('stview:' + id)) || {}; const hearts = (await rc(['SMEMBERS', 'stheart:' + id])) || [];
+    const hset = new Set((await rc(['SMEMBERS', 'sthide:' + uid])) || []); const rxf = (await rc(['HGETALL', 'strx:' + id])) || []; const rx = {}; for (let i = 0; i + 1 < rxf.length; i += 2) rx[rxf[i]] = rxf[i + 1];
     const viewers = [];
-    for (const pair of Object.entries(vw)) { const tp = await profOf(pair[0]); if (tp && tp.handle) viewers.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), ts: pair[1], hearted: hearts.indexOf(pair[0]) >= 0 }); }
+    for (const pair of Object.entries(vw)) { if (hset.has(pair[0])) continue; const tp = await profOf(pair[0]); if (tp && tp.handle) viewers.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), ts: pair[1], hearted: hearts.indexOf(pair[0]) >= 0, react: rx[pair[0]] || '' }); }
     viewers.sort((a, b) => b.ts - a.ts);
     return J(res, 200, { viewers, viewCount: viewers.length, heartCount: hearts.length });
+  }
+  if (u === '/api/social/stories/react' && req.method === 'POST') { // {id, emoji}: one reaction per person, same emoji again removes it
+    if (await limit('rl:srx:' + uid, 120, 3600)) return J(res, 429, { error: 'Too many reactions. Try again later.' });
+    const id = String(j.id || ''); const s = await getJ('story:' + id); const gt = await storyGate(s, uid); if (gt) return J(res, gt[0], { error: gt[1] });
+    const e = String(j.emoji || '').trim().slice(0, 8); if (!e) return J(res, 400, { error: 'Send an emoji' });
+    const cur = await rc(['HGET', 'strx:' + id, uid]);
+    if (cur === e) { await rc(['HDEL', 'strx:' + id, uid]); return J(res, 200, { ok: true, react: '' }) }
+    await rc(['HSET', 'strx:' + id, uid, e]); await rc(['EXPIRE', 'strx:' + id, 259200]); return J(res, 200, { ok: true, react: e });
+  }
+  if (u === '/api/social/stories/vote' && req.method === 'POST') { // {id, opt:'a'|'b'}: change allowed
+    if (await limit('rl:svt:' + uid, 120, 3600)) return J(res, 429, { error: 'Too many votes. Try again later.' });
+    const id = String(j.id || ''); const s = await getJ('story:' + id); const gt = await storyGate(s, uid); if (gt) return J(res, gt[0], { error: gt[1] });
+    if (!s.poll) return J(res, 400, { error: 'This story has no poll' }); if (s.uid === uid) return J(res, 400, { error: 'You cannot vote on your own poll' });
+    const opt = String(j.opt || ''); if (opt !== 'a' && opt !== 'b') return J(res, 400, { error: 'opt must be a or b' });
+    await rc(['HSET', 'stpoll:' + id, uid, opt]); await rc(['EXPIRE', 'stpoll:' + id, 259200]);
+    const pv = (await rc(['HGETALL', 'stpoll:' + id])) || []; let ca = 0, cb = 0; for (let i = 0; i + 1 < pv.length; i += 2) { if (pv[i + 1] === 'a') ca++; else if (pv[i + 1] === 'b') cb++ }
+    return J(res, 200, { a: ca, b: cb, mine: opt });
+  }
+  if (u === '/api/social/stories/reply' && req.method === 'POST') { // {id, text}: sends a DM to the story owner that carries a story reference
+    if (await limit('rl:dm:' + uid, 60, 60)) return J(res, 429, { error: 'You are sending too fast. Wait a moment.' });
+    const id = String(j.id || ''); const s = await getJ('story:' + id); const gt = await storyGate(s, uid); if (gt) return J(res, gt[0], { error: gt[1] });
+    if (s.uid === uid) return J(res, 400, { error: 'You cannot reply to your own story' });
+    const text = clean(j.text, 1000); if (!text) return J(res, 400, { error: 'The reply is empty' });
+    if (!(await isMember('scon:' + s.uid, uid))) return J(res, 403, { error: 'You can only message accepted friends' });
+    const media = await rc(['GET', 'storymedia:' + id]); const thumb = await thumbOf(media);
+    const ck = dmKey(uid, s.uid), H = 'dmh:' + ck, Z = 'dmz:' + ck, V = 'dmv:' + ck; const mid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); const m = { id: mid, from: uid, t: text, ts: Date.now(), sref: { storyId: id, thumb } };
+    const wr = [['HSET', H, mid, JSON.stringify(m)], ['ZADD', Z, String(m.ts), mid], ['INCR', 'dmu:' + s.uid + ':' + ck], ['SADD', 'dmun:' + s.uid, uid], ['INCR', V]];
+    if (rp) await rp(wr); else for (const c of wr) await rc(c);
+    return J(res, 200, { ok: true, id: mid, story: { storyId: id, thumb } });
+  }
+  if (u === '/api/social/stories/hide-from' && req.method === 'GET') { const ids = (await rc(['SMEMBERS', 'sthide:' + uid])) || []; const out = []; for (const x of ids) { const tp = await profOf(x); if (tp && tp.handle) out.push(tp.handle) } return J(res, 200, { usernames: out.sort() }) }
+  if (u === '/api/social/stories/hide-from' && req.method === 'POST') { // {usernames:[...]}: replaces the list of people who cannot see my stories
+    if (await limit('rl:shd:' + uid, 30, 3600)) return J(res, 429, { error: 'Too many changes. Try again later.' });
+    if (!Array.isArray(j.usernames)) return J(res, 400, { error: 'usernames must be a list' });
+    const ids = []; for (const h of j.usernames.slice(0, 100)) { const t = await uidOfHandle(String(h || '')); if (t && t !== uid && ids.indexOf(t) < 0) ids.push(t) }
+    await rc(['DEL', 'sthide:' + uid]); if (ids.length) { await rc(['SADD', 'sthide:' + uid].concat(ids)) }
+    feedCache.clear(); const out = []; for (const x of ids) { const tp = await profOf(x); if (tp && tp.handle) out.push(tp.handle) } return J(res, 200, { ok: true, usernames: out.sort() });
   }
   if (u === '/api/social/stories/delete' && req.method === 'POST') { // owner only, anytime before expiry: {id}
     const id = String(j.id || ''); const s = await getJ('story:' + id);
     if (!s) return J(res, 404, { error: 'Story not found or already expired' });
     if (s.uid !== uid) return J(res, 403, { error: 'Only the story owner can delete it' });
-    await rc(['DEL', 'story:' + id]); await rc(['DEL', 'storymedia:' + id]); await rc(['DEL', 'stview:' + id]); await rc(['DEL', 'stheart:' + id]);
+    await rc(['DEL', 'story:' + id]); await rc(['DEL', 'storymedia:' + id]); await rc(['DEL', 'stview:' + id]); await rc(['DEL', 'stheart:' + id]); await rc(['DEL', 'strx:' + id]); await rc(['DEL', 'stpoll:' + id]);
     const idx = ((await getJ('stidx:' + uid)) || []).filter(x => x !== id);
     await rc(['SET', 'stidx:' + uid, JSON.stringify(idx)]); await rc(['EXPIRE', 'stidx:' + uid, 90000]);
     const aidx1 = ((await getJ('sarcidx:' + uid)) || []).filter(x => x !== id);
@@ -480,6 +532,23 @@ async function handle(req, res, body) {
       out.push({ id: sid, ts: s.ts, exp: s.exp, kind: s.kind, caption: s.caption || '', audience: s.aud || 'all', media, live: s.exp > Date.now() });
     }
     return J(res, 200, { stories: out });
+  }
+  if (u === '/api/social/highlights/update' && req.method === 'POST') { // {id, title?, cover?: storyId of an item}
+    if (await limit('rl:hl:' + uid, 60, 3600)) return J(res, 429, { error: 'Please slow down' });
+    const h = await getJ('hl:' + String(j.id || '')); if (!h || h.uid !== uid) return J(res, 404, { error: 'Highlight not found' });
+    if (j.title !== undefined) { const t = clean(j.title, 40); if (!t) return J(res, 400, { error: 'Give the highlight a title' }); h.title = t }
+    if (j.cover !== undefined) { const c = String(j.cover || ''); if (c && h.items.indexOf(c) < 0) return J(res, 400, { error: 'The cover must be one of the highlight stories' }); h.cover = c }
+    h.updated = Date.now(); await rc(['SET', 'hl:' + h.id, JSON.stringify(h)]); await rc(['EXPIRE', 'hl:' + h.id, 2592000]);
+    return J(res, 200, { ok: true, highlight: { id: h.id, title: h.title, storyIds: h.items, cover: h.cover || '', ts: h.ts, updated: h.updated } });
+  }
+  if (u === '/api/social/highlights/remove-item' && req.method === 'POST') { // {id, itemId}
+    if (await limit('rl:hl:' + uid, 60, 3600)) return J(res, 429, { error: 'Please slow down' });
+    const h = await getJ('hl:' + String(j.id || '')); if (!h || h.uid !== uid) return J(res, 404, { error: 'Highlight not found' });
+    const it = String(j.itemId || ''); if (h.items.indexOf(it) < 0) return J(res, 404, { error: 'That story is not in this highlight' });
+    if (h.items.length <= 1) return J(res, 400, { error: 'A highlight needs at least one story. Delete the highlight instead.' });
+    h.items = h.items.filter(x => x !== it); if (h.cover === it) h.cover = ''; h.updated = Date.now();
+    await rc(['SET', 'hl:' + h.id, JSON.stringify(h)]); await rc(['EXPIRE', 'hl:' + h.id, 2592000]);
+    return J(res, 200, { ok: true, highlight: { id: h.id, title: h.title, storyIds: h.items, cover: h.cover || '', ts: h.ts, updated: h.updated } });
   }
   if (u === '/api/social/highlights' && req.method === 'POST') { // create {title, storyIds[]}, update {id, title, storyIds?}, delete {id, delete:true}
     if (await limit('rl:hl:' + uid, 60, 3600)) return J(res, 429, { error: 'Please slow down' });
@@ -518,6 +587,7 @@ async function handle(req, res, body) {
     if (!tp || !tp.handle) return J(res, 404, { error: 'User not found' });
     if (tid !== uid && !(await isMember('scon:' + uid, tid))) return J(res, 403, { error: 'Highlights are visible to contacts only' });
     if (tid !== uid && (await blockedPair(uid, tid))) return J(res, 404, { error: 'User not found' });
+    if (tid !== uid && (await isMember('sthide:' + tid, uid))) return J(res, 200, { highlights: [] });
     const closeOk = tid === uid || (await isMember('scf:' + tid, uid));
     const ids = (await getJ('hlidx:' + tid)) || []; const out = [];
     for (const hid of ids) {
@@ -530,7 +600,7 @@ async function handle(req, res, body) {
         items.push({ id: sid, ts: s.ts, kind: s.kind, caption: s.caption || '', audience: s.aud || 'all', media });
       }
       if (!items.length) continue;
-      out.push({ id: h.id, title: h.title, updated: h.updated || h.ts, cover: items[0].media, items });
+      const cv = items.find(x => x.id === h.cover) || items[0]; out.push({ id: h.id, title: h.title, updated: h.updated || h.ts, cover: cv.media, coverId: cv.id, items });
     }
     return J(res, 200, { highlights: out });
   }
@@ -599,7 +669,7 @@ async function handle(req, res, body) {
     else { if (await blockedPair(uid, tid)) return J(res, 403, { error: 'blocked' }); if (!(await isMember('scon:' + uid, tid)) || !(await isMember('scon:' + tid, uid))) return J(res, 403, { error: 'You can only message accepted friends' }) }
     const ck = dmKey(uid, tid), H = 'dmh:' + ck, Z = 'dmz:' + ck, V = 'dmv:' + ck;
     const readAll = async () => { const ids = (await rc(['ZRANGE', Z, '-200', '-1'])) || []; if (!ids.length) return []; const vals = await rc(['HMGET', H].concat(ids)); const o = []; (vals || []).forEach(v => { try { if (v) o.push(JSON.parse(v)) } catch { } }); return o };
-    const pub = m => ({ id: m.id, me: m.from === uid, t: m.t, ts: m.ts, re: m.re || null, rx: Object.keys(m.rx || {}).map(k => ({ me: k === uid, e: m.rx[k] })), pin: !!m.pin, fw: !!m.fw, img: !!m.img, aud: !!m.aud });
+    const pub = m => ({ id: m.id, me: m.from === uid, t: m.t, ts: m.ts, re: m.re || null, rx: Object.keys(m.rx || {}).map(k => ({ me: k === uid, e: m.rx[k] })), pin: !!m.pin, fw: !!m.fw, img: !!m.img, aud: !!m.aud, story: m.sref || null });
     if (u === '/api/social/dm/convo' && req.method === 'POST') { // per-user conversation actions; nothing here changes what the other person sees
       const act = String(j.action || ''); const f = await getFl(uid, tid);
       if (act === 'archive') f.archived = 1; else if (act === 'unarchive') delete f.archived; else if (act === 'mute') f.muted = 1; else if (act === 'unmute') delete f.muted;
