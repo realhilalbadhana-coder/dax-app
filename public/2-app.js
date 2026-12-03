@@ -100,13 +100,14 @@ fetch('/api/models').then(r=>r.ok?r.json():[]).then(ms=>{if(!ms.length)return;$(
 $('#model').onchange=()=>ls['dax.model']=$('#model').value;
 // ---------- submit ----------
 const BROWSE_UNUSED=/(\b(browser|browse|browsing|open|visit|kholo|khol|kholna|dikhao|dekho|dekh)\b[^.?]*\b(site|website|web ?page|portal|page)\b)|(\b(site|website|portal)\b[^.?]*\b(browser|browse|open|kholo|khol|kro|karo|kar|dekho|dekh|visit)\b)|(^\s*(open|visit|go to|jao)\s+\S+\.(com|in|org|net|io|gov|edu)\b)|(\bbrowser (me|mein|par|pe)\b)/i;
-async function submit(text){text=(text||'').trim();if(busy||!text)return;if(!cur)newChat();const ag=false;busy=true;modeUI();
+async function autoTitle(c){try{if(!c||c.titleLocked||c.autoT)return;if(c.m.filter(m=>m.role==='user').length<3)return;c.autoT=1;const r=await fetch('/api/chat/title',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chatId:c.id})});if(!r.ok){c.autoT=0;return}const j=await r.json();if(j&&j.title&&!c.titleLocked){c.title=j.title;save();renderHist()}}catch{c.autoT=0}}
+async function submit(text){text=(text||'').trim();if(busy||!text)return;if(!cur)newChat();const cc=cur;const ag=false;busy=true;modeUI();
   if(!cur.m.length){cur.title=text.slice(0,40);renderAll()}
   const um={id:uid(),role:'user',content:text};cur.m.push(um);paint(um);
   const bm=ag?{id:uid(),role:'assistant',content:'',task:text,run:{status:'run',steps:[],shot:'',url:'',error:''}}:{id:uid(),role:'assistant',content:''};
   cur.m.push(bm);paint(bm);renderHist();
   try{ag?await runAgent(bm,text):await runChat(bm)}catch(e){if(!bm.content&&!bm.run)bm.content='Network error: '+e.message;if(bm.run&&bm.run.status==='run'){bm.run.status='fail';bm.run.error=e.name==='AbortError'?'Stopped':e.message}}
-  busy=false;modeUI();paint(bm);save()}
+  busy=false;modeUI();paint(bm);save();autoTitle(cc)}
 
 function greet(){const h=new Date().getHours();const nm=window.__uname?(', '+window.__uname):'';return h<5?'Late night'+nm+'? Ready when you are.':h<12?'Good morning'+nm+'. What are we working on?':h<17?'Good afternoon'+nm+'. Ready to dive in?':'Good evening'+nm+'. What is on your mind?'}
 function popClose(){document.querySelectorAll('.pop').forEach(p=>p.remove())}
@@ -115,7 +116,7 @@ function popAt(btn,rows,up){popClose();const p=document.createElement('div');p.c
   const b=btn.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;p.style.left=Math.max(8,Math.min(innerWidth-w-8,b.left))+'px';p.style.top=(up?Math.max(8,b.top-h-8):Math.min(innerHeight-h-8,b.bottom+6))+'px';
   p.onclick=e=>{const x=e.target.closest('button');if(!x)return;const r=rows[+x.dataset.i];popClose();r.f&&r.f()}}
 function chatMenu(btn){const id=btn.dataset.menu;const c=chats.find(x=>x.id===id);if(!c)return;
-  popAt(btn,[{t:'Rename',ic:'chat',k:'R',f:()=>{const t=prompt('Rename chat',c.title);if(t&&t.trim()){c.title=t.trim().slice(0,80);save();renderHist()}}},
+  popAt(btn,[{t:'Rename',ic:'chat',k:'R',f:()=>{const t=prompt('Rename chat',c.title);if(t&&t.trim()){c.title=t.trim().slice(0,80);c.titleLocked=true;save();renderHist()}}},
   {t:'Copy chat',ic:'copy',f:()=>{navigator.clipboard&&navigator.clipboard.writeText(c.m.map(m=>(m.role==='user'?'You: ':'DAX: ')+m.content).join('\n\n'));toast('Chat copied')}},'-',
   {t:'Delete',ic:'trash',red:1,f:()=>{if(!confirm('Delete this chat?'))return;chats=chats.filter(x=>x.id!==id);if(cur&&cur.id===id)cur=chats[0]||null;save();renderAll()}}])}
 function searchModal(){sheet('Search chats','<input id="qs" class="fld" placeholder="Search chats..." autocomplete="off"><div id="qr" style="margin-top:10px"></div>');const draw=q=>{q=q.toLowerCase();const r=chats.filter(c=>!q||c.title.toLowerCase().includes(q)||c.m.some(m=>String(m.content).toLowerCase().includes(q))).slice(0,30);document.getElementById('qr').innerHTML=r.length?r.map(c=>`<div class="row qrow" data-qid="${c.id}"><svg class="i"><use href="#i-chat"/></svg><span>${esc(c.title)}</span></div>`).join(''):'<p class="hint">No chats found</p>'};draw('');const qs=document.getElementById('qs');qs.oninput=()=>draw(qs.value);qs.focus();document.getElementById('qr').onclick=e=>{const r=e.target.closest('[data-qid]');if(!r)return;cur=chats.find(c=>c.id===r.dataset.qid);save();renderAll();document.getElementById('shx').click();drawer(false)}}
@@ -335,7 +336,7 @@ document.addEventListener('click',e=>{
 renderHist=function(){const L=chats.filter(c=>!c.arch).sort((a,b)=>(b.pin?1:0)-(a.pin?1:0));$('#hist').innerHTML=L.map(c=>`<div class="h1${c===cur?' on':''}" data-id="${c.id}"><span>${c.pin?'📌 ':''}${esc(c.title)}</span><button data-menu="${c.id}" aria-label="Chat options" class="dots3">&#8943;</button></div>`).join('')||'<div class="hint" style="padding:8px 10px">No chats yet. Start one below.</div>'};
 chatMenu=function(btn){const id=btn.dataset.menu;const c=chats.find(x=>x.id===id);if(!c)return;
   popAt(btn,[{t:c.pin?'Unpin chat':'Pin chat',ic:'pin',f:()=>{c.pin=!c.pin;save();renderHist()}},
-  {t:'Rename',ic:'edit',k:'R',f:()=>{const t=prompt('Rename chat',c.title);if(t&&t.trim()){c.title=t.trim().slice(0,80);save();renderHist()}}},
+  {t:'Rename',ic:'edit',k:'R',f:()=>{const t=prompt('Rename chat',c.title);if(t&&t.trim()){c.title=t.trim().slice(0,80);c.titleLocked=true;save();renderHist()}}},
   {t:'Share (copy text)',ic:'share',f:()=>{copyTxt(c.m.map(m=>(m.role==='user'?'You: ':'DAX: ')+m.content).join('\n\n'));toast('Chat copied')}},
   {t:'Archive',ic:'arch',f:()=>{c.arch=true;if(cur&&cur.id===id){cur=chats.find(x=>!x.arch)||null;if(!cur)newChat()}save();renderAll();toast('Archived')}},'-',
   {t:'Delete',ic:'trash',red:1,f:()=>{if(!confirm('Delete this chat?'))return;chats=chats.filter(x=>x.id!==id);if(cur&&cur.id===id)cur=chats[0]||null;save();renderAll()}}])};
