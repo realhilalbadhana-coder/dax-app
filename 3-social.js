@@ -15,6 +15,20 @@ const cleanBio = s => { const b = String(s == null ? '' : s).replace(/\r\n?/g, '
 function validDob(s) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); if (!m) return false; const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return false; const age = (Date.now() - d.getTime()) / 31557600000; return age >= 5 && age <= 120 }
 function validPhone(s) { return /^\+?[0-9][0-9 \-]{6,18}[0-9]$/.test(String(s || '').trim()) && String(s).replace(/\D/g, '').length >= 8 && String(s).replace(/\D/g, '').length <= 15 }
 const DP_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+let sharp = null; try { sharp = require('sharp') } catch { }
+const thumbW = q => { const n = +q || 0; if (n <= 0) return 0; return n <= 96 ? 96 : n <= 192 ? 192 : 384 }; // ?w= snaps to 96/192/384
+async function sendImg(res, buf, ctype, cacheKey, w, maxAge) { // serves original bytes unless a thumbnail size is asked for
+  if (w && sharp) {
+    try {
+      const tk = cacheKey + ':' + w; const hit = await rc(['GET', tk]);
+      if (hit) { res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'private, max-age=' + maxAge, 'x-content-type-options': 'nosniff' }); return res.end(Buffer.from(hit, 'base64')) }
+      const out = await sharp(buf).resize(w, w, { fit: 'cover' }).webp({ quality: 78 }).toBuffer();
+      try { await rc(['SET', tk, out.toString('base64'), 'EX', '604800']) } catch { }
+      res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'private, max-age=' + maxAge, 'x-content-type-options': 'nosniff' }); return res.end(out)
+    } catch { }
+  }
+  res.writeHead(200, { 'content-type': ctype, 'cache-control': 'private, max-age=' + maxAge, 'x-content-type-options': 'nosniff' }); return res.end(buf)
+}
 const isComplete = p => !!(p && p.name && p.handle && p.dob && p.phone && p.address && p.category && p.dp);
 async function profOf(uid) { return uid ? await getJ('prof:' + uid) : null }
 async function emailOf(uid) { try { const nm = await rc(['GET', 'uid:' + uid]); const u = nm ? await getJ('user:' + nm) : null; return (u && u.email) || '' } catch { return '' } }
@@ -187,7 +201,7 @@ async function handle(req, res, body) {
     const tid = await uidOfHandle(url.searchParams.get('u')); const tp = tid ? await profOf(tid) : null;
     if (!tp || !tp.dp || (tp.mention === false && tid !== uid && !(await isMember('scon:' + uid, tid))) || (tid && tid !== uid && (await blockedPair(uid, tid)))) { res.writeHead(404); return res.end() }
     const m = /^data:(image\/[a-z]+);base64,(.*)$/.exec(tp.dp); if (!m) { res.writeHead(404); return res.end() }
-    res.writeHead(200, { 'content-type': m[1], 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' }); return res.end(Buffer.from(m[2], 'base64'));
+    return sendImg(res, Buffer.from(m[2], 'base64'), m[1], 'thumb:dp:' + tid + ':' + (tp.updated || 0), thumbW(url.searchParams.get('w')), 3600);
   }
   // everything below needs a finished profile
   if (!isComplete(me)) return J(res, 403, { error: 'Complete your profile first', needProfile: true });
@@ -599,7 +613,7 @@ async function handle(req, res, body) {
     if (u === '/api/social/dm/img' && req.method === 'GET') { // photo bytes, only for the two friends
       const iid = String(url.searchParams.get('id') || '').replace(/[^a-z0-9]/g, ''); const d = iid ? await rc(['GET', 'dmi:' + ck + ':' + iid]) : null;
       const mm = d && /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(d); if (!mm) { res.writeHead(404); return res.end() }
-      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' }); return res.end(Buffer.from(mm[1], 'base64'));
+      return sendImg(res, Buffer.from(mm[1], 'base64'), 'image/jpeg', 'thumb:dmi:' + ck + ':' + iid, thumbW(url.searchParams.get('w')), 86400);
     }
     if (u === '/api/social/dm/aud' && req.method === 'GET') { // voice-note bytes, only for the two friends
       const iid = String(url.searchParams.get('id') || '').replace(/[^a-z0-9]/g, ''); const d = iid ? await rc(['GET', 'dma:' + ck + ':' + iid]) : null;
