@@ -119,6 +119,11 @@ async function handle(req, res, body) {
   }
   if (await limit('rl:soc:' + uid, 240, 60)) return J(res, 429, { error: 'Too many requests' });
   let j = {}; if (req.method === 'POST' || req.method === 'PUT') { try { j = JSON.parse(body || '{}') } catch { return J(res, 400, { error: 'bad json' }) } }
+  if (u === '/api/social/home' && req.method === 'GET') { // one call for the home screen: runs the existing read endpoints in parallel and returns their bodies
+    const parts = { profile: '/api/social/profile', stories: '/api/social/stories', convos: '/api/social/dm/convos', notifications: '/api/social/notifications', unread: '/api/social/dm/unread' };
+    const run = p => new Promise(resolve => { const fr = { code: 200, writeHead(c) { this.code = c }, end(b) { let d = null; try { d = JSON.parse(b || 'null') } catch { } resolve(this.code === 200 ? d : Object.assign({ error: (d && d.error) || 'failed', code: this.code }, d && d.needProfile ? { needProfile: true } : {})) } }; handle({ url: p, method: 'GET', headers: req.headers, socket: req.socket }, fr, '').catch(() => resolve({ error: 'failed', code: 500 })) });
+    const keys = Object.keys(parts); const vals = await Promise.all(keys.map(k => run(parts[k]))); const out = {}; keys.forEach((k, i) => { out[k] = vals[i] }); return J(res, 200, out);
+  }
   if (u === '/api/social/linked-accounts' && req.method === 'GET') { // the owner's own switch-account list
     const list = await getJ('lacc:' + uid);
     return J(res, 200, { accounts: Array.isArray(list) ? list : [] });
@@ -336,7 +341,17 @@ async function handle(req, res, body) {
   }
 
   // ---- Pollable notifications feed: pending friend requests + unread chats. Poll every 30-60 s; pass ?v=<last v> to get {same:1} when nothing changed ----
-  if (u === '/api/social/notifications' && req.method === 'GET') { const f = await notifFeed(uid, String(url.searchParams.get('v') || '')); return J(res, f.code || 200, f); }
+  if (u === '/api/social/notifications' && req.method === 'GET') {
+    const cv = String(url.searchParams.get('v') || ''); const wait = Math.min(25, Math.max(0, +(url.searchParams.get('wait')) || 0)); // long-poll: hold until something changes (max 25s)
+    if (wait > 0 && cv && rp) {
+      const fp = async () => { const a = await rp([['SMEMBERS', 'sin:' + uid], ['SMEMBERS', 'dmun:' + uid], ['LRANGE', 'snm:' + uid, '0', '0']]); const dm = (a[1] || []).slice().sort(); const cnt = dm.length ? await rp(dm.map(t => ['GET', 'dmu:' + uid + ':' + dmKey(uid, t)])) : []; return JSON.stringify([(a[0] || []).slice().sort(), dm, cnt, a[2]]) };
+      const f0 = await fp(); const f1 = await notifFeed(uid, cv); if (f1.code || !f1.same) return J(res, f1.code || 200, f1);
+      const t0 = Date.now();
+      while (Date.now() - t0 < wait * 1000) { await new Promise(r => setTimeout(r, 1500)); let ch = false; try { ch = (await fp()) !== f0 } catch { } if (ch) { const f2 = await notifFeed(uid, cv); return J(res, f2.code || 200, f2) } }
+      return J(res, 200, { same: 1, v: cv });
+    }
+    const f = await notifFeed(uid, cv); return J(res, f.code || 200, f);
+  }
 
   // ---- Stories: photo or short video, visible to the owner and their accepted contacts, auto-expire after 24 hours ----
   if (u === '/api/social/close-friends' && req.method === 'GET') { // my close friends list
