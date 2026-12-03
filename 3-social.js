@@ -508,14 +508,33 @@ async function handle(req, res, body) {
       return J(res, 200, { unread: out });
     }
     if (u === '/api/social/dm/convos' && req.method === 'GET') { // chat list with per-user flags
-      const cons = (await rc(['SMEMBERS', 'scon:' + uid])) || []; const rows = [];
-      for (const t of cons.slice(0, 100)) {
+      const cons = ((await rc(['SMEMBERS', 'scon:' + uid])) || []).slice(0, 100); const rows = [];
+      if (rp) { // pipelined: stage 1 reads everything independent in one round trip, stage 2 the last messages
+        const s1 = await rp(cons.flatMap(t => [['GET', 'prof:' + t], ['SISMEMBER', 'sblk:' + uid, t], ['SISMEMBER', 'sblk:' + t, uid], ['ZRANGE', 'dmz:' + dmKey(uid, t), '-1', '-1'], ['HGET', 'dmf:' + uid, t], ['GET', 'dmu:' + uid + ':' + dmKey(uid, t)]]));
+        const pre = [];
+        for (let i = 0; i < cons.length; i++) {
+          const t = cons[i], g = s1.slice(i * 6, i * 6 + 6);
+          let tp = null; try { tp = g[0] ? JSON.parse(g[0]) : null } catch { }
+          if (!tp || !tp.handle || g[1] === 1 || g[2] === 1) continue;
+          const lid = (g[3] || [])[0]; if (!lid) continue;
+          let f = {}; try { f = g[4] ? JSON.parse(g[4]) : {} } catch { }
+          pre.push({ t, tp, lid, f, n: +g[5] || 0 });
+        }
+        const s2 = pre.length ? await rp(pre.map(p => ['HGET', 'dmh:' + dmKey(uid, p.t), p.lid])) : [];
+        for (let i = 0; i < pre.length; i++) {
+          const p = pre[i]; let lm = null; try { lm = s2[i] ? JSON.parse(s2[i]) : null } catch { } if (!lm) continue;
+          if (p.f.cleared && lm.ts <= p.f.cleared) continue;
+          rows.push({ username: p.tp.handle, name: p.tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(p.tp.handle) + '&v=' + (p.tp.updated || 0), lastTs: lm.ts, lastMe: lm.from === uid, lastText: String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : ''))).slice(0, 80), unread: p.n > 0 ? p.n : (p.f.markedUnread ? 1 : 0), markedUnread: !!p.f.markedUnread, archived: !!p.f.archived, muted: !!p.f.muted, flagged: !!p.f.flagged });
+        }
+      } else {
+      for (const t of cons) {
         const tp = await profOf(t); if (!tp || !tp.handle || (await blockedPair(uid, t))) continue;
         const ck2 = dmKey(uid, t); const lid = ((await rc(['ZRANGE', 'dmz:' + ck2, '-1', '-1'])) || [])[0]; if (!lid) continue;
         let lm = null; try { const lv = await rc(['HGET', 'dmh:' + ck2, lid]); lm = lv ? JSON.parse(lv) : null } catch { } if (!lm) continue;
         const f = await getFl(uid, t); if (f.cleared && lm.ts <= f.cleared) continue;
         const n = +(await rc(['GET', 'dmu:' + uid + ':' + ck2])) || 0;
         rows.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), lastTs: lm.ts, lastMe: lm.from === uid, lastText: String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : ''))).slice(0, 80), unread: n > 0 ? n : (f.markedUnread ? 1 : 0), markedUnread: !!f.markedUnread, archived: !!f.archived, muted: !!f.muted, flagged: !!f.flagged });
+      }
       }
       rows.sort((a, b) => b.lastTs - a.lastTs);
       const want = String(url.searchParams.get('archived') || 'all'); const list = want === '1' ? rows.filter(r => r.archived) : want === '0' ? rows.filter(r => !r.archived) : rows;
