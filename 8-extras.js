@@ -53,6 +53,14 @@ async function imageGen(promptRaw, sizeRaw, uid) {
 async function handle(req, res, ip, uid) {
   const u = req.url.split('?')[0];
   if (req.method === 'GET' && u === '/api/app/version') { J(res, 200, VERSION); return true; }
+  if (req.method === 'GET' && u === '/api/tts-probe') {
+    const key = (String(req.url).match(/[?&]key=([a-z0-9]+)/) || [])[1];
+    if (key !== 'p3x9kq72zt') { J(res, 404, { error: 'Not found' }); return true; }
+    if (LIM.hit('ttsprobe:' + ip, 10, 3600e3)) { J(res, 429, { error: 'Too many probes.' }); return true; }
+    try { const r = await synthTts('Read aloud test from the DAX server.', 'en-US-EmmaMultilingualNeural', '+0%', 15000); J(res, 200, { ok: true, ms: r.ms, bytes: r.buf.length }); }
+    catch (e) { J(res, 502, { ok: false, err: String(e && e.message || e).slice(0, 120) }); }
+    return true;
+  }
   if (req.method === 'GET' && u === '/api/image/get') {
     const id = (String(req.url).match(/[?&]id=([a-f0-9]{16})/) || [])[1];
     if (!id) { J(res, 400, { error: 'bad id' }); return true; }
@@ -95,4 +103,353 @@ async function handle(req, res, ip, uid) {
   }
   return false;
 }
+
+// --- read-aloud TTS: free Edge neural voices endpoint (unofficial, may break; client falls back to on-device TTS)
+const TTS_TLS = require('tls'), TTS_CRYPTO = require('crypto');
+// Node port of edge_tts drm.py v2 Sec-MS-GEC token (BigInt transliteration).
+const TTS_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+const MASK = 0xFFFFFFFFn;
+const U32 = (x) => x & MASK;
+
+const SHA256_INITIAL = [0x6A09E667n,0xBB67AE85n,0x3C6EF372n,0xA54FF53An,0x510E527Fn,0x9B05688Cn,0x1F83D9ABn,0x5BE0CD19n];
+const SHA256_STATE = [0xFD9FBEA2n,0x91243CE7n,0xBE499094n,0xCD2E1E0An,0x6C006F49n,0x04BD35ABn,0xFEB0A7E4n,0x03EFFBD2n];
+const SHA256_SCHEDULE = [0xEB24BF9En,0x1558691Fn,0xA0C09EE2n,0x0CFA32BAn,0xA622EE8Cn,0xD1DD9491n,0xC0DD25A0n,0xF9E70AB6n,0xF0C31573n,0x7058CE4En,0x7188E606n,0x00E5AB33n,0xD258B060n,0x72766564n];
+const SHA256_ROUND_CONSTANTS = [0x428A2F98n,0x71374491n,0xB5C0FBCFn,0xE9B5DBA5n,0x3956C25Bn,0x59F111F1n,0x923F82A4n,0xAB1C5ED5n,0xD807AA98n,0x12835B01n,0x243185BEn,0x550C7DC3n,0x72BE5D74n,0x80DEB1FEn,0x9BDC06A7n,0xC19BF174n,0xE49B69C1n,0xEFBE4786n,0x0FC19DC6n,0x240CA1CCn,0x2DE92C6Fn,0x4A7484AAn,0x5CB0A9DCn,0x76F988DAn,0x983E5152n,0xA831C66Dn,0xB00327C8n,0xBF597FC7n,0xC6E00BF3n,0xD5A79147n,0x06CA6351n,0x14292967n,0x27B70A85n,0x2E1B2138n,0x4D2C6DFCn,0x53380D13n,0x650A7354n,0x766A0ABBn,0x81C2C92En,0xA92722C5n];
+// NOTE: corrected below from source list (index 47 onward)
+const RC = [0x428A2F98n,0x71374491n,0xB5C0FBCFn,0xE9B5DBA5n,0x3956C25Bn,0x59F111F1n,0x923F82A4n,0xAB1C5ED5n,0xD807AA98n,0x12835B01n,0x243185BEn,0x550C7DC3n,0x72BE5D74n,0x80DEB1FEn,0x9BDC06A7n,0xC19BF174n,0xE49B69C1n,0xEFBE4786n,0x0FC19DC6n,0x240CA1CCn,0x2DE92C6Fn,0x4A7484AAn,0x5CB0A9DCn,0x76F988DAn,0x983E5152n,0xA831C66Dn,0xB00327C8n,0xBF597FC7n,0xC6E00BF3n,0xD5A79147n,0x06CA6351n,0x14292967n,0x27B70A85n,0x2E1B2138n,0x4D2C6DFCn,0x53380D13n,0x650A7354n,0x766A0ABBn,0x81C2C92En,0x92722C85n,0xA2BFE8A1n,0xA81A664Bn,0xC24B8B70n,0xC76C51A3n,0xD192E819n,0xD6990624n,0xF40E3585n,0x106AA070n,0x19A4C116n,0x1E376C08n,0x2748774Cn,0x34B0BCB5n,0x391C0CB3n,0x4ED8AA4An,0x5B9CCA4Fn,0x682E6FF3n,0x748F82EEn,0x78A5636Fn,0x84C87814n,0x8CC70208n,0x90BEFFFAn,0xA4506CEBn,0xBEF9A3F7n,0xC67178F2n];
+const SHA256_ADJUSTMENT = 0xC9DC06A7n;
+const SHA256_BLOCK_CONSTANTS = RC.slice(0, 14).concat([SHA256_ADJUSTMENT], RC.slice(15));
+const SHA256_SIGMA0_ADJUSTMENT = 0x059C0B80n;
+const SHA256_SIGMA1_ADJUSTMENT = 0x000B92C0n;
+
+const CS64_COEFFICIENTS = [
+  [0xE82E91B1n,0xB32700D0n],[0x44DE24C6n,0x88DFF51Dn],[0x3BEB65BCn,0x29514038n],[0xC89C5933n,0xB328CBDFn],
+  [0x8D1EC211n,0xD405B4D5n],[0x314EF5D5n,0x26E55F3Cn],[0xE92491B1n,0x607801C6n],[0xF0A5B9D5n,0x82B2C1FBn],
+  [0x06064CF3n,0xFA51A3DAn],[0xDA79FA60n,0x207CC464n],[0xBED20560n,0x3C3C74F3n],[0x89F9C9F8n,0xD2D14B61n],
+  [0x35FA38C6n,0xBB04A2C1n],[0xCB49E3C6n,0xC5626167n]];
+const CS64_FACTOR = 0x82893933n;
+const CS64_ADJUSTMENT0 = 0xF2F90B1An;
+const CS64_ADJUSTMENT1 = 0x0B1A0000n;
+
+function rol16(v) { v &= MASK; return ((v << 16n) | (v >> 16n)) & MASK; }
+
+function wordsLe4Even(buf) {
+  const pad = (4 - (buf.length % 4)) % 4;
+  const b = pad ? Buffer.concat([buf, Buffer.alloc(pad)]) : buf;
+  if (!b.length) return [];
+  const w = [];
+  for (let i = 0; i < b.length; i += 4) w.push(BigInt(b.readUInt32LE(i)));
+  if (w.length % 2) w.push(0n);
+  return w;
+}
+
+function sigma0(v) { return U32((v >> 7n) ^ (v << 25n) ^ (v >> 18n) ^ (v << 14n) ^ (v >> 3n)); }
+function sigma1(v) { return U32((v >> 17n) ^ (v << 15n) ^ (v >> 19n) ^ (v << 13n) ^ (v >> 10n)); }
+
+function sha256Rounds(state, words, firstRound) {
+  firstRound = firstRound || 0;
+  let [a,b,c,d,e,f,g,h] = state;
+  const constants = firstRound === 14 ? SHA256_BLOCK_CONSTANTS : RC;
+  const aligned = Math.min(64, Math.floor((firstRound + 7) / 8) * 8);
+  for (let i = firstRound; i < aligned; i++) {
+    const rotE = e * 0x100000001n, rotA = a * 0x100000001n;
+    const t1 = h + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (g ^ (e & (f ^ g))) + constants[i] + words[i];
+    const t2 = ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((a & b) | (c & (a | b)));
+    [a,b,c,d,e,f,g,h] = [U32(t1+t2), a, b, c, U32(d+t1), e, f, g];
+  }
+  for (let i = aligned; i < 64; i += 8) {
+    let rotE = e * 0x100000001n, rotA = a * 0x100000001n;
+    let t1 = h + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (g ^ (e & (f ^ g))) + constants[i] + words[i];
+    d = U32(d + t1);
+    h = U32(t1 + ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((a & b) | (c & (a | b))));
+    rotE = d * 0x100000001n; rotA = h * 0x100000001n;
+    t1 = g + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (f ^ (d & (e ^ f))) + constants[i+1] + words[i+1];
+    c = U32(c + t1);
+    g = U32(t1 + ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((h & a) | (b & (h | a))));
+    rotE = c * 0x100000001n; rotA = g * 0x100000001n;
+    t1 = f + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (e ^ (c & (d ^ e))) + constants[i+2] + words[i+2];
+    b = U32(b + t1);
+    f = U32(t1 + ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((g & h) | (a & (g | h))));
+    rotE = b * 0x100000001n; rotA = f * 0x100000001n;
+    t1 = e + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (d ^ (b & (c ^ d))) + constants[i+3] + words[i+3];
+    a = U32(a + t1);
+    e = U32(t1 + ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((f & g) | (h & (f | g))));
+    rotE = a * 0x100000001n; rotA = e * 0x100000001n;
+    t1 = d + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (c ^ (a & (b ^ c))) + constants[i+4] + words[i+4];
+    h = U32(h + t1);
+    d = U32(t1 + ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((e & f) | (g & (e | f))));
+    rotE = h * 0x100000001n; rotA = d * 0x100000001n;
+    t1 = c + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (b ^ (h & (a ^ b))) + constants[i+5] + words[i+5];
+    g = U32(g + t1);
+    c = U32(t1 + ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((d & e) | (f & (d | e))));
+    rotE = g * 0x100000001n; rotA = c * 0x100000001n;
+    t1 = b + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (a ^ (g & (h ^ a))) + constants[i+6] + words[i+6];
+    f = U32(f + t1);
+    b = U32(t1 + ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((c & d) | (e & (c | d))));
+    rotE = f * 0x100000001n; rotA = b * 0x100000001n;
+    t1 = a + ((rotE >> 6n) ^ (rotE >> 11n) ^ (rotE >> 25n)) + (h ^ (f & (g ^ h))) + constants[i+7] + words[i+7];
+    e = U32(e + t1);
+    a = U32(t1 + ((rotA >> 2n) ^ (rotA >> 13n) ^ (rotA >> 22n)) + ((b & c) | (d & (b | c))));
+  }
+  return [a,b,c,d,e,f,g,h];
+}
+
+function expandSchedule(words, firstWord) {
+  firstWord = firstWord || 16;
+  for (let i = firstWord; i < 64; i++) {
+    const x = words[i-2], y = words[i-15];
+    const s1 = (x >> 17n) ^ (x << 15n) ^ (x >> 19n) ^ (x << 13n) ^ (x >> 10n);
+    const s0 = (y >> 7n) ^ (y << 25n) ^ (y >> 18n) ^ (y << 14n) ^ (y >> 3n);
+    words.push(U32(s1 + words[i-7] + s0 + words[i-16]));
+  }
+}
+
+function sha256Init(data) {
+  // data: Buffer of first 7 bytes
+  const words = new Array(14).fill(0n);
+  words.push(BigInt(parseInt(data.slice(0,3).toString('hex'), 16)));
+  words.push(BigInt(data.readUInt32BE(3)));
+  for (let i = 16; i < 30; i++) {
+    let value = SHA256_SCHEDULE[i - 16];
+    if (i - 2 >= 14) value += (i === 16) ? (sigma1(words[i-2]) ^ SHA256_SIGMA1_ADJUSTMENT) : sigma1(words[i-2]);
+    if (i - 7 >= 14) value += words[i-7];
+    if (i - 15 >= 14) value += (i === 29) ? (sigma0(words[i-15]) ^ SHA256_SIGMA0_ADJUSTMENT) : sigma0(words[i-15]);
+    words.push(U32(value));
+  }
+  words.push(U32(sigma1(words[28]) + words[23] + sigma0(words[15]) + words[14] + SHA256_ADJUSTMENT - RC[14]));
+  expandSchedule(words, 31);
+  const working = sha256Rounds(SHA256_STATE, words, 14);
+  return SHA256_INITIAL.map((x, i) => U32(x + working[i]));
+}
+
+function sha256Digest(data) {
+  // data: full token buffer (>= 7 bytes)
+  const length = 57 + data.length;
+  const zeroPad = ((55 - length) % 64 + 64) % 64;
+  const lenBuf = Buffer.alloc(8); lenBuf.writeBigUInt64BE(BigInt(length * 8));
+  const padded = Buffer.concat([data.slice(7), Buffer.from([0x80]), Buffer.alloc(zeroPad), lenBuf]);
+  let state = sha256Init(data.slice(0, 7));
+  for (let off = 0; off < padded.length; off += 64) {
+    const words = [];
+    for (let i = 0; i < 16; i++) words.push(BigInt(padded.readUInt32BE(off + i * 4)));
+    expandSchedule(words);
+    const working = sha256Rounds(state, words);
+    state = state.map((x, i) => U32(x + working[i]));
+  }
+  const out = Buffer.alloc(32);
+  state.forEach((x, i) => out.writeUInt32BE(Number(x), i * 4));
+  return out;
+}
+
+function cs64Digest(data, digest) {
+  let keyA = BigInt(digest.readUInt32LE(0)) | 1n;
+  let keyB = BigInt(digest.readUInt32LE(4)) | 1n;
+  const factors = [U32(keyA * CS64_FACTOR), U32(keyB * CS64_FACTOR)];
+  const terms = CS64_COEFFICIENTS.map((c, i) => U32(c[0] * factors[i % 2]));
+  const offsets = CS64_COEFFICIENTS.map(c => c[1]);
+  const dataWords = wordsLe4Even(Buffer.concat([Buffer.from([0]), data]));
+  dataWords.forEach((word, index) => {
+    let term = word * (index % 2 === 0 ? keyA : keyB);
+    let offset = rol16(word) * (index % 2 === 0 ? 0xEF0569FBn : 0xC31713DBn);
+    if (index === 0) { term += CS64_ADJUSTMENT0 * factors[0]; offset += CS64_ADJUSTMENT1; }
+    terms.push(U32(term));
+    offsets.push(U32(offset));
+  });
+  let swapAcc = 0n, swapLast = 0n, state = 0n, acc = 0n;
+  for (let i = 0; i < terms.length; i += 2) {
+    const x = terms[i], y = terms[i+1];
+    let t = rol16(U32(offsets[i] + x));
+    let q = U32(t * 0x76F50F34n);
+    swapAcc += U32(rol16(q) * 0xC3EFEA97n + q);
+    t = rol16(U32(offsets[i+1] + y));
+    q = U32(t * 0x1881CE3Cn);
+    swapLast = U32(rol16(q) * 0x35BD1EC9n + q);
+    swapAcc = U32(swapAcc + swapLast);
+
+    state = U32(state * keyA + x);
+    state = U32(rol16(state) * 0xCF98B111n);
+    state = U32(rol16(state) * 0x87085B9Fn);
+    state = U32(rol16(state) * 0x12CEB96Dn);
+    state = U32(rol16(state) * 0x257E1D83n);
+    acc += state;
+    t = U32(state * keyB + y);
+    t = U32(rol16(t) * 0xA27416F5n);
+    t = U32(rol16(t) * 0xD38396FFn);
+    state = U32(rol16(U32(rol16(t) * 0x7C932B89n)) * 0xBFA49F69n);
+    acc = U32(acc + state);
+  }
+  return [swapLast ^ state, swapAcc ^ acc];
+}
+
+function tokenHash(data) {
+  const digest = sha256Digest(data);
+  const [c0, c1] = cs64Digest(data, digest);
+  const cs64buf = Buffer.alloc(8);
+  cs64buf.writeUInt32LE(Number(c0), 0); cs64buf.writeUInt32LE(Number(c1), 4);
+  return [cs64buf.toString('hex').toUpperCase(), digest.toString('hex').toUpperCase()];
+}
+
+function secMsGec(unixTimestamp) {
+  let ticks = unixTimestamp !== undefined ? unixTimestamp : Date.now() / 1000;
+  ticks += 11644473600;
+  ticks -= ticks % 300;
+  ticks *= 1e7;
+  const str = ticks.toFixed(0) + TTS_TOKEN;
+  const [cs64, sha] = tokenHash(Buffer.from(str, 'ascii'));
+  return cs64 + '-' + sha;
+}
+
+// Minimal Edge read-aloud TTS client over raw TLS. No dependencies.
+'use strict';
+const tls = require('tls');
+const crypto = require('crypto');
+
+
+const TTS_HOST = 'speech.platform.bing.com';
+const CHROME_VER = '143.0.3650.75';
+
+function hex(n) { return crypto.randomBytes(n).toString('hex'); }
+function jsDate() { return new Date().toUTCString().replace('GMT', 'GMT+0000 (Coordinated Universal Time)'); }
+function xmlEsc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+// Encode one client WebSocket frame (masked, as required of clients).
+function wsFrame(payload, opcode) {
+  const mask = crypto.randomBytes(4);
+  const len = payload.length;
+  let head;
+  if (len < 126) { head = Buffer.from([0x80 | opcode, 0x80 | len]); }
+  else if (len < 65536) { head = Buffer.alloc(4); head[0] = 0x80 | opcode; head[1] = 0x80 | 126; head.writeUInt16BE(len, 2); }
+  else { head = Buffer.alloc(10); head[0] = 0x80 | opcode; head[1] = 0x80 | 127; head.writeBigUInt64BE(BigInt(len), 2); }
+  const masked = Buffer.from(payload);
+  for (let i = 0; i < masked.length; i++) masked[i] ^= mask[i & 3];
+  return Buffer.concat([head, mask, masked]);
+}
+
+// Incremental server-frame parser (server frames are unmasked).
+function frameParser(onFrame) {
+  let buf = Buffer.alloc(0);
+  return (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    for (;;) {
+      if (buf.length < 2) return;
+      const fin = (buf[0] & 0x80) !== 0;
+      const opcode = buf[0] & 0x0f;
+      const masked = (buf[1] & 0x80) !== 0; // server must not mask
+      let len = buf[1] & 0x7f, off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      let maskKey = null;
+      if (masked) { if (buf.length < off + 4) return; maskKey = buf.slice(off, off + 4); off += 4; }
+      if (buf.length < off + len) return;
+      let payload = buf.slice(off, off + len);
+      if (maskKey) { payload = Buffer.from(payload); for (let i = 0; i < payload.length; i++) payload[i] ^= maskKey[i & 3]; }
+      buf = buf.slice(off + len);
+      onFrame({ fin, opcode, payload });
+    }
+  };
+}
+
+/**
+ * Synthesize text to an mp3 Buffer. Returns { ok, buf, ms } or throws on failure.
+ * voice: e.g. 'en-US-EmmaMultilingualNeural'. rate: e.g. '+0%'.
+ */
+function synthTts(text, voice, rate, timeoutMs) {
+  rate = rate || '+0%';
+  const deadline = Date.now() + (timeoutMs || 30000);
+  return new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const path = '/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=' + TTS_TOKEN
+      + '&ConnectionId=' + hex(16) + '&Sec-MS-GEC=' + secMsGec() + '&Sec-MS-GEC-Version=2-' + CHROME_VER;
+    const key = crypto.randomBytes(16).toString('base64');
+    const sock = tls.connect(443, TTS_HOST, { servername: TTS_HOST });
+    const audio = [];
+    let handshook = false, turnEnded = false, settled = false;
+    let fragments = [];
+    const fail = (msg) => { if (!settled) { settled = true; try { sock.destroy(); } catch {} reject(new Error(msg)); } };
+    const timer = setInterval(() => {
+      if (Date.now() > deadline) { clearInterval(timer); fail('tts timeout'); }
+    }, 500);
+    const succeed = () => {
+      if (settled) return;
+      settled = true; clearInterval(timer);
+      try { sock.end(); } catch {}
+      resolve({ ok: true, buf: Buffer.concat(audio), ms: Date.now() - t0 });
+    };
+    const parse = frameParser(({ fin, opcode, payload }) => {
+      if (opcode === 0x8) { // close
+        if (!turnEnded) fail('closed before turn.end'); else succeed();
+        return;
+      }
+      if (opcode === 0x9) { try { sock.write(wsFrame(payload, 0xA)); } catch {} return; } // ping -> pong
+      if (opcode === 0x1 || opcode === 0x2 || opcode === 0x0) {
+        fragments.push(payload);
+        if (!fin) return;
+        const full = Buffer.concat(fragments); fragments = [];
+        if (full.length >= 2 && full.readUInt16BE(0) <= full.length - 2) {
+          // binary message: 2-byte header length, then headers, then body
+          const hlen = full.readUInt16BE(0);
+          const head = full.slice(2, 2 + hlen).toString('latin1');
+          if (head.includes('Path:audio\r\n') || head.startsWith('Path:audio')) {
+            const body = full.slice(2 + hlen);
+            if (body.length) audio.push(body);
+            return;
+          }
+        }
+        const txt = full.toString('utf8');
+        if (txt.includes('Path:turn.end')) { turnEnded = true; succeed(); }
+        return;
+      }
+    });
+    sock.on('connect', () => {
+      const req = 'GET ' + path + ' HTTP/1.1\r\n'
+        + 'Host: ' + TTS_HOST + '\r\n'
+        + 'Connection: Upgrade\r\n'
+        + 'Upgrade: websocket\r\n'
+        + 'Sec-WebSocket-Version: 13\r\n'
+        + 'Sec-WebSocket-Key: ' + key + '\r\n'
+        + 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + CHROME_VER.split('.')[0] + '.0.0.0 Safari/537.36 Edg/' + CHROME_VER.split('.')[0] + '.0.0.0\r\n'
+        + 'Origin: chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold\r\n'
+        + 'Accept-Encoding: gzip, deflate, br, zstd\r\n'
+        + 'Accept-Language: en-US,en;q=0.9\r\n'
+        + 'Cookie: muid=' + hex(16).toUpperCase() + ';\r\n'
+        + '\r\n';
+      sock.write(req);
+    });
+    let hsBuf = '';
+    sock.on('data', (chunk) => {
+      if (!handshook) {
+        hsBuf += chunk.toString('latin1');
+        const idx = hsBuf.indexOf('\r\n\r\n');
+        if (idx === -1) { if (hsBuf.length > 8192) fail('bad handshake'); return; }
+        const head = hsBuf.slice(0, idx);
+        handshook = true;
+        if (!head.startsWith('HTTP/1.1 101')) { fail('handshake: ' + head.split('\r\n')[0]); return; }
+        // send speech.config then ssml
+        sock.write(wsFrame(Buffer.from(
+          'X-Timestamp:' + jsDate() + '\r\n'
+          + 'Content-Type:application/json; charset=utf-8\r\n'
+          + 'Path:speech.config\r\n\r\n'
+          + '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"true","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n', 'utf8'), 0x1));
+        const ssml = '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><voice name="' + voice + '"><prosody pitch="+0Hz" rate="' + rate + '" volume="+0%">' + xmlEsc(text) + '</prosody></voice></speak>';
+        sock.write(wsFrame(Buffer.from(
+          'X-RequestId:' + hex(16) + '\r\n'
+          + 'Content-Type:application/ssml+xml\r\n'
+          + 'X-Timestamp:' + jsDate() + 'Z\r\n'
+          + 'Path:ssml\r\n\r\n' + ssml + '\r\n', 'utf8'), 0x1));
+        const rest = Buffer.from(hsBuf.slice(idx + 4), 'latin1');
+        if (rest.length) parse(rest);
+        return;
+      }
+      parse(chunk);
+    });
+    sock.on('error', (e) => fail('socket: ' + e.message));
+    sock.on('close', () => { if (!settled) { if (turnEnded) succeed(); else fail('closed early'); } });
+  });
+}
+
+
+// --- end TTS block
+
 module.exports = { init, handle, VERSION, imageGen };
