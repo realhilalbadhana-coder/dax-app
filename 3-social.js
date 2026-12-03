@@ -21,7 +21,7 @@ async function emailOf(uid) { try { const nm = await rc(['GET', 'uid:' + uid]); 
 const dmKey = (a, b) => [String(a), String(b)].sort().join('_');
 const isMember = async (set, uid) => (await rc(['SISMEMBER', set, uid])) === 1;
 // privacy settings live in the profile; defaults keep the original behaviour
-const privOf = p => ({ privateAccount: !!(p && p.privateAccount), friendsVisibility: ['everyone', 'contacts', 'me'].includes(p && p.friendsVisibility) ? p.friendsVisibility : 'contacts', requestsFrom: p && p.requestsFrom === 'nobody' ? 'nobody' : 'everyone', showBio: !p || p.showBio !== false, genderVisible: !!(p && p.genderVisible), pronounsVisible: (p && p.pronounsVisible === 'contacts') ? 'contacts' : 'everyone', phoneDiscoverable: !!(p && p.phoneDiscoverable === true) });
+const privOf = p => ({ privateAccount: !!(p && p.privateAccount), friendsVisibility: ['everyone', 'contacts', 'me'].includes(p && p.friendsVisibility) ? p.friendsVisibility : 'contacts', requestsFrom: p && p.requestsFrom === 'nobody' ? 'nobody' : 'everyone', showBio: !p || p.showBio !== false, genderVisible: !!(p && p.genderVisible), pronounsVisible: (p && p.pronounsVisible === 'contacts') ? 'contacts' : 'everyone', phoneDiscoverable: !!(p && p.phoneDiscoverable === true), showActivity: !p || p.showActivity !== false });
 const blockedPair = async (a, b) => (await rc(['SISMEMBER', 'sblk:' + a, b])) === 1 || (await rc(['SISMEMBER', 'sblk:' + b, a])) === 1;
 const visBio = (p, pv, self, contact) => (self || (pv.showBio && (!pv.privateAccount || contact))) ? (p.bio || '') : '';
 // what anyone logged in may see when searching
@@ -118,7 +118,7 @@ async function handle(req, res, body) {
   if (u === '/api/social/profile' && req.method === 'GET') { // owner sees everything of their own
     const nm = await rc(['GET', 'uid:' + uid]); const base = { complete: isComplete(me), loginName: nm || '' };
     if (!me) return J(res, 200, Object.assign(base, { profile: null }));
-    return J(res, 200, Object.assign(base, { profile: { name: me.name, username: me.handle, bio: me.bio || '', dob: me.dob, phone: me.phone, address: me.address, category: me.category, gender: me.gender || '', pronouns: me.pronouns || '', genderVisible: !!me.genderVisible, mention: me.mention !== false, hasDp: !!me.dp, dp: me.dp ? '/api/social/dp?u=' + me.handle + '&v=' + (me.updated || 0) : '' } }));
+    return J(res, 200, Object.assign(base, { profile: { name: me.name, username: me.handle, bio: me.bio || '', link: me.link || '', dob: me.dob, phone: me.phone, address: me.address, category: me.category, gender: me.gender || '', pronouns: me.pronouns || '', genderVisible: !!me.genderVisible, mention: me.mention !== false, hasDp: !!me.dp, dp: me.dp ? '/api/social/dp?u=' + me.handle + '&v=' + (me.updated || 0) : '' } }));
   }
   if (u === '/api/social/check' && req.method === 'GET') { // live availability
     if (await limit('rl:chk:' + uid, 90, 60)) return J(res, 429, { error: 'Please slow down' });
@@ -137,6 +137,8 @@ async function handle(req, res, body) {
     const gender = j.gender !== undefined ? clean(j.gender, 40) : (me && me.gender || '');
     const pronouns = j.pronouns !== undefined ? clean(j.pronouns, 30) : (me && me.pronouns || '');
     const genderVisible = j.genderVisible !== undefined ? !!j.genderVisible : (me ? !!me.genderVisible : false);
+    const link = j.link !== undefined ? clean(j.link, 100) : (me && me.link || '');
+    if (link && !/^https?:\/\/\S+$/.test(link)) return J(res, 400, { error: 'The link must start with http:// or https:// and have no spaces' });
     if (bio.length > 300 || (bio && bio.split(/\s+/).length > 50)) return J(res, 400, { error: 'Keep the bio within 300 characters and 50 words' });
     if (name.length < 2) return J(res, 400, { error: 'Enter your full name (at least 2 letters)' });
     if (!okH(h) || RESERVED.has(h)) return J(res, 400, { error: 'Username 3-20 chars: a-z, 0-9, _ only' });
@@ -153,7 +155,7 @@ async function handle(req, res, body) {
       const ok = await rc(['SETNX', 'handle:' + h, uid]); if (!ok) { const o = await rc(['GET', 'handle:' + h]); if (o !== uid) return J(res, 409, { error: 'This username is already taken' }) }
       if (old && (await rc(['GET', 'handle:' + old])) === uid) await rc(['DEL', 'handle:' + old]);
     }
-    const p = Object.assign({ name, handle: h, bio, gender, pronouns, genderVisible, dob, phone, address, category, dp, mention: me ? me.mention !== false : true, updated: Date.now(), done: (me && me.done) || Date.now() }, me ? privOf(me) : {});
+    const p = Object.assign({ name, handle: h, bio, gender, pronouns, genderVisible, link, dob, phone, address, category, dp, mention: me ? me.mention !== false : true, updated: Date.now(), done: (me && me.done) || Date.now() }, me ? privOf(me) : {});
     p.genderVisible = genderVisible;
     await rc(['SET', 'prof:' + uid, JSON.stringify(p)]);
     try { const nh = phHash(phone), oh = me && me.phone ? phHash(me.phone) : ''; if (oh && oh !== nh) await rc(['SREM', 'phx:' + oh, uid]); if (nh) await rc(['SADD', 'phx:' + nh, uid]) } catch { }
@@ -175,6 +177,7 @@ async function handle(req, res, body) {
     if (j.genderVisible !== undefined) me.genderVisible = !!j.genderVisible;
     if (j.phoneDiscoverable !== undefined) me.phoneDiscoverable = !!j.phoneDiscoverable;
     if (j.pronounsVisible !== undefined) { const pv2 = j.pronounsVisible === true ? 'everyone' : j.pronounsVisible === false ? 'contacts' : j.pronounsVisible; if (!['everyone', 'contacts'].includes(pv2)) return J(res, 400, { error: 'pronounsVisible must be everyone or contacts' }); me.pronounsVisible = pv2 }
+    if (j.showActivity !== undefined) me.showActivity = !!j.showActivity;
     me.updated = Date.now(); await rc(['SET', 'prof:' + uid, JSON.stringify(me)]);
     return J(res, 200, { privacy: privOf(me) });
   }
@@ -275,7 +278,8 @@ async function handle(req, res, body) {
     if (state !== 'self' && (await blockedPair(uid, tid))) return J(res, 404, { error: 'User not found' });
     const self = state === 'self', close = self || state === 'contact';
     const pv = privOf(tp); const fc = await rc(['SCARD', 'scon:' + tid]); const fvOk = self || pv.friendsVisibility === 'everyone' || (pv.friendsVisibility === 'contacts' && state === 'contact');
-    return J(res, 200, { user: Object.assign(liteFor(tp, pv, self, state === 'contact'), { category: (close || !pv.privateAccount) ? (tp.category || '') : '', gender: (self || pv.genderVisible) ? (tp.gender || '') : '', email: close ? await emailOf(tid) : '', friendsCount: fvOk ? (fc || 0) : 0, friendsHidden: !fvOk, state }) });
+    const lastA = (self || (state === 'contact' && pv.showActivity)) ? (+(await rc(['GET', 'lastact:' + tid])) || 0) : undefined;
+    return J(res, 200, { user: Object.assign(liteFor(tp, pv, self, state === 'contact'), { category: (close || !pv.privateAccount) ? (tp.category || '') : '', gender: (self || pv.genderVisible) ? (tp.gender || '') : '', email: close ? await emailOf(tid) : '', link: close || !pv.privateAccount ? (tp.link || '') : '', lastActive: lastA, friendsCount: fvOk ? (fc || 0) : 0, friendsHidden: !fvOk, state }) });
   }
   if (u === '/api/social/user/friends' && req.method === 'GET') { // a user's friend list, gated by their friendsVisibility (default: owner + their contacts)
     const tid = await uidOfHandle(url.searchParams.get('u')); const tp = tid ? await profOf(tid) : null;
@@ -331,8 +335,10 @@ async function handle(req, res, body) {
     const mentIds = [], mentHandles = [];
     if (Array.isArray(j.mentions)) { for (const m of j.mentions.slice(0, 10)) { const mh = String(m || '').trim().toLowerCase().replace(/^@/, ''); if (!mh) continue; const mid = await uidOfHandle(mh); if (mid && mid !== uid && mentIds.indexOf(mid) < 0) { mentIds.push(mid); mentHandles.push(mh) } } }
     const id = crypto.randomBytes(8).toString('hex'); const now = Date.now(); const exp = now + 86400000;
-    await rc(['SET', 'storymedia:' + id, media]); await rc(['EXPIRE', 'storymedia:' + id, 90000]);
-    await rc(['SET', 'story:' + id, JSON.stringify({ id, uid, ts: now, exp, caption, kind: media.indexOf('data:video') === 0 ? 'video' : 'image', aud, mentions: mentHandles })]); await rc(['EXPIRE', 'story:' + id, 90000]);
+    await rc(['SET', 'storymedia:' + id, media]); await rc(['EXPIRE', 'storymedia:' + id, 259200]);
+    await rc(['SET', 'story:' + id, JSON.stringify({ id, uid, ts: now, exp, caption, kind: media.indexOf('data:video') === 0 ? 'video' : 'image', aud, mentions: mentHandles })]); await rc(['EXPIRE', 'story:' + id, 259200]);
+    const aidx0 = (await getJ('sarcidx:' + uid)) || []; aidx0.push(id); while (aidx0.length > 60) aidx0.shift();
+    await rc(['SET', 'sarcidx:' + uid, JSON.stringify(aidx0)]); await rc(['EXPIRE', 'sarcidx:' + uid, 2592000]);
     const idx = (await getJ('stidx:' + uid)) || []; idx.push(id);
     await rc(['SET', 'stidx:' + uid, JSON.stringify(idx)]); await rc(['EXPIRE', 'stidx:' + uid, 90000]);
     for (const mid of mentIds) { try { await rc(['LPUSH', 'snm:' + mid, JSON.stringify({ f: uid, s: id, ts: now })]); await rc(['LTRIM', 'snm:' + mid, 0, 19]); await rc(['EXPIRE', 'snm:' + mid, 90000]) } catch { } }
@@ -399,7 +405,78 @@ async function handle(req, res, body) {
     await rc(['DEL', 'story:' + id]); await rc(['DEL', 'storymedia:' + id]); await rc(['DEL', 'stview:' + id]); await rc(['DEL', 'stheart:' + id]);
     const idx = ((await getJ('stidx:' + uid)) || []).filter(x => x !== id);
     await rc(['SET', 'stidx:' + uid, JSON.stringify(idx)]); await rc(['EXPIRE', 'stidx:' + uid, 90000]);
+    const aidx1 = ((await getJ('sarcidx:' + uid)) || []).filter(x => x !== id);
+    await rc(['SET', 'sarcidx:' + uid, JSON.stringify(aidx1)]); await rc(['EXPIRE', 'sarcidx:' + uid, 2592000]);
     return J(res, 200, { ok: true });
+  }
+
+  if (u === '/api/social/presence/ping' && req.method === 'POST') { // heartbeat: stores last-active ms, written at most once a minute
+    if (await limit('rl:ping:' + uid, 240, 3600)) return J(res, 429, { error: 'Please slow down' });
+    const now = Date.now(); const prev = +(await rc(['GET', 'lastact:' + uid])) || 0;
+    if (now - prev > 55000) { await rc(['SET', 'lastact:' + uid, String(now)]); await rc(['EXPIRE', 'lastact:' + uid, 2592000]); }
+    return J(res, 200, { ok: true, ts: now });
+  }
+  if (u === '/api/social/stories/archive' && req.method === 'GET') { // own stories from the last 3 days, expired included; media still fetchable
+    const aidx = (await getJ('sarcidx:' + uid)) || []; const out = [];
+    for (const sid of aidx.slice().reverse()) {
+      const s = await getJ('story:' + sid); if (!s) continue;
+      const media = await rc(['GET', 'storymedia:' + sid]); if (!media) continue;
+      out.push({ id: sid, ts: s.ts, exp: s.exp, kind: s.kind, caption: s.caption || '', audience: s.aud || 'all', media, live: s.exp > Date.now() });
+    }
+    return J(res, 200, { stories: out });
+  }
+  if (u === '/api/social/highlights' && req.method === 'POST') { // create {title, storyIds[]}, update {id, title, storyIds?}, delete {id, delete:true}
+    if (await limit('rl:hl:' + uid, 60, 3600)) return J(res, 429, { error: 'Please slow down' });
+    const hid = String(j.id || '');
+    if (j.delete === true) {
+      if (!hid) return J(res, 400, { error: 'Missing highlight id' });
+      const h0 = await getJ('hl:' + hid); if (!h0 || h0.uid !== uid) return J(res, 404, { error: 'Highlight not found' });
+      await rc(['DEL', 'hl:' + hid]);
+      const ids0 = ((await getJ('hlidx:' + uid)) || []).filter(x => x !== hid);
+      await rc(['SET', 'hlidx:' + uid, JSON.stringify(ids0)]); await rc(['EXPIRE', 'hlidx:' + uid, 2592000]);
+      return J(res, 200, { ok: true, deleted: true });
+    }
+    const title = clean(j.title, 40); if (!title) return J(res, 400, { error: 'Give the highlight a title' });
+    let items = null;
+    if (j.storyIds !== undefined) {
+      if (!Array.isArray(j.storyIds)) return J(res, 400, { error: 'storyIds must be a list' });
+      const aidx = (await getJ('sarcidx:' + uid)) || [];
+      items = [];
+      for (const sid0 of j.storyIds.slice(0, 40)) { const sid2 = String(sid0 || ''); if (!sid2 || items.indexOf(sid2) >= 0) continue; const s2 = await getJ('story:' + sid2); if (!s2 || s2.uid !== uid || aidx.indexOf(sid2) < 0) return J(res, 400, { error: 'One of the stories is not in your archive' }); items.push(sid2); }
+      if (!items.length || items.length > 20) return J(res, 400, { error: 'A highlight needs 1 to 20 stories from your archive' });
+    }
+    let h;
+    if (hid) { h = await getJ('hl:' + hid); if (!h || h.uid !== uid) return J(res, 404, { error: 'Highlight not found' }); h.title = title; if (items) h.items = items; h.updated = Date.now(); }
+    else {
+      const cur = (await getJ('hlidx:' + uid)) || []; if (cur.length >= 10) return J(res, 400, { error: 'You can keep up to 10 highlights' });
+      if (!items) return J(res, 400, { error: 'Pick at least one story' });
+      h = { id: crypto.randomBytes(8).toString('hex'), uid, title, items, ts: Date.now(), updated: Date.now() };
+      cur.push(h.id); await rc(['SET', 'hlidx:' + uid, JSON.stringify(cur)]); await rc(['EXPIRE', 'hlidx:' + uid, 2592000]);
+    }
+    await rc(['SET', 'hl:' + h.id, JSON.stringify(h)]); await rc(['EXPIRE', 'hl:' + h.id, 2592000]);
+    for (const sid3 of h.items) { try { await rc(['EXPIRE', 'story:' + sid3, 1209600]); await rc(['EXPIRE', 'storymedia:' + sid3, 1209600]) } catch { } }
+    return J(res, 200, { ok: true, highlight: { id: h.id, title: h.title, storyIds: h.items, ts: h.ts, updated: h.updated } });
+  }
+  if (u === '/api/social/highlights' && req.method === 'GET') { // ?u=username: title, cover and items[]; visible to owner and contacts, like stories
+    const tid = (await uidOfHandle(url.searchParams.get('u'))) || uid; const tp = await profOf(tid);
+    if (!tp || !tp.handle) return J(res, 404, { error: 'User not found' });
+    if (tid !== uid && !(await isMember('scon:' + uid, tid))) return J(res, 403, { error: 'Highlights are visible to contacts only' });
+    if (tid !== uid && (await blockedPair(uid, tid))) return J(res, 404, { error: 'User not found' });
+    const closeOk = tid === uid || (await isMember('scf:' + tid, uid));
+    const ids = (await getJ('hlidx:' + tid)) || []; const out = [];
+    for (const hid of ids) {
+      const h = await getJ('hl:' + hid); if (!h) continue;
+      const items = [];
+      for (const sid of h.items) {
+        const s = await getJ('story:' + sid); if (!s) continue;
+        if (!closeOk && s.aud === 'close') continue;
+        const media = await rc(['GET', 'storymedia:' + sid]); if (!media) continue;
+        items.push({ id: sid, ts: s.ts, kind: s.kind, caption: s.caption || '', audience: s.aud || 'all', media });
+      }
+      if (!items.length) continue;
+      out.push({ id: h.id, title: h.title, updated: h.updated || h.ts, cover: items[0].media, items });
+    }
+    return J(res, 200, { highlights: out });
   }
 
   // ---- Human-to-human chat between ACCEPTED friends only (stored in Redis, visible only to the two people) ----
