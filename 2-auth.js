@@ -101,7 +101,7 @@ async function handle(req, res, body, ctx) {
       await rc(['DEL', 'scon:' + uid]); await rc(['DEL', 'sin:' + uid]); await rc(['DEL', 'sout:' + uid]);
       try { const dg = prof && prof.phone ? String(prof.phone).replace(/\D/g, '') : ''; if (dg.length >= 8) await rc(['SREM', 'phx:' + sha('dax-contacts-v1:' + dg.slice(-10)), uid]) } catch {}
       await rc(['DEL', 'cimeta:' + uid]); for (const t of cons) await rc(['HDEL', 'dmf:' + t, uid]); await rc(['DEL', 'dmf:' + uid]);
-      await rc(['DEL', 'prof:' + uid]); await rc(['DEL', 'lacc:' + uid]);
+      await rc(['DEL', 'prof:' + uid]); await rc(['DEL', 'dpimg:' + uid]); await rc(['DEL', 'lacc:' + uid]);
       await rc(['DEL', 'mem:' + uid]); await rc(['DEL', 'memoff:' + uid]); await rc(['DEL', 'memsum:' + uid]); await rc(['DEL', 'memsumg:' + uid]); await rc(['DEL', 'memclr:' + uid]); await rc(['DEL', 'chats:' + uid]); await rc(['DEL', 'all:' + uid]);
       for (const pat of ['c:' + uid + ':*', 'sum:' + uid + ':*']) { let cur2 = '0'; do { const rr = await rc(['SCAN', cur2, 'MATCH', pat, 'COUNT', 200]); cur2 = rr[0]; for (const k of rr[1]) await rc(['DEL', k]) } while (cur2 !== '0') }
       if (h && (await rc(['GET', 'handle:' + h])) === uid) await rc(['DEL', 'handle:' + h]);
