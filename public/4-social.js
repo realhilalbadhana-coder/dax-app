@@ -2970,17 +2970,18 @@ var qrcode = function() {
       Object.keys(old).forEach(function (id) { if (!seen[id]) old[id].remove() });
       if (init) box.scrollTop = box.scrollHeight; else if (near) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
     }
-    var ver = -1, busy = false, quiet = 0;
+    var ver = -1, busy = false, quiet = 0, hold = false;
     function schedule() {
       clearTimeout(dmPoll); dmPoll = null;
       if (!document.getElementById('sx-tm') || fview !== un) return;
-      var d = document.hidden ? 20000 : (quiet > 4 ? 8000 : 1500);
+      var d = document.hidden ? 20000 : (hold ? 0 : 4000); // long-poll holds server-side up to 25s, so re-poll at once; plain 4s only when hold is unavailable
       dmPoll = setTimeout(function () { if (document.querySelector('#sx-lp')) { schedule(); return } load(false) }, d);
     }
     function load(init) {
       if (busy) return; busy = true;
-      api('/api/social/dm/list?u=' + encodeURIComponent(un) + (ver >= 0 ? '&v=' + ver : '')).then(function (r) {
-        busy = false; if (!document.getElementById('sx-tm') || fview !== un) return;
+      var w = !document.hidden && ver >= 0;
+      api('/api/social/dm/list?u=' + encodeURIComponent(un) + (ver >= 0 ? '&v=' + ver : '') + (w ? '&wait=25' : '')).then(function (r) {
+        busy = false; hold = w && r.ok; if (!document.getElementById('sx-tm') || fview !== un) return;
         if (r.ok) {
           if (r.j.same) { quiet++; schedule(); return }
           ver = r.j.v || 0; var tmp = msgs.filter(function (m) { return m.pend || m.fail });
@@ -2988,7 +2989,7 @@ var qrcode = function() {
           quiet = msgs.length > had ? 0 : quiet + 1;
         } else if (init) box.innerHTML = '<div class="sx-empty">' + esc(r.j.error || 'Could not load messages') + '</div>';
         schedule();
-      }).catch(function () { busy = false; schedule() });
+      }).catch(function () { busy = false; hold = false; schedule() });
     }
     load(true);
     document.addEventListener('visibilitychange', function () { if (!document.hidden && document.getElementById('sx-tm') && fview === un) { quiet = 0; load(false) } });
