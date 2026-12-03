@@ -59,7 +59,7 @@ async function handle(req, res, ip, uid) {
     let d = null, owners = null; try { if (rc) { d = await rc(['GET', 'img:' + id]); owners = await rc(['SMEMBERS', 'imgown:' + id]); } } catch { }
     if (!d) { J(res, 404, { error: 'Image not found or expired' }); return true; }
     if (owners && owners.length && (!uid || owners.indexOf(uid) < 0)) { J(res, uid ? 404 : 401, { error: uid ? 'Image not found or expired' : 'Sign in to view this image.' }); return true; }
-    if ((!owners || !owners.length) && !uid) { J(res, 401, { error: 'Sign in to view images.' }); return true; }
+    if (!owners || !owners.length) { J(res, 404, { error: 'Image not found or expired' }); return true; }
     const b64 = String(d).replace(/^data:image\/[a-z]+;base64,/, '');
     const buf = Buffer.from(b64, 'base64');
     res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=604800', 'content-length': buf.length });
