@@ -503,7 +503,8 @@ async function handle(req, res, body) {
     const un = String((req.method === 'POST' ? j.username : url.searchParams.get('u')) || ''); const tid = un ? await uidOfHandle(un) : null;
     if (u === '/api/social/dm/unread' && req.method === 'GET') {
       const cons = (await rc(['SMEMBERS', 'scon:' + uid])) || []; const out = {};
-      for (const t of cons) { const n = +(await rc(['GET', 'dmu:' + uid + ':' + dmKey(uid, t)])) || 0; if (n > 0) { const tp = await profOf(t); if (tp && tp.handle) out[tp.handle] = n } }
+      let counts; if (rp) counts = await rp(cons.map(t => ['GET', 'dmu:' + uid + ':' + dmKey(uid, t)])); else { counts = []; for (const t of cons) counts.push(await rc(['GET', 'dmu:' + uid + ':' + dmKey(uid, t)])) }
+      for (let i = 0; i < cons.length; i++) { const n = +counts[i] || 0; if (n > 0) { const tp = await profOf(cons[i]); if (tp && tp.handle) out[tp.handle] = n } }
       return J(res, 200, { unread: out });
     }
     if (u === '/api/social/dm/convos' && req.method === 'GET') { // chat list with per-user flags
@@ -537,8 +538,9 @@ async function handle(req, res, body) {
       }
       hits.sort((a, b) => b.ts - a.ts); return J(res, 200, { q, results: hits.slice(0, lim), total: hits.length });
     }
-    if (tid && tid !== uid && (await blockedPair(uid, tid))) return J(res, 403, { error: 'blocked' });
-    if (!tid || tid === uid || !(await isMember('scon:' + uid, tid)) || !(await isMember('scon:' + tid, uid))) return J(res, 403, { error: 'You can only message accepted friends' });
+    if (!tid || tid === uid) return J(res, 403, { error: 'You can only message accepted friends' });
+    if (rp) { const g = await rp([['SISMEMBER', 'sblk:' + uid, tid], ['SISMEMBER', 'sblk:' + tid, uid], ['SISMEMBER', 'scon:' + uid, tid], ['SISMEMBER', 'scon:' + tid, uid]]); if (g[0] === 1 || g[1] === 1) return J(res, 403, { error: 'blocked' }); if (g[2] !== 1 || g[3] !== 1) return J(res, 403, { error: 'You can only message accepted friends' }) }
+    else { if (await blockedPair(uid, tid)) return J(res, 403, { error: 'blocked' }); if (!(await isMember('scon:' + uid, tid)) || !(await isMember('scon:' + tid, uid))) return J(res, 403, { error: 'You can only message accepted friends' }) }
     const ck = dmKey(uid, tid), H = 'dmh:' + ck, Z = 'dmz:' + ck, V = 'dmv:' + ck;
     const readAll = async () => { const ids = (await rc(['ZRANGE', Z, '-200', '-1'])) || []; if (!ids.length) return []; const vals = await rc(['HMGET', H].concat(ids)); const o = []; (vals || []).forEach(v => { try { if (v) o.push(JSON.parse(v)) } catch { } }); return o };
     const pub = m => ({ id: m.id, me: m.from === uid, t: m.t, ts: m.ts, re: m.re || null, rx: Object.keys(m.rx || {}).map(k => ({ me: k === uid, e: m.rx[k] })), pin: !!m.pin, fw: !!m.fw, img: !!m.img, aud: !!m.aud });
