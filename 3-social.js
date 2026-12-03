@@ -3,7 +3,7 @@
 // A contact (after accept) sees only: dp, name, @username, verified email, category.
 // The AI that answers an @mention sees only the contact's name and category. No chats, memory or connectors.
 const crypto = require('crypto');
-let rc = null, AU = null, KEY = {};
+let rc = null, rp = null, AU = null, KEY = {};
 const J = (res, code, o, h) => { res.writeHead(code, Object.assign({ 'content-type': 'application/json', 'cache-control': 'no-store' }, h || {})); res.end(JSON.stringify(o)); };
 const okH = h => /^[a-z0-9_]{3,20}$/.test(h);
 const RESERVED = new Set(['dax', 'admin', 'support', 'help', 'root', 'system', 'official', 'null', 'undefined', 'everyone', 'all', 'here']);
@@ -552,8 +552,10 @@ async function handle(req, res, body) {
       const o = await setFl(uid, tid, f); return J(res, 200, { ok: true, username: String(j.username || '').replace(/^@/, '').toLowerCase(), archived: !!o.archived, muted: !!o.muted, flagged: !!o.flagged, markedUnread: !!o.markedUnread, deleted: act === 'delete' });
     }
     if (u === '/api/social/dm/list' && req.method === 'GET') {
-      const v = +(await rc(['GET', V])) || 0; const cv = String(url.searchParams.get('v') || '');
-      if (cv && String(v) === cv) return J(res, 200, { same: 1, v: v }); // unchanged: 4 cheap commands, no message read
+      let v = +(await rc(['GET', V])) || 0; const cv = String(url.searchParams.get('v') || '');
+      const wait = Math.min(25, Math.max(0, +(url.searchParams.get('wait')) || 0)); // long-poll: hold the request until the version changes (max 25s)
+      if (cv && String(v) === cv && wait > 0) { const t0 = Date.now(); while (Date.now() - t0 < wait * 1000) { await new Promise(r => setTimeout(r, 1000)); v = +(await rc(['GET', V])) || 0; if (String(v) !== cv) break } }
+      if (cv && String(v) === cv) return J(res, 200, { same: 1, v: v }); // unchanged: cheap version polls, no message read
       await rc(['SET', 'dmu:' + uid + ':' + ck, '0']); await rc(['SREM', 'dmun:' + uid, tid]); const mf = await getFl(uid, tid); if (mf.markedUnread) { delete mf.markedUnread; await setFl(uid, tid, mf) } return J(res, 200, { v: v, messages: (await readAll()).filter(m => !mf.cleared || m.ts > mf.cleared).map(pub) });
     }
     if (u === '/api/social/dm/send' && req.method === 'POST') {
@@ -568,9 +570,9 @@ async function handle(req, res, body) {
       if (j.re) { const rv = await rc(['HGET', H, String(j.re)]); try { const r0 = rv ? JSON.parse(rv) : null; if (r0) m.re = { id: r0.id, t: String(r0.t || (r0.img ? 'Photo' : (r0.aud ? 'Voice note' : ''))).slice(0, 140), me: r0.from === uid } } catch { } }
       if (j.fw) m.fw = 1; if (img) { m.img = 1; await rc(['SET', 'dmi:' + ck + ':' + id, img]); await rc(['EXPIRE', 'dmi:' + ck + ':' + id, '2592000']) } // photos are deleted automatically after 30 days
       if (aud) { m.aud = 1; await rc(['SET', 'dma:' + ck + ':' + id, aud]); await rc(['EXPIRE', 'dma:' + ck + ':' + id, '2592000']) } // voice notes too
-      await rc(['HSET', H, id, JSON.stringify(m)]); await rc(['ZADD', Z, String(m.ts), id]); await rc(['INCR', 'dmu:' + tid + ':' + ck]); await rc(['SADD', 'dmun:' + tid, uid]); await rc(['INCR', V]);
-      try { for (const [a, b] of [[tid, uid], [uid, tid]]) { const ff = await getFl(a, b); if (ff.archived && (a === uid || !ff.muted)) { delete ff.archived; await setFl(a, b, ff) } } } catch { }
-      const n = await rc(['ZCARD', Z]); if (n > 500) { const old = (await rc(['ZRANGE', Z, '0', String(n - 501)])) || []; if (old.length) { for (const oid of old) { await rc(['DEL', 'dmi:' + ck + ':' + oid]); await rc(['DEL', 'dma:' + ck + ':' + oid]) } await rc(['HDEL', H].concat(old)); await rc(['ZREM', Z].concat(old)) } }
+      const wr = [['HSET', H, id, JSON.stringify(m)], ['ZADD', Z, String(m.ts), id], ['INCR', 'dmu:' + tid + ':' + ck], ['SADD', 'dmun:' + tid, uid], ['INCR', V], ['ZCARD', Z]];
+      let n = 0; if (rp) { const rr = await rp(wr); n = +rr[5] || 0 } else { for (const c of wr.slice(0, 5)) await rc(c); n = +(await rc(['ZCARD', Z])) || 0 }
+      try { for (const [a, b] of [[tid, uid], [uid, tid]]) { const ff = await getFl(a, b); if (ff.archived && (a === uid || !ff.muted)) { delete ff.archived; await setFl(a, b, ff) } } } catch { } if (n > 500) { const old = (await rc(['ZRANGE', Z, '0', String(n - 501)])) || []; if (old.length) { for (const oid of old) { await rc(['DEL', 'dmi:' + ck + ':' + oid]); await rc(['DEL', 'dma:' + ck + ':' + oid]) } await rc(['HDEL', H].concat(old)); await rc(['ZREM', Z].concat(old)) } }
       return J(res, 200, { message: pub(m) });
     }
     if (u === '/api/social/dm/img' && req.method === 'GET') { // photo bytes, only for the two friends
@@ -598,4 +600,4 @@ async function handle(req, res, body) {
   }
   return J(res, 404, { error: 'not found' });
 }
-module.exports = { init: (f, au, keys) => { rc = f; AU = au; KEY = keys || {} }, handle, isComplete, profOf, notifFeed };
+module.exports = { init: (f, au, keys, fp) => { rc = f; rp = fp || null; AU = au; KEY = keys || {} }, handle, isComplete, profOf, notifFeed };
