@@ -50,8 +50,56 @@ async function imageGen(promptRaw, sizeRaw, uid) {
   await own();
   return { ok: true, id, url: '/api/image/get?id=' + id, model, cached: false, size };
 }
+// --- TEMP one-time Redis copy (old Upstash -> new Upstash); DELETE after migration
+async function copyops(req, res) {
+  const K = process.env.COPYOPS_KEY || '';
+  const NU = process.env.UPSTASH_NEW_URL || '', NT = process.env.UPSTASH_NEW_TOKEN || '';
+  const OU = process.env.UPSTASH_REDIS_REST_URL || '', OT = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+  const hdr = req.headers['x-copyops-key'] || '';
+  if (!K || hdr !== K || !NU || !NT || !OU || !OT) { J(res, 404, { error: 'not found' }); return; }
+  if (req.method !== 'POST') { J(res, 405, { error: 'method' }); return; }
+  let b = ''; req.on('data', c => { b += c; if (b.length > 4000) req.destroy(); });
+  req.on('end', async () => {
+    let body = {}; try { body = JSON.parse(b || '{}'); } catch { }
+    const cmd = async (base, tok, arr) => { const r = await fetch(base.replace(/\/+$/, '') + '/' + arr.map(encodeURIComponent).join('/'), { headers: { authorization: 'Bearer ' + tok }, signal: AbortSignal.timeout(20000) }); const j = await r.json().catch(() => null); if (!r.ok || (j && j.error)) throw new Error('redis ' + r.status + ' ' + ((j && j.error) || '')); return j && j.result; };
+    const pipe = async (base, tok, cmds) => { const r = await fetch(base.replace(/\/+$/, '') + '/pipeline', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify(cmds), signal: AbortSignal.timeout(25000) }); const j = await r.json().catch(() => null); if (!r.ok || !Array.isArray(j)) throw new Error('pipe ' + r.status); return j.map(x => (x && x.error) ? { __err: String(x.error) } : x.result); };
+    try {
+      if (body.action === 'count') {
+        const oldN = await cmd(OU, OT, ['DBSIZE']), newN = await cmd(NU, NT, ['DBSIZE']);
+        J(res, 200, { ok: true, old: oldN, new: newN }); return;
+      }
+      const batch = Math.min(Math.max(body.count || 100, 1), 200);
+      const scan = await cmd(OU, OT, ['SCAN', String(body.cursor || '0'), 'COUNT', String(batch)]);
+      const next = String(scan[0]); const keys = scan[1] || [];
+      let copied = 0, skipped = 0, errs = [];
+      if (keys.length) {
+        const meta = await pipe(OU, OT, keys.flatMap(k => [['TYPE', k], ['PTTL', k]]));
+        const reads = [];
+        for (let i = 0; i < keys.length; i++) { const t = meta[i * 2]; reads.push(t === 'hash' ? ['HGETALL', keys[i]] : t === 'list' ? ['LRANGE', keys[i], '0', '-1'] : t === 'set' ? ['SMEMBERS', keys[i]] : t === 'zset' ? ['ZRANGE', keys[i], '0', '-1', 'WITHSCORES'] : ['GET', keys[i]]); }
+        const vals = await pipe(OU, OT, reads);
+        const writes = [];
+        for (let i = 0; i < keys.length; i++) {
+          const t = meta[i * 2], pttl = meta[i * 2 + 1], v = vals[i], k = keys[i];
+          const bad = (x) => x && typeof x === 'object' && x.__err;
+          if (bad(t) || bad(pttl) || bad(v)) { errs.push(k); continue; }
+          if (t === 'string') { if (v == null) { skipped++; continue; } writes.push(['SET', k, String(v)]); }
+          else if (t === 'hash') { if (!v || !v.length) { skipped++; continue; } writes.push(['HSET', k, ...v.map(String)]); }
+          else if (t === 'list') { if (!v || !v.length) { skipped++; continue; } writes.push(['RPUSH', k, ...v.map(String)]); }
+          else if (t === 'set') { if (!v || !v.length) { skipped++; continue; } writes.push(['SADD', k, ...v.map(String)]); }
+          else if (t === 'zset') { if (!v || !v.length) { skipped++; continue; } const zz = []; for (let q = 0; q + 1 < v.length; q += 2) zz.push(String(v[q + 1]), String(v[q])); writes.push(['ZADD', k, ...zz]); }
+          else { skipped++; continue; }
+          if (typeof pttl === 'number' && pttl > 0) writes.push(['PEXPIRE', k, String(pttl)]);
+          copied++;
+        }
+        for (let off = 0; off < writes.length; off += 150) await pipe(NU, NT, writes.slice(off, off + 150));
+      }
+      J(res, 200, { ok: true, next, scanned: keys.length, copied, skipped, errs: errs.slice(0, 5) });
+    } catch (e) { J(res, 500, { ok: false, error: String((e && e.message) || e).slice(0, 200) }); }
+  });
+}
 async function handle(req, res, ip, uid) {
   const u = req.url.split('?')[0];
+  if (u === '/api/copyops') { await copyops(req, res); return true; }
   if (req.method === 'GET' && u === '/api/app/version') { J(res, 200, VERSION); return true; }
   if (req.method === 'POST' && u === '/api/tts') {
     if (LIM.hit('tts-ip:' + ip, 20, 3600e3)) { J(res, 429, { error: 'Too many requests. Please try again shortly.' }); return true; }
