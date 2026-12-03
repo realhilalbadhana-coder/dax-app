@@ -272,15 +272,18 @@ async function handle(req, res, body) {
     return J(res, 200, { blocked: out });
   }
   if (u === '/api/social/user' && req.method === 'GET') { // one user's profile relative to the viewer; never dob/phone/address
-    const tid = await uidOfHandle(url.searchParams.get('u')); const tp = tid ? await profOf(tid) : null;
+    const tid = await uidOfHandle(url.searchParams.get('u'));
+    const [tp, mCon, mOut, mIn, b1, b2] = await Promise.all([tid ? profOf(tid) : null, tid ? isMember('scon:' + uid, tid) : false, tid ? isMember('sout:' + uid, tid) : false, tid ? isMember('sin:' + uid, tid) : false, tid ? isMember('sblk:' + uid, tid) : false, tid ? isMember('sblk:' + tid, uid) : false]);
     if (!tp || !tp.handle) return J(res, 404, { error: 'User not found' });
-    const state = tid === uid ? 'self' : (await isMember('scon:' + uid, tid)) ? 'contact' : (await isMember('sout:' + uid, tid)) ? 'sent' : (await isMember('sin:' + uid, tid)) ? 'incoming' : 'none';
+    const state = tid === uid ? 'self' : mCon ? 'contact' : mOut ? 'sent' : mIn ? 'incoming' : 'none';
     if (tp.mention === false && state !== 'self' && state !== 'contact') return J(res, 404, { error: 'User not found' }); // same visibility as /find and /dp
-    if (state !== 'self' && (await blockedPair(uid, tid))) return J(res, 404, { error: 'User not found' });
+    if (state !== 'self' && (b1 || b2)) return J(res, 404, { error: 'User not found' });
     const self = state === 'self', close = self || state === 'contact';
-    const pv = privOf(tp); const fc = await rc(['SCARD', 'scon:' + tid]); const fvOk = self || pv.friendsVisibility === 'everyone' || (pv.friendsVisibility === 'contacts' && state === 'contact');
-    const lastA = (self || (state === 'contact' && pv.showActivity)) ? (+(await rc(['GET', 'lastact:' + tid])) || 0) : undefined;
-    return J(res, 200, { user: Object.assign(liteFor(tp, pv, self, state === 'contact'), { category: (close || !pv.privateAccount) ? (tp.category || '') : '', gender: (self || pv.genderVisible) ? (tp.gender || '') : '', email: close ? await emailOf(tid) : '', link: close || !pv.privateAccount ? (tp.link || '') : '', lastActive: lastA, friendsCount: fvOk ? (fc || 0) : 0, friendsHidden: !fvOk, state }) });
+    const pv = privOf(tp); const fvOk = self || pv.friendsVisibility === 'everyone' || (pv.friendsVisibility === 'contacts' && state === 'contact');
+    const wantLA = self || (state === 'contact' && pv.showActivity);
+    const [fc, em, laV] = await Promise.all([rc(['SCARD', 'scon:' + tid]), close ? emailOf(tid) : '', wantLA ? rc(['GET', 'lastact:' + tid]) : null]);
+    const lastA = wantLA ? (+laV || 0) : undefined;
+    return J(res, 200, { user: Object.assign(liteFor(tp, pv, self, state === 'contact'), { category: (close || !pv.privateAccount) ? (tp.category || '') : '', gender: (self || pv.genderVisible) ? (tp.gender || '') : '', email: em || '', link: close || !pv.privateAccount ? (tp.link || '') : '', lastActive: lastA, friendsCount: fvOk ? (fc || 0) : 0, friendsHidden: !fvOk, state }) });
   }
   if (u === '/api/social/user/friends' && req.method === 'GET') { // a user's friend list, gated by their friendsVisibility (default: owner + their contacts)
     const tid = await uidOfHandle(url.searchParams.get('u')); const tp = tid ? await profOf(tid) : null;
@@ -345,20 +348,28 @@ async function handle(req, res, body) {
     for (const mid of mentIds) { try { await rc(['LPUSH', 'snm:' + mid, JSON.stringify({ f: uid, s: id, ts: now })]); await rc(['LTRIM', 'snm:' + mid, 0, 19]); await rc(['EXPIRE', 'snm:' + mid, 90000]) } catch { } }
     return J(res, 200, { ok: true, id, ts: now, exp, audience: aud, mentions: mentHandles });
   }
-  if (u === '/api/social/stories' && req.method === 'GET') { // authors with active stories: self + contacts
+  if (u === '/api/social/stories' && req.method === 'GET') { // authors with active stories: self + contacts (parallel reads)
     const ids = [uid].concat((await rc(['SMEMBERS', 'scon:' + uid])) || []);
-    const authors = [];
-    for (const id of ids.slice(0, 101)) {
-      const idx = (await getJ('stidx:' + id)) || []; const live = [], unexp = [];
-      for (const sid of idx) { const s = await getJ('story:' + sid); if (!s || s.exp <= Date.now()) continue; unexp.push(s); if (id !== uid && s.aud === 'close' && !(await isMember('scf:' + id, uid))) continue; live.push(s); }
-      if (idx.length !== unexp.length) { await rc(['SET', 'stidx:' + id, JSON.stringify(unexp.map(s => s.id))]); await rc(['EXPIRE', 'stidx:' + id, 90000]); }
-      if (!live.length) continue;
-      const tp = await profOf(id); if (!tp || !tp.handle) continue;
-      if (id !== uid && (await blockedPair(uid, id))) continue;
-      let unviewed = 0;
-      for (const s of live) { const vw = (await getJ('stview:' + s.id)) || {}; if (!vw[uid]) unviewed++; }
-      authors.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), storyCount: live.length, latestTs: Math.max.apply(null, live.map(s => s.ts)), unviewed, self: id === uid, close: live.some(s => s.aud === 'close') });
-    }
+    const idl = ids.slice(0, 101);
+    const idxs = await Promise.all(idl.map(id => getJ('stidx:' + id)));
+    const sidSet = new Set(); for (const ix of idxs) for (const sid of (ix || [])) sidSet.add(sid);
+    const sids = Array.from(sidSet);
+    const stories = await Promise.all(sids.map(sid => getJ('story:' + sid)));
+    const sMap = new Map(); sids.forEach((sid, i) => sMap.set(sid, stories[i]));
+    const now0 = Date.now();
+    const cfChecks = new Set(); for (let i = 0; i < idl.length; i++) { if (idl[i] === uid) continue; for (const sid of (idxs[i] || [])) { const s = sMap.get(sid); if (s && s.exp > now0 && s.aud === 'close') cfChecks.add(idl[i]) } }
+    const cfIds = Array.from(cfChecks);
+    const cfRes = await Promise.all(cfIds.map(id => isMember('scf:' + id, uid)));
+    const cfOk = new Map(); cfIds.forEach((id, i) => cfOk.set(id, cfRes[i]));
+    const livePer = idl.map((id, i) => { const idx = idxs[i] || []; const live = [], unexp = []; for (const sid of idx) { const s = sMap.get(sid); if (!s || s.exp <= now0) continue; unexp.push(s); if (id !== uid && s.aud === 'close' && !cfOk.get(id)) continue; live.push(s); } return { id, idx, live, unexp } });
+    for (const r of livePer) { if (r.idx.length !== r.unexp.length) { rc(['SET', 'stidx:' + r.id, JSON.stringify(r.unexp.map(s => s.id))]).then(() => rc(['EXPIRE', 'stidx:' + r.id, 90000])).catch(() => { }) } }
+    const need = livePer.filter(r => r.live.length);
+    const profs = await Promise.all(need.map(r => profOf(r.id)));
+    const blkRes = await Promise.all(need.map(r => r.id === uid ? false : blockedPair(uid, r.id)));
+    const allLive = []; need.forEach((r, i) => { if (profs[i] && profs[i].handle && !blkRes[i]) allLive.push({ r, tp: profs[i] }) });
+    const vwAll = await Promise.all(allLive.flatMap(x => x.r.live.map(s => getJ('stview:' + s.id))));
+    let vi = 0; const authors = [];
+    for (const x of allLive) { let unviewed = 0; for (const s of x.r.live) { const vw = vwAll[vi++] || {}; if (!vw[uid]) unviewed++ } const live = x.r.live; authors.push({ username: x.tp.handle, name: x.tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(x.tp.handle) + '&v=' + (x.tp.updated || 0), storyCount: live.length, latestTs: Math.max.apply(null, live.map(s => s.ts)), unviewed, self: x.r.id === uid, close: live.some(s => s.aud === 'close') }) }
     authors.sort((a, b) => ((b.self ? 1 : 0) - (a.self ? 1 : 0)) || (b.latestTs - a.latestTs));
     return J(res, 200, { authors });
   }
@@ -412,9 +423,11 @@ async function handle(req, res, body) {
   }
 
   if (u === '/api/social/presence/ping' && req.method === 'POST') { // heartbeat: stores last-active ms, written at most once a minute
-    if (await limit('rl:ping:' + uid, 240, 3600)) return J(res, 429, { error: 'Please slow down' });
-    const now = Date.now(); const prev = +(await rc(['GET', 'lastact:' + uid])) || 0;
-    if (now - prev > 55000) { await rc(['SET', 'lastact:' + uid, String(now)]); await rc(['EXPIRE', 'lastact:' + uid, 2592000]); }
+    const [pn, prevV] = await Promise.all([rc(['INCR', 'rl:ping:' + uid]), rc(['GET', 'lastact:' + uid])]);
+    if (pn === 1) await rc(['EXPIRE', 'rl:ping:' + uid, 3600]);
+    if (pn > 240) return J(res, 429, { error: 'Please slow down' });
+    const now = Date.now(); const prev = +prevV || 0;
+    if (now - prev > 55000) await Promise.all([rc(['SET', 'lastact:' + uid, String(now)]), rc(['EXPIRE', 'lastact:' + uid, 2592000])]);
     return J(res, 200, { ok: true, ts: now });
   }
   if (u === '/api/social/stories/archive' && req.method === 'GET') { // own stories from the last 3 days, expired included; media still fetchable
