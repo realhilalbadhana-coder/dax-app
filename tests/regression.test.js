@@ -4,7 +4,7 @@
 const { test, before, after } = require('node:test'); const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const { boot, chat } = require('./helpers');
-let S; before(async () => { S = await boot(); }); after(async () => { if (S) await S.stop(); });
+let S; before(async () => { S = await boot({ env: { AGENT_V2: null } }); }); after(async () => { if (S) await S.stop(); }); // this suite pins the legacy path; agent-v2.test.js owns the flagged path
 const PONG = { messages: [{ role: 'user', content: 'Reply with only: pong' }], model: 'groq:openai/gpt-oss-20b' };
 const localOnly = { skip: !!process.env.TEST_BASE_URL && 'local only (creates data or needs source)' };
 
