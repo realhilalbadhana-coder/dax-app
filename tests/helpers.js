@@ -5,7 +5,7 @@ const http = require('http'), { spawn } = require('child_process'), path = requi
 function listen(handler) { return new Promise(r => { const s = http.createServer(handler); s.listen(0, '127.0.0.1', () => r(s)); }); }
 function body(req) { return new Promise(r => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => r(Buffer.concat(c).toString('utf8'))); }); }
 
-function fakeRedis() {
+function fakeRedis(opts = {}) {
   const kv = new Map(), exp = new Map();
   const alive = k => { const e = exp.get(k); if (e && e < Date.now()) { kv.delete(k); exp.delete(k); } return kv.has(k); };
   const arr = k => { if (!alive(k)) kv.set(k, []); return kv.get(k); };
@@ -53,8 +53,10 @@ function fakeRedis() {
   const wrap = c => { try { return { result: run(c) }; } catch (e) { return { error: e.message }; } };
   return listen(async (req, res) => {
     const b = JSON.parse(await body(req) || 'null'); res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify(req.url.startsWith('/pipeline') ? b.map(wrap) : wrap(b)));
-  });
+    const out = JSON.stringify(req.url.startsWith('/pipeline') ? b.map(wrap) : wrap(b)); // computed on arrival, like a real Redis
+    if (opts.delay) { const d = opts.delay(b); if (d) await new Promise(r => setTimeout(r, d)); }
+    res.end(out);
+  }).then(sv => { sv.kv = kv; sv.log = []; return sv; });
 }
 
 // Fake LLM. "Reply with only: pong" -> pong. JSON-mode calls -> {"route":"chat"} style defaults.
@@ -77,19 +79,24 @@ function fakeLlm(calls) {
 
 // Boot a server. SRC = a directory holding the server files with numeric prefixes already stripped (see build-local.sh),
 // or, when TEST_BASE_URL is set, the tests run against that URL and nothing is booted.
-async function boot() {
+// opts: env (value undefined/null deletes a var), preStart(dataDir) runs before the server starts (seed files),
+//       redisSeed {key: string}, redisDelay(cmdArray) -> ms to hold a Redis reply, srcDir overrides SRC.
+async function boot(opts = {}) {
   const calls = [];
   if (process.env.TEST_BASE_URL) return { base: process.env.TEST_BASE_URL, calls, live: true, stop: async () => {} };
-  const src = process.env.SRC; if (!src) throw new Error('Set SRC (built source dir) or TEST_BASE_URL');
-  const rs = await fakeRedis(), ls = await fakeLlm(calls);
+  const src = opts.srcDir || process.env.SRC; if (!src) throw new Error('Set SRC (built source dir) or TEST_BASE_URL');
+  const rs = await fakeRedis({ delay: opts.redisDelay }), ls = await fakeLlm(calls);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'dax-test-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const blockLog = path.join(data, 'blocked-hosts.log');
-  const env = { ...process.env, PORT: String(port), DATA_DIR: data, UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:' + rs.address().port, UPSTASH_REDIS_REST_TOKEN: 'test-redis', GROQ_API_KEY: 'test-groq', OPENROUTER_API_KEY: 'test-or', TOKEN_KEY: 'test-only-key', TEST_FAKE_LLM_URL: 'http://127.0.0.1:' + ls.address().port, TEST_BLOCK_LOG: blockLog, NODE_OPTIONS: '--require ' + path.join(__dirname, 'preload.js') };
+  for (const [k, v] of Object.entries(opts.redisSeed || {})) rs.kv.set(k, v);
+  if (opts.preStart) opts.preStart(data);
+  const env = { ...process.env, PORT: String(port), DATA_DIR: data, UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:' + rs.address().port, UPSTASH_REDIS_REST_TOKEN: 'test-redis', GROQ_API_KEY: 'test-groq', OPENROUTER_API_KEY: 'test-or', TOKEN_KEY: 'test-only-key-0123456789', TEST_FAKE_LLM_URL: 'http://127.0.0.1:' + ls.address().port, TEST_BLOCK_LOG: blockLog, NODE_OPTIONS: '--require ' + path.join(__dirname, 'preload.js') };
+  for (const [k, v] of Object.entries(opts.env || {})) { if (v === undefined || v === null) delete env[k]; else env[k] = v; }
   const p = spawn('node', ['server.js'], { cwd: src, env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = ''; p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d);
   const base = 'http://127.0.0.1:' + port;
   for (let i = 0; i < 60; i++) { try { const r = await fetch(base + '/api/app/version'); if (r.status) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
-  return { base, calls, live: false, log: () => log, blocked: () => { try { return fs.readFileSync(blockLog, 'utf8').split('\n').filter(Boolean); } catch { return []; } }, stop: async () => { p.kill(); rs.close(); ls.close(); } };
+  return { base, calls, live: false, redis: rs, dataDir: data, log: () => log, blocked: () => { try { return fs.readFileSync(blockLog, 'utf8').split('\n').filter(Boolean); } catch { return []; } }, stop: async () => { p.kill(); rs.close(); ls.close(); } };
 }
 
 // Parse an /api/chat SSE body into frames
