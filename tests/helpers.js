@@ -88,7 +88,7 @@ async function boot(opts = {}) {
   if (process.env.TEST_BASE_URL) return { base: process.env.TEST_BASE_URL, calls, live: true, stop: async () => {} };
   const src = opts.srcDir || process.env.SRC; if (!src) throw new Error('Set SRC (built source dir) or TEST_BASE_URL');
   const rs = opts.redisServer || await fakeRedis({ delay: opts.redisDelay, fail: opts.redisFail }), ls = await fakeLlm(calls);
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'dax-test-'));
+  const data = opts.dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'dax-test-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const blockLog = path.join(data, 'blocked-hosts.log');
   for (const [k, v] of Object.entries(opts.redisSeed || {})) rs.kv.set(k, v);
