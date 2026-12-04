@@ -14,8 +14,9 @@ Built from the user's connected services: `<svc>_read` (read), write tools (`WSV
 Only a subset is sent to the model each call. Deterministic scoring, no model-decision simulation:
 - The latest user message is split into lowercase words (3+ letters).
 - For each registry tool: +3 per name word found in the message (exact, or 5+ letter prefix match; generic words read/pub/create/add/append/new count +1 for create/add/append/new and 0 for read/pub), +1 per description word of 5+ letters (not in a stop list) found in the message.
-- The top 8 tools with score > 0 are offered, plus always `web_search` and `request_tools`.
-- `request_tools` (meta-tool): the model gives exact names or a short need; up to 6 more tools (by exact name, then by the same scoring on the need) are offered from the next call on. The offered set only grows during a turn, so tools already used stay available.
+- Offering is by service family: the best-scoring tool of each service group decides, then ALL tools of that group are offered (so a question about "tasks" offers todoist_read and todoist_add_task and the model picks read vs write). Public sources (`pub_*`, `pub2_*`) stay individual tools. At most 8 tools plus `web_search` and `request_tools` are offered.
+- Words are lightly stemmed for scoring ("tasks" -> "task"), so plural variants match.
+- `request_tools` (meta-tool): the model gives exact names or a short need; up to 6 more tools (exact names, then the same family scoring on the need and on non-exact names, for example "todoist") are offered from the next call on. The offered set only grows during a turn, so tools already used stay available.
 - A call to a tool that was not offered is rejected with a message telling the model to call `request_tools`; it does not run and does not count as a tool run. A blocked write is still reported as BLOCKED.
 - Known limit: matching is lexical. A message that names no service (for example "what's pending?") offers only `web_search` + `request_tools`; the model must ask via `request_tools`. Non-English messages (Hinglish with Roman letters works for service names, not for descriptions).
 
