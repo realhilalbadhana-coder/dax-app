@@ -62,17 +62,34 @@ function fakeRedis(opts = {}) {
 }
 
 // Fake LLM. "Reply with only: pong" -> pong. JSON-mode calls -> {"route":"chat"} style defaults.
+// Tool-calling tests: a user message may carry markers. @@loop=<tool> makes every response call that tool forever
+// (bounds tests). @@step0=[{"name":..,"args":{..}}] / @@step1=[...] script tool_calls per response (response N uses
+// @@stepN; N counts earlier assistant messages that carried tool_calls). With no scripted step left the model
+// answers with the @@say=... text (default: DONE).
 // Anything else -> echoes the system messages so tests can see what the server injected.
 function fakeLlm(calls) {
   return listen(async (req, res) => {
-    const j = JSON.parse(await body(req) || '{}'); calls.push({ url: req.url, tools: j.tools, tool_choice: j.tool_choice, stream: !!j.stream, json: !!j.response_format });
+    const j = JSON.parse(await body(req) || '{}'); calls.push({ url: req.url, tools: j.tools, tool_choice: j.tool_choice, stream: !!j.stream, json: !!j.response_format, messages: j.messages });
+    const slowM = (j.messages || []).map(m => typeof m.content === 'string' ? m.content : '').join('\n').match(/@@slow=(\d+)/);
+    if (slowM) await new Promise(r => setTimeout(r, Math.min(+slowM[1], 15000)));
     const msgs = j.messages || []; const last = [...msgs].reverse().find(m => m.role === 'user');
     const lastTxt = last ? (typeof last.content === 'string' ? last.content : JSON.stringify(last.content)) : '';
-    let out;
-    if (j.response_format) { const all = msgs.map(m => String(m.content)).join('\n'); const pm = all.match(/@@plan=(\{.*\})/); out = pm ? pm[1] : '{"route":"chat","query":"","task":""}'; }
+    const allTxt = msgs.map(m => typeof m.content === 'string' ? m.content : '').join('\n');
+    let out, toolCalls = null;
+    if (j.response_format) { const pm = allTxt.match(/@@plan=(\{.*\})/); out = pm ? pm[1] : '{"route":"chat","query":"","task":""}'; }
     else if (/Reply with only: pong/i.test(lastTxt)) out = 'pong';
+    else if (j.tools && j.tools.length) {
+      const nPrior = msgs.filter(m => m && m.role === 'assistant' && Array.isArray(m.tool_calls)).length;
+      const loopM = allTxt.match(/@@loop=([a-z0-9_]+)/i);
+      const stepM = allTxt.match(new RegExp('@@step' + nPrior + '=(\\[.*?\\])(?=\\s*@@|\\s*$)'));
+      const sayM = allTxt.match(/@@say=([^@\n]+)/);
+      const mk = (name, args, i) => ({ id: 'tc_' + nPrior + '_' + i, type: 'function', function: { name, arguments: JSON.stringify(args || {}) } });
+      if (loopM) { toolCalls = [0, 1, 2].map(i => mk(loopM[1], {}, i)); out = null; } // 3 calls per reply: exercises the 10-run cap as well as the 6-call cap
+      else if (stepM) { try { toolCalls = JSON.parse(stepM[1]).map((s, i) => mk(s.name, s.args, i)); } catch { toolCalls = null; } out = null; }
+      else out = (sayM ? sayM[1].trim() : 'DONE');
+    }
     else out = 'ECHO ' + msgs.filter(m => m.role === 'system').map(m => String(m.content)).join(' || ');
-    if (!j.stream) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: out }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })); }
+    if (!j.stream) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: out, ...(toolCalls ? { tool_calls: toolCalls } : {}) }, finish_reason: toolCalls ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })); }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     for (let i = 0; i < out.length; i += 40) res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: out.slice(i, i + 40) } }] }) + '\n\n');
     res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }) + '\n\n'); res.end('data: [DONE]\n\n');
