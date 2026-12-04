@@ -72,11 +72,11 @@ test('connector regexes: no literal double-backslash escapes (they never match r
 });
 test('connector regexes: natural phrases trigger the right service', localOnly, () => {
   const t = triggers(); const R = k => eval(t[k]);
-  const cases = { gdrive: ['show my google drive files', 'list my drive files'], gmail: ['show my gmail inbox', 'check my gmail'], gcal: ['my google calendar meetings', 'what is on my calendar today'], gdocs: ['open my google docs'], gsheets: ['read my google sheets'], notion: ['show my latest Notion pages'], trello: ['my trello cards'], slack: ['post to slack'] };
+  const cases = { gdrive: ['show my google drive files', 'list my drive files', 'what is in my google drive', 'open gdrive'], gmail: ['show my gmail inbox', 'check my gmail', 'any unread emails', 'read my emails', 'is there a new mail in G-mail'], gcal: ['my google calendar meetings', 'what is on my calendar today', 'show my calendar events', 'what is my schedule tomorrow'], gdocs: ['open my google docs', 'find it in gdocs'], gsheets: ['read my google sheets', 'open the spreadsheet', 'gsheets budget'], notion: ['show my latest Notion pages'], trello: ['my trello cards'], slack: ['post to slack'] };
   for (const [k, ps] of Object.entries(cases)) for (const p of ps) assert.ok(R(k).test(p), k + ' should match: ' + p);
   assert.equal(R('gmail').test('hello world'), false); assert.equal(R('notion').test('what is the weather'), false);
   // generic words must NOT hijack normal chat (the connector path would tell unconnected users to connect something)
-  for (const p of ['write an email to my boss', 'what is the schedule for the exam', 'documents needed for a visa', 'drive safely at night', 'what is the agenda of a meeting'])
+  for (const p of ['write an email to my boss', 'email', 'send an email to hr', 'email id format', 'is inbox zero a good habit', 'what is the schedule for the exam', 'schedule a meeting with the team', 'meeting notes template', 'calendar year 2024 holidays', 'documents needed for a visa', 'drive safely at night', 'driveway design', 'what is the agenda of a meeting', 'google search tips', 'how to share a doc'])
     for (const k of ['gdrive', 'gmail', 'gcal', 'gdocs', 'gsheets']) assert.equal(R(k).test(p), false, k + ' must not match: ' + p);
 });
 test('anonymous "show my gmail inbox" reaches the connector path (server tells the model Gmail is not connected)', localOnly, async () => {
@@ -85,4 +85,29 @@ test('anonymous "show my gmail inbox" reaches the connector path (server tells t
 });
 test('tests never reach real providers (all non-local hosts blocked)', localOnly, async () => {
   await chat(S.base, PONG); const b = S.blocked ? S.blocked() : []; assert.deepEqual(b.filter(h => !/^(api.groq.com|openrouter.ai)$/.test(h)), [], 'unexpected outbound hosts: ' + b.join(','));
+});
+
+test('ordinary "email" requests do not enter the connector path (no "not connected" note)', localOnly, async () => {
+  for (const m of ['write an email to my boss asking for leave', 'draft a mail about the schedule', 'send an email']) {
+    const r = await chat(S.base, { messages: [{ role: 'user', content: m }], model: 'groq:openai/gpt-oss-20b' });
+    assert.equal(r.status, 200); assert.doesNotMatch(r.text, /User mentioned (Gmail|Google)/i, m);
+  }
+});
+// ---- Phase 0 safety: writes that post/send/create without a confirm card are switched off ----
+const planMsg = (text, plan) => text + ' @@plan=' + JSON.stringify(plan);
+test('legacy path: Slack/Telegram/Discord/Notion writes are blocked with a clear message (even if the helper model extracts them)', localOnly, async () => {
+  const cases = [
+    ['post to slack channel general: hello team', { action: 'slack_post_message', args: { channel: 'general', text: 'hello team' } }, 'Slack'],
+    ['send a telegram message to my chat: hello', { action: 'telegram_send_message', args: { text: 'hello' } }, 'Telegram'],
+    ['post to discord: hello', { action: 'discord_post_message', args: { text: 'hello' } }, 'Discord'],
+    ['create a notion page called "Plan"', { action: 'notion_create_page', args: { title: 'Plan', text: 'x' } }, 'Notion'] ];
+  for (const [m, plan, name] of cases) {
+    const r = await chat(S.base, { messages: [{ role: 'user', content: planMsg(m, plan) }], model: 'groq:openai/gpt-oss-20b' });
+    assert.equal(r.status, 200); assert.match(r.text, new RegExp(name + '( bot| webhook)? actions that post, send or create from chat are switched off'), m);
+    assert.match(r.text, /Nothing was sent or created/);
+  }
+});
+test('legacy path: other writes still reach the normal (not-connected) path, so the block is narrow', localOnly, async () => {
+  const r = await chat(S.base, { messages: [{ role: 'user', content: planMsg('add a todoist task: buy milk', { action: 'todoist_add_task', args: { content: 'buy milk' } }) }], model: 'groq:openai/gpt-oss-20b' });
+  assert.equal(r.status, 200); assert.match(r.text, /Todoist is not connected/); assert.doesNotMatch(r.text, /actions that post, send or create from chat are switched off/);
 });
