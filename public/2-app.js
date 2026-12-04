@@ -112,7 +112,7 @@ async function submit(text){text=(text||'').trim();if(busy||!text)return;if(!cur
 function greet(){const h=new Date().getHours();const nm=window.__uname?(', '+window.__uname):'';return h<5?'Late night'+nm+'? Ready when you are.':h<12?'Good morning'+nm+'. What are we working on?':h<17?'Good afternoon'+nm+'. Ready to dive in?':'Good evening'+nm+'. What is on your mind?'}
 function popClose(){document.querySelectorAll('.pop').forEach(p=>p.remove())}
 document.addEventListener('click',e=>{if(!e.target.closest('.pop'))popClose()},true);
-function popAt(btn,rows,up){popClose();const p=document.createElement('div');p.className='pop'+(btn&&btn.id==='plus'?' lgpop':'');p.innerHTML=rows.map((r,i)=>r==='-'?'<hr>':`<button data-i="${i}" class="${r.red?'red':''}">${r.ic?`<svg class="i"><use href="#i-${r.ic}"/></svg>`:''}<span>${r.t}</span>${r.k?`<em>${r.k}</em>`:''}</button>`).join('');document.body.appendChild(p);
+function popAt(btn,rows,up){popClose();const p=document.createElement('div');p.className='pop'+(btn&&(btn.id==='plus'||(btn.classList&&btn.classList.contains('h1'))||(btn.hasAttribute&&btn.hasAttribute('data-menu')))?' lgpop':'');p.innerHTML=rows.map((r,i)=>r==='-'?'<hr>':`<button data-i="${i}" class="${r.red?'red':''}">${r.ic?`<svg class="i"><use href="#i-${r.ic}"/></svg>`:''}<span>${r.t}</span>${r.k?`<em>${r.k}</em>`:''}</button>`).join('');document.body.appendChild(p);
   const b=btn.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;p.style.left=Math.max(8,Math.min(innerWidth-w-8,b.left))+'px';p.style.top=(up?Math.max(8,b.top-h-8):Math.min(innerHeight-h-8,b.bottom+6))+'px';
   p.onclick=e=>{const x=e.target.closest('button');if(!x)return;const r=rows[+x.dataset.i];popClose();r.f&&r.f()}}
 function chatMenu(btn){const id=btn.dataset.menu;const c=chats.find(x=>x.id===id);if(!c)return;
@@ -381,6 +381,49 @@ window.openSettings=async function(sec){sec=sec||'General';history.replaceState(
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sp.hidden)sp.hidden=true});
 const oldGreet=greet;greet=function(){if(S().gname===false){const h=new Date().getHours();return h<5?'Still up?':h<12?'Good morning. What is on your mind?':h<18?'Good afternoon. What is on your mind?':'Good evening. What is on your mind?'}return oldGreet()};
 $('#plus').onclick=e=>popAt(e.currentTarget,[{t:'Connections',ic:'spark',f:()=>connSheet()},{t:'GitHub',ic:'github',f:()=>ghSheet()},{t:'Scheduled tasks',ic:'clock',f:()=>tasksSheet()},{t:'Memory',ic:'brain',f:()=>memSheet()},{t:'Search chats',ic:'search',f:searchModal},'-',{t:'Settings',ic:'gear',f:()=>openSettings('General')}],true);
+
+/* ---- history: Pinned / Chats sections, long-press glass menu, glass confirm + rename dialogs ---- */
+(function(){
+  function hrow(c){return `<div class="h1${c===cur?' on':''}" data-id="${c.id}"><span>${esc(c.title)}</span><button data-menu="${c.id}" aria-label="Chat options" class="dots3">&#8943;</button></div>`}
+  renderHist=function(){
+    const L=chats.filter(c=>!c.arch);const P=L.filter(c=>c.pin),R=L.filter(c=>!c.pin);
+    $('#hist').innerHTML=L.length?((P.length?'<div class="hsec">Pinned</div>'+P.map(hrow).join(''):'')+'<div class="hsec">Chats</div>'+R.map(hrow).join('')):'<div class="hint" style="padding:8px 10px">No chats yet. Start one below.</div>'};
+  function dlg(o){
+    const old=document.querySelector('.lgd-scrim');if(old)old.remove();
+    const s=document.createElement('div');s.className='lgd-scrim';
+    s.innerHTML=`<div class="lgd${o.input!=null?' lgd-rn':''}" role="dialog" aria-modal="true" aria-labelledby="lgd-t"><h2 id="lgd-t">${esc(o.title)}</h2>${o.text?`<p>${esc(o.text)}</p>`:''}${o.input!=null?`<fieldset class="lgd-f"><legend>New name</legend><input id="lgd-in" maxlength="80" autocomplete="off" spellcheck="false" aria-label="New name"></fieldset>`:''}<div class="lgd-b"><button type="button" class="lgd-ok">${esc(o.ok)}</button><button type="button" class="lgd-no">Cancel</button></div></div>`;
+    document.body.appendChild(s);
+    const ok=s.querySelector('.lgd-ok'),no=s.querySelector('.lgd-no'),inp=s.querySelector('#lgd-in');
+    const close=()=>{s.remove();document.removeEventListener('keydown',kd,true)};
+    const go=()=>{if(ok.disabled)return;const v=inp?inp.value.trim():null;close();o.run(v)};
+    function kd(e){if(e.key==='Escape'){e.preventDefault();close()}else if(e.key==='Enter'&&inp&&document.activeElement===inp){e.preventDefault();go()}else if(e.key==='Tab'){const f=[...s.querySelectorAll('input,button:not(:disabled)')];if(!f.length)return;const i=f.indexOf(document.activeElement);e.preventDefault();f[(i+(e.shiftKey?-1:1)+f.length)%f.length].focus()}}
+    document.addEventListener('keydown',kd,true);
+    ok.onclick=go;no.onclick=close;s.addEventListener('mousedown',e=>{if(e.target===s)close()});
+    if(inp){inp.value=o.input;const chk=()=>{ok.disabled=!inp.value.trim()||inp.value.trim()===o.input};inp.oninput=chk;chk();setTimeout(()=>{inp.focus();inp.select()},30)}else setTimeout(()=>ok.focus(),30);
+  }
+  let lastOpen=0;
+  function menuFor(c,row){
+    lastOpen=Date.now();const id=c.id;
+    popAt(row,[{t:c.pin?'Unpin':'Pin',ic:'pin',f:()=>{c.pin=!c.pin;save();renderHist()}},
+      {t:'Rename',ic:'edit',f:()=>dlg({title:'Rename chat',input:c.title,ok:'Rename',run:v=>{if(v){c.title=v.slice(0,80);c.titleLocked=true;save();renderHist()}}})},
+      {t:'Copy chat',ic:'share',f:()=>{copyTxt(c.m.map(m=>(m.role==='user'?'You: ':'DAX: ')+m.content).join('\n\n'));toast('Chat copied')}},
+      {t:'Archive',ic:'arch',f:()=>dlg({title:'Archive chat',text:'Are you sure you want to archive this chat? You can view archived chats in Settings.',ok:'Archive',run:()=>{c.arch=true;if(cur&&cur.id===id){cur=chats.find(x=>!x.arch)||null;if(!cur)newChat()}save();renderAll();toast('Archived')}})},'-',
+      {t:'Delete',ic:'trash',red:1,f:()=>dlg({title:'Delete chat',text:'This chat will be deleted for good. This cannot be undone.',ok:'Delete',run:()=>{chats=chats.filter(x=>x.id!==id);if(cur&&cur.id===id)cur=chats.find(x=>!x.arch)||null;save();renderAll()}})}]);
+    const p=document.querySelector('.pop');if(!p||!row.getBoundingClientRect)return;const b=row.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;
+    p.style.left=Math.max(8,Math.min(innerWidth-w-8,b.left+28))+'px';
+    if(b.bottom+4+h<=innerHeight-8){p.style.top=(b.bottom+4)+'px';p.style.transformOrigin='top left'}else{p.style.top=Math.max(8,b.top-h-4)+'px';p.style.transformOrigin='bottom left'}
+  }
+  chatMenu=function(btn){const row=btn.closest&&btn.closest('.h1')||btn;const c=chats.find(x=>x.id===(btn.dataset.menu||row.dataset.id));if(c)menuFor(c,row)};
+  const H=document.getElementById('hist');let tm=0,sx=0,sy=0,swallow=0;
+  function openRow(row){const c=chats.find(x=>x.id===row.dataset.id);if(!c)return;if(Date.now()-lastOpen<700)return;swallow=Date.now();try{navigator.vibrate&&navigator.vibrate(8)}catch(e){}menuFor(c,row)}
+  H.addEventListener('pointerdown',e=>{const row=e.target.closest('.h1');if(!row||e.target.closest('[data-menu]')||e.pointerType==='mouse')return;sx=e.clientX;sy=e.clientY;clearTimeout(tm);tm=setTimeout(()=>openRow(row),480)});
+  H.addEventListener('pointermove',e=>{if(tm&&Math.hypot(e.clientX-sx,e.clientY-sy)>9){clearTimeout(tm);tm=0}});
+  ['pointerup','pointercancel','pointerleave'].forEach(t=>H.addEventListener(t,()=>{clearTimeout(tm);tm=0}));
+  H.addEventListener('scroll',()=>{clearTimeout(tm);tm=0},{passive:true});
+  H.addEventListener('contextmenu',e=>{const row=e.target.closest('.h1');if(!row)return;e.preventDefault();openRow(row)});
+  H.addEventListener('click',e=>{if(Date.now()-swallow<900){e.stopPropagation();e.preventDefault();swallow=0}},true);
+  renderHist();
+})();
 renderHist();renderAll();
 })();
 
