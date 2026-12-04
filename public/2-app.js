@@ -513,6 +513,9 @@ $('#plus').onclick=e=>popAt(e.currentTarget,[{t:'Connections',ic:'spark',f:()=>c
   connSheet=function(){stack=[];show();push(home)};
   connDetail=function(k){show();stack=[];push(home);push(()=>detail(k))};
 })();
+
+/* Settings > Plugins opens the new Plugins screen directly (plg-os) */
+(function(){const o=window.openSettings;if(typeof o!=='function')return;window.openSettings=function(sec){if(sec==='Connections'){try{const sp=document.getElementById('sp')||document.getElementById('settings');if(sp)sp.hidden=true}catch(e){}if(typeof drawer==='function')drawer(false);return connSheet()}return o.apply(this,arguments)}})();
 renderHist();renderAll();
 })();
 
