@@ -133,13 +133,13 @@ test('concurrent saves (local map): 20 users connect at once, all 20 are kept in
     assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(S.dataDir, 'conn_tokens.json'), 'utf8'))).length, 20);
   } finally { await S.stop(); }
 });
-test('concurrent saves (Redis): after 20 concurrent connects with reordered Redis replies, Redis holds all 20', { ...LOCAL, todo: 'KNOWN RISK: whole-blob SET is last-writer-wins; result below shows whether reordering loses users' }, async () => {
+test('concurrent saves (Redis): after 20 concurrent connects with reordered Redis replies, Redis holds all 20', LOCAL, async () => {
   const sids = Array.from({ length: 20 }, newSid); const S = await boot({ env: { TEST_OK_HOSTS: 'api.todoist.com' }, redisDelay: c => (c[0] === 'SET' ? Math.floor(Math.random() * 120) : 0) }); try {
     await Promise.all(sids.map(s => jpost(S, '/api/conn/token', s, { service: 'todoist', token: hex40() }))); await sleep(600);
     const n = Object.keys(JSON.parse(S.redis.kv.get('dax:conn_tokens') || '{}')).length; assert.equal(n, 20, 'Redis blob kept ' + n + '/20 users');
   } finally { await S.stop(); }
 });
-test('boot race: a save that happens before the first Redis load finishes must not erase other users already in Redis', { ...LOCAL, todo: 'KNOWN RISK (suspected, see result): save() can SET before the initial GET returns' }, async () => {
+test('boot race: a save that happens before the first Redis load finishes must not erase other users already in Redis', LOCAL, async () => {
   const X = newSid(), Y = newSid(); const seed = JSON.stringify(connBlob([[X, 'todoist', { u: null, access: hex40(), label: 'X-todoist' }]], TKEY));
   const S = await boot({ env: { TEST_OK_HOSTS: 'api.todoist.com' }, redisSeed: { 'dax:conn_tokens': seed }, redisDelay: c => (c[0] === 'GET' ? 1500 : 0) }); try {
     const r = await (await jpost(S, '/api/conn/token', Y, { service: 'todoist', token: hex40() })).json(); assert.equal(r.ok, true);
