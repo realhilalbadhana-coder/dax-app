@@ -46,6 +46,7 @@ Findings (reproducible, from code):
 2. One generic WRITE_SCHEMA for all write tools; the model must guess per-action fields (raindrop needs url; monday needs name+board; trello_move_card needs card+list). Phase 3: a schema per write action.
 3. No result verification: write handlers return a success string; nothing re-reads the created object (boss rule 12). Phase 3: verify where the API allows it.
 4. Test coverage per connector: only todoist (read), the 4 blocked writes, plus mentions for google services, trello, render and ics. Most read handlers and all 17 allowed write handlers have no per-service test. Phase 3: a fake-host test per connector.
+Improvements made during the audit night (committed): request_tools accepts non-exact names via the same scoring (real-model finding: the model asked for "todoist" instead of "todoist_read" and got nothing); offering is service-family based with light stemming (real-model finding: "tasks" matched nothing and only the write tool of a service could be offered without its read tool).
 5. Write success strings are Hinglish ("task bana", "ho gayi"). The chat is intentionally Hinglish while UI text must be English. Keep or change: product decision needed.
 6. Public sources holidays and translate are shipped dormant; translate documents its privacy limit. OK.
 
