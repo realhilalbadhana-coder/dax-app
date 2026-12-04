@@ -222,6 +222,18 @@ test('P2 request_tools: model pulls an extra tool, it appears on the next call a
   } finally { await S.stop(); }
 });
 
+test('P2 request_tools with a non-exact name (model says "todoist"): scoring fallback offers the matching tools', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    const r = await B.chat(S, 'hello there @@step0=[{"name":"request_tools","args":{"names":["todo\\u0069st"]}}] @@step1=[{"name":"todo\\u0069st_read","args":{}}] @@say=Got it.');
+    assert.equal(r.status, 200);
+    assert.equal(r.text, 'Got it.');
+    assert.ok(names(S.calls[1]).includes('todoist_read'), 'offered after request_tools with a non-exact name: ' + names(S.calls[1]).join(','));
+    assert.equal(started(r).length, 1, 'todoist_read really ran');
+  } finally { await S.stop(); }
+});
+
 test('P2 429: Groq 429 twice then OK -> bounded retry succeeds, real answer, no fabricated text', LOCAL, async () => {
   const S = await boot({ env: P2 }); try {
     const B = new Browser(sid());
