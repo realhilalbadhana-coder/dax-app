@@ -234,6 +234,19 @@ test('P2 request_tools with a non-exact name (model says "todoist"): scoring fal
   } finally { await S.stop(); }
 });
 
+test('P2 offering is service-family aware: "tasks" offers the todoist read AND write tools (stemming), unrelated services stay out', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    await B.connect(S, 'slack', 'xoxb-1');
+    const r = await B.chat(S, 'check what tasks I have due');
+    assert.equal(r.status, 200);
+    const n = names(S.calls[0]);
+    assert.ok(n.includes('todoist_read') && n.includes('todoist_add_task'), 'whole todoist family offered: ' + n.join(','));
+    assert.ok(!n.some(x => x.startsWith('slack')), 'unrelated service not offered');
+  } finally { await S.stop(); }
+});
+
 test('P2 429: Groq 429 twice then OK -> bounded retry succeeds, real answer, no fabricated text', LOCAL, async () => {
   const S = await boot({ env: P2 }); try {
     const B = new Browser(sid());
