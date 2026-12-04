@@ -83,25 +83,44 @@ let mem = null;
 const RB = Math.max(20, +process.env.DAX_REDIS_RETRY_BASE_MS || 1000);
 const backoff = n => Math.min(60000, RB * 2 ** Math.min(n, 6)) * (0.8 + Math.random() * 0.4);
 const rcall = (a, ms) => fetch(RU, { method: 'POST', headers: { authorization: 'Bearer ' + RT, 'content-type': 'application/json' }, body: JSON.stringify(a), signal: AbortSignal.timeout(ms || 3000) }).then(r => r.json()).then(j => { if (j && j.error) throw new Error(String(j.error).slice(0, 80)); return j; });
-const load = () => { if (mem) return mem; try { mem = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { mem = {}; } return mem; };
+const load = () => { if (mem) return mem; try { mem = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { mem = {}; } for (const [k, tb] of tomb) if (mem[k] && !newer(mem[k], tb)) delete mem[k]; return mem; }; // a stale local file never resurrects a disconnected token
 const writeLocal = o => { try { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE, JSON.stringify(o), { mode: 0o600 }); } catch {} };
 let hydrated = !(RU && RT), hyTry = 0, wTry = 0, inflight = false, wantPush = false, retryTimer = null;
-const tomb = new Set();
+// Pending disconnects ("tombstones"): key -> {at, v} of the disconnect (at = wall-clock time, v = same-millisecond order; see below). Kept in memory, on local disk (survives a process restart) and in an encrypted cookie in the
+// user's own browser (survives a wiped disk). Applied to the MERGE of Redis and local data at hydration (and when the local file is read); dropped once a Redis write
+// without the token has succeeded. LIMIT: the cookie (dxd_<service>) expires after DEL_COOKIE_DAYS = 30 days. If the disk was wiped and Redis stayed unreachable for
+// longer than that, or the browser never returned, nothing remembers the deletion and the old Redis token returns; the user then has to disconnect again. See docs/TOKEN-STORE.md.
+const DEL_COOKIE_DAYS = 30;
+// Ordering: records and tombstones carry {at, v}. at is the wall-clock time; v is a per-process strictly increasing counter that orders events
+// inside one millisecond (a same-millisecond reconnect after a disconnect always has the higher v and is never deleted by the tombstone).
+// newer(a, b) compares (at, v) lexicographically; a missing v (data stored before this field existed) compares as -1, so old data still
+// compares by time alone. A record survives a tombstone only when strictly newer; an exact (at, v) tie goes to the disconnect. v resets on
+// restart, so events in different processes order by at (two restarts inside one millisecond are not realistic). Single instance only:
+// concurrent writers in two processes would need a shared counter. DAX_TEST_NOW_MS fixes the clock; it exists for tests only.
+let vseq = 0; const nextV = () => ++vseq;
+const NOW = () => { const f = +process.env.DAX_TEST_NOW_MS || 0; return f > 0 ? f : Date.now(); };
+const newer = (a, b) => { const aa = a && typeof a.at === 'number' ? a.at : 0, ba = b && typeof b.at === 'number' ? b.at : 0; if (aa !== ba) return aa > ba; const av = a && typeof a.v === 'number' ? a.v : -1, bv = b && typeof b.v === 'number' ? b.v : -1; return av > bv; };
+const TFILE = path.join(DATA, 'conn_tombs.json'), tomb = new Map();
+try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(TFILE, 'utf8')))) { const tb = typeof v === 'number' ? { at: v } : (v && typeof v.at === 'number' ? v : null); if (tb) tomb.set(k, tb); } } catch {} // old files hold key -> time, new files key -> {at, v}
+const saveTomb = () => { try { if (tomb.size) { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(TFILE, JSON.stringify(Object.fromEntries(tomb)), { mode: 0o600 }); } else fs.rmSync(TFILE, { force: true }); } catch {} };
 function pushRemote() {
-  if (!(RU && RT)) return; wantPush = true; if (!hydrated || inflight) return;
-  inflight = true; wantPush = false;
-  rcall(['SET', 'dax:conn_tokens', JSON.stringify(mem)]).then(() => { wTry = 0; }).catch(e => {
+  if (!(RU && RT)) { if (tomb.size) { tomb.clear(); saveTomb(); } return; } wantPush = true; if (!hydrated || inflight) return;
+  inflight = true; wantPush = false; const gone = [...tomb.keys()].filter(k => !(k in mem)); // deletions this SET carries
+  rcall(['SET', 'dax:conn_tokens', JSON.stringify(mem)]).then(() => { wTry = 0; let ch = false; for (const k of gone) if (!(k in mem) && tomb.delete(k)) ch = true; if (ch) saveTomb(); }).catch(e => {
     wantPush = true; console.log('conn token store save failed (will retry):', e.message);
     if (!retryTimer) { retryTimer = setTimeout(() => { retryTimer = null; pushRemote(); }, backoff(++wTry)); retryTimer.unref && retryTimer.unref(); }
   }).finally(() => { inflight = false; if (wantPush && !retryTimer) pushRemote(); });
 }
-const save = o => { for (const k of Object.keys(o)) tomb.delete(k); mem = o; writeLocal(o); pushRemote(); };
+const save = o => { let ch = false; for (const [k, tb] of [...tomb]) if (o[k] && newer(o[k], tb)) { tomb.delete(k); ch = true; } if (ch) saveTomb(); mem = o; writeLocal(o); pushRemote(); };
 async function hydrateRemote() {
   try {
     const j = await rcall(['GET', 'dax:conn_tokens'], 8000); const remote = j && j.result ? JSON.parse(j.result) : {};
     if (!remote || typeof remote !== 'object' || Array.isArray(remote)) throw new Error('stored token blob is not an object');
-    for (const k of tomb) delete remote[k];
-    mem = Object.assign(remote, load()); hydrated = true; hyTry = 0; if (Object.keys(mem).length) writeLocal(mem); if (wantPush) pushRemote();
+    const local = load(); let ch = false;
+    for (const [k, r] of Object.entries(local)) if (!remote[k] || newer(r, remote[k])) { remote[k] = r; ch = true; } // per key the NEWER of Redis and local wins: a stale local file can never overwrite a newer Redis token
+    mem = remote;
+    let dropped = false; for (const [k, tb] of tomb) if (mem[k] && !newer(mem[k], tb)) { delete mem[k]; dropped = true; } // pending disconnects are applied AFTER the merge, so a stale local token cannot come back either
+    hydrated = true; hyTry = 0; if (Object.keys(mem).length) writeLocal(mem); if (wantPush || dropped || ch) pushRemote(); // ch: local had newer data, so Redis is brought up to date
   } catch (e) { console.log('conn token store load failed (attempt ' + (++hyTry) + '; Redis writes held until a load succeeds):', e.message); const t = setTimeout(hydrateRemote, backoff(hyTry)); t.unref && t.unref(); }
 }
 if (RU && RT) hydrateRemote();
@@ -113,12 +132,25 @@ const rd = st => { try { return JSON.parse(dec(Buffer.from(String(st).replace(/-
 const state = { get: st => rd(st), delete() {} }; // stateless: state is an encrypted blob, survives Render restarts
 const ck = req => Object.fromEntries(String(req.headers.cookie || '').split(/;\s*/).filter(Boolean).map(x => { const i = x.indexOf('='); return [x.slice(0, i), x.slice(i + 1)]; }));
 const uidOf = sid => String(sid || '').startsWith('au_') ? String(sid).slice(3) : null;
-function hydrate(req, sid) { try { const cur = uidOf(sid); const c = ck(req); const names = new Set(Object.keys(c).filter(k => k.startsWith('dxt_')).map(k => k.slice(4).split('.')[0])); for (const svc of names) { if (!P[svc] || tok(sid, svc)) continue; let v = ''; for (let i = 0; c['dxt_' + svc + '.' + i] !== undefined; i++) v += c['dxt_' + svc + '.' + i]; if (!v) continue; const t = dec(decodeURIComponent(v)); if (t) { const o = JSON.parse(t); if ((o.u || null) !== cur) continue; put(sid, svc, o); } } } catch {} }
+function applyDelCookies(req, sid) {
+  try {
+    if (!KEY) return; const c = ck(req);
+    for (const svc of Object.keys(P)) {
+      const v = c['dxd_' + svc]; if (!v) continue; const o = JSON.parse(dec(decodeURIComponent(v)) || 'null'), k = sh(sid) + ':' + svc;
+      if (!o || o.k !== k || typeof o.at !== 'number') continue; // must be our own cookie, for THIS session and service
+      const ob = { at: o.at }; if (typeof o.v === 'number') ob.v = o.v; // cookies written before v existed still compare by time
+      const all = load(), cur = all[k];
+      if (cur && !newer(cur, ob)) { const ex = tomb.get(k); if (!ex || newer(ob, ex)) { tomb.set(k, ob); saveTomb(); } delete all[k]; save(all); } // a NEWER connection is never deleted by an old cookie
+      else if (!hydrated && !cur && !tomb.has(k)) { tomb.set(k, ob); saveTomb(); }
+    }
+  } catch {}
+}
+function hydrate(req, sid) { applyDelCookies(req, sid); try { const cur = uidOf(sid); const c = ck(req); const names = new Set(Object.keys(c).filter(k => k.startsWith('dxt_')).map(k => k.slice(4).split('.')[0])); for (const svc of names) { if (!P[svc] || tok(sid, svc) || tomb.has(sh(sid) + ':' + svc)) continue; let v = ''; for (let i = 0; c['dxt_' + svc + '.' + i] !== undefined; i++) v += c['dxt_' + svc + '.' + i]; if (!v) continue; const t = dec(decodeURIComponent(v)); if (t) { const o = JSON.parse(t); if ((o.u || null) !== cur) continue; put(sid, svc, o); } } } catch {} }
 const clearConnCookies = res => { try { let prev = [].concat(res.getHeader('set-cookie') || []); for (const svc of Object.keys(P)) for (let i = 0; i < 8; i++) prev.push('dxt_' + svc + '.' + i + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'); res.setHeader('set-cookie', prev); } catch {} };
 const setck = (res, svc, val) => { let prev = [].concat(res.getHeader('set-cookie') || []); const enc2 = val ? encodeURIComponent(val) : ''; const chunks = []; for (let i = 0; i < enc2.length; i += 3000) chunks.push(enc2.slice(i, i + 3000)); const flags = '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='; for (let i = 0; i < 8; i++) { if (i < chunks.length) prev.push('dxt_' + svc + '.' + i + '=' + chunks[i] + flags + 31536000); else if (!val || i < 8) prev.push('dxt_' + svc + '.' + i + '=' + flags + 0); } res.setHeader('set-cookie', prev); };
 const configured = s => { const p = P[s]; return !!(p && (p.tokenType || (E(p.id) && (p.pub || E(p.sec))))); };
 const tok = (sid, svc) => { const r = load()[sh(sid) + ':' + svc]; if (!r) return null; const t = dec(r.t); return t ? { ...JSON.parse(t), at: r.at } : null; };
-const put = (sid, svc, obj) => { const all = load(); all[sh(sid) + ':' + svc] = { t: enc(JSON.stringify(obj)), at: Date.now() }; save(all); };
+const put = (sid, svc, obj) => { const all = load(); all[sh(sid) + ':' + svc] = { t: enc(JSON.stringify(obj)), at: NOW(), v: nextV() }; save(all); };
 const base = req => process.env.PUBLIC_URL || ((req.headers['x-forwarded-proto'] || 'https') + '://' + req.headers.host);
 const page = (res, msg, ok, retry, ext) => { if (ext) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:Georgia,serif;background:#faf9f5;color:#1c1b19;text-align:center;padding:60px 24px"><h2>' + msg + '</h2><p>' + (ok ? 'Go back to the DAX app. The connection will show up there automatically.' : '') + '</p>'); } res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end('<meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:Georgia,serif;background:#faf9f5;color:#1c1b19;text-align:center;padding:60px 24px"><h2>' + msg + '</h2><p>' + (!ok && retry ? '<a href="' + retry + '" style="color:#c15f3c;margin-right:18px">Try again</a>' : '') + '<a href="/?conn=' + (ok ? 'ok' : 'fail') + '" style="color:#c15f3c">Back to DAX</a></p><script>' + (ok ? 'setTimeout(function(){location.replace("/?conn=ok")},900)' : (retry ? 'try{if(!sessionStorage.dxr){sessionStorage.dxr=1;setTimeout(function(){location.replace(' + JSON.stringify(retry) + ')},1200)}else{sessionStorage.removeItem("dxr")}}catch(e){}' : '')) + '</script>'); };
 const b64u = b => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -128,7 +160,7 @@ async function handle(req, res, sid, body) {
   const json = (c, o) => (res.writeHead(c, { 'content-type': 'application/json' }), res.end(JSON.stringify(o)));
   if (url === '/api/conn/handoff') { const s = qs.get('svc') || ''; if (P[s] && P[s].tokenType) return json(200, { tokenType: true, name: P[s].name }); const blob = mk({ hand: 1, sid, exp: Date.now() + 10 * 60 * 1000 }); const b = base(req); const u = s === 'github' ? b + '/api/gh/oauth/start?c=' + blob : s === 'githubw' ? b + '/api/gh/oauth/start?write=1&c=' + blob : P[s] ? b + '/auth/' + s + '/start?c=' + blob : null; return u ? json(200, { url: u }) : json(404, { error: 'unknown service' }); }
   if (url === '/api/conn/status') { const o = {}; const c0 = ck(req); for (const s of Object.keys(P)) { const t = tok(sid, s); if (t && c0['dxt_' + s + '.0'] === undefined) { try { const { at, ...t2 } = t; let full = enc(JSON.stringify(t2)); if (full.length > 2400 && t2.refresh) full = enc(JSON.stringify({ u: t2.u || null, access: '', refresh: t2.refresh, iid: t2.iid, exp: 1, label: t2.label })); if (full.length <= 12000) setck(res, s, full); } catch {} } o[s] = { name: P[s].name, configured: configured(s), connected: !!t }; if (P[s].tokenType) o[s].tokenType = true; if (t && t.label) o[s].label = t.label; } try { for (const x of require('./conn2').list()) o[x.service] = x; } catch {} return json(200, o); }
-  if (url === '/api/conn/disconnect') { let s = ''; try { s = JSON.parse(body || '{}').service; } catch {} if (P[s]) { const all = load(), k9 = sh(sid) + ':' + s; delete all[k9]; tomb.add(k9); save(all); setck(res, s, ''); } return json(200, { ok: true }); }
+  if (url === '/api/conn/disconnect') { let s = ''; try { s = JSON.parse(body || '{}').service; } catch {} if (P[s]) { const all = load(), k9 = sh(sid) + ':' + s, at9 = NOW(), v9 = nextV(); delete all[k9]; tomb.set(k9, { at: at9, v: v9 }); saveTomb(); save(all); setck(res, s, ''); try { res.setHeader('set-cookie', [].concat(res.getHeader('set-cookie') || [], 'dxd_' + s + '=' + encodeURIComponent(enc(JSON.stringify({ k: k9, at: at9, v: v9 }))) + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + DEL_COOKIE_DAYS * 86400)); } catch {} } return json(200, { ok: true }); }
   if (url === '/api/conn/token' && !KEY) return json(503, { error: 'Connections are switched off: server key is not configured.' });
   if (url === '/api/conn/token') { let s = '', tk = ''; try { const j = JSON.parse(body || '{}'); s = String(j.service || ''); tk = String(j.token || '').trim().slice(0, 600); } catch {} if (!(P[s] && P[s].tokenType) || !tk) return json(400, { error: 'bad' }); try { const lb = await TOKEN_CHECK[s](tk); if (!lb) return json(200, { ok: false }); const rec = { u: uidOf(sid), access: tk, label: lb }; put(sid, s, rec); dirty.set(sid + '|' + s, rec); setck(res, s, enc(JSON.stringify(rec))); return json(200, { ok: true }); } catch (e) { return json(200, { ok: false }); } }
   if (url === '/api/conn/health') return json(200, { ok: true, tokenKey: !!KEY, tokenStoreLoaded: hydrated, up: Math.round(process.uptime()), configured: Object.keys(P).filter(configured), refreshErr: lastErr });
