@@ -65,7 +65,7 @@ function fakeLlm(calls) {
     const msgs = j.messages || []; const last = [...msgs].reverse().find(m => m.role === 'user');
     const lastTxt = last ? (typeof last.content === 'string' ? last.content : JSON.stringify(last.content)) : '';
     let out;
-    if (j.response_format) out = '{"route":"chat","query":"","task":""}';
+    if (j.response_format) { const all = msgs.map(m => String(m.content)).join('\n'); const pm = all.match(/@@plan=(\{.*\})/); out = pm ? pm[1] : '{"route":"chat","query":"","task":""}'; }
     else if (/Reply with only: pong/i.test(lastTxt)) out = 'pong';
     else out = 'ECHO ' + msgs.filter(m => m.role === 'system').map(m => String(m.content)).join(' || ');
     if (!j.stream) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: out }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })); }
