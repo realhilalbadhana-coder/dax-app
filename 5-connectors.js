@@ -35,7 +35,10 @@ return {context,P,term};
 })();
 const crypto = require('crypto'), fs = require('fs'), path = require('path');
 const DATA = process.env.DATA_DIR || path.join(__dirname, 'data');
-const KEY = crypto.createHash('sha256').update(process.env.TOKEN_KEY || 'dev-only-key').digest();
+// Fail closed: with no usable TOKEN_KEY (missing or under 16 chars) connector tokens are neither stored nor read. Chat is unaffected.
+const TK = String(process.env.TOKEN_KEY || ''), TK_OK = TK.length >= 16 && TK !== 'dev-only-key';
+if (!TK_OK) console.log('TOKEN_KEY is missing or too short: connector token storage is disabled (fail closed).');
+const KEY = TK_OK ? crypto.createHash('sha256').update(TK).digest() : null;
 const FILE = path.join(DATA, 'conn_tokens.json');
 const E = n => process.env[n] || '';
 const P = {
@@ -79,7 +82,7 @@ const load = () => { if (mem) return mem; try { mem = JSON.parse(fs.readFileSync
 const save = o => { mem = o; try { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE, JSON.stringify(o), { mode: 0o600 }); } catch {} if (RU && RT) rcall(['SET', 'dax:conn_tokens', JSON.stringify(o)]).catch(e => console.log('conn token store save failed:', e.message)); };
 if (RU && RT) (async () => { try { const j = await rcall(['GET', 'dax:conn_tokens']); if (j && j.result) { const remote = JSON.parse(j.result); mem = Object.assign(remote, mem || {}); try { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE, JSON.stringify(mem), { mode: 0o600 }); } catch {} } } catch (e) { console.log('conn token store load failed:', e.message); } })();
 const sh = s => crypto.createHash('sha256').update(s).digest('hex');
-const enc = t => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', KEY, iv); const e = Buffer.concat([c.update(t, 'utf8'), c.final()]); return [iv, c.getAuthTag(), e].map(b => b.toString('base64')).join('.'); };
+const enc = t => { if (!KEY) throw new Error('TOKEN_KEY not configured'); const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', KEY, iv); const e = Buffer.concat([c.update(t, 'utf8'), c.final()]); return [iv, c.getAuthTag(), e].map(b => b.toString('base64')).join('.'); };
 const dec = s => { try { const [iv, tag, e] = s.split('.').map(x => Buffer.from(x, 'base64')); const d = crypto.createDecipheriv('aes-256-gcm', KEY, iv); d.setAuthTag(tag); return Buffer.concat([d.update(e), d.final()]).toString('utf8'); } catch { return null; } };
 const mk = rec => b64u(Buffer.from(enc(JSON.stringify(rec))));
 const rd = st => { try { return JSON.parse(dec(Buffer.from(String(st).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString())); } catch { return null; } };
@@ -102,8 +105,9 @@ async function handle(req, res, sid, body) {
   if (url === '/api/conn/handoff') { const s = qs.get('svc') || ''; if (P[s] && P[s].tokenType) return json(200, { tokenType: true, name: P[s].name }); const blob = mk({ hand: 1, sid, exp: Date.now() + 10 * 60 * 1000 }); const b = base(req); const u = s === 'github' ? b + '/api/gh/oauth/start?c=' + blob : s === 'githubw' ? b + '/api/gh/oauth/start?write=1&c=' + blob : P[s] ? b + '/auth/' + s + '/start?c=' + blob : null; return u ? json(200, { url: u }) : json(404, { error: 'unknown service' }); }
   if (url === '/api/conn/status') { const o = {}; const c0 = ck(req); for (const s of Object.keys(P)) { const t = tok(sid, s); if (t && c0['dxt_' + s + '.0'] === undefined) { try { const { at, ...t2 } = t; let full = enc(JSON.stringify(t2)); if (full.length > 2400 && t2.refresh) full = enc(JSON.stringify({ u: t2.u || null, access: '', refresh: t2.refresh, iid: t2.iid, exp: 1, label: t2.label })); if (full.length <= 12000) setck(res, s, full); } catch {} } o[s] = { name: P[s].name, configured: configured(s), connected: !!t }; if (P[s].tokenType) o[s].tokenType = true; if (t && t.label) o[s].label = t.label; } try { for (const x of require('./conn2').list()) o[x.service] = x; } catch {} return json(200, o); }
   if (url === '/api/conn/disconnect') { let s = ''; try { s = JSON.parse(body || '{}').service; } catch {} if (P[s]) { const all = load(); delete all[sh(sid) + ':' + s]; save(all); setck(res, s, ''); } return json(200, { ok: true }); }
+  if (url === '/api/conn/token' && !KEY) return json(503, { error: 'Connections are switched off: server key is not configured.' });
   if (url === '/api/conn/token') { let s = '', tk = ''; try { const j = JSON.parse(body || '{}'); s = String(j.service || ''); tk = String(j.token || '').trim().slice(0, 600); } catch {} if (!(P[s] && P[s].tokenType) || !tk) return json(400, { error: 'bad' }); try { const lb = await TOKEN_CHECK[s](tk); if (!lb) return json(200, { ok: false }); const rec = { u: uidOf(sid), access: tk, label: lb }; put(sid, s, rec); dirty.set(sid + '|' + s, rec); setck(res, s, enc(JSON.stringify(rec))); return json(200, { ok: true }); } catch (e) { return json(200, { ok: false }); } }
-  if (url === '/api/conn/health') return json(200, { ok: true, up: Math.round(process.uptime()), configured: Object.keys(P).filter(configured), refreshErr: lastErr });
+  if (url === '/api/conn/health') return json(200, { ok: true, tokenKey: !!KEY, up: Math.round(process.uptime()), configured: Object.keys(P).filter(configured), refreshErr: lastErr });
   if (url === '/api/conn/refresh-test') { const sv = qs.get('svc') || ''; const t0 = P[sv] && tok(sid, sv); if (!t0) return json(200, { svc: sv, connected: false }); const t1 = await refresh(sid, sv, t0, true); return json(200, { svc: sv, refreshed: !!t1, err: lastErr[sv] || '' }); }
   const m = url.match(/^\/auth\/(\w+)\/(start|callback)$/); if (!m || !(P[m[1]] || (m[1] === 'google' && m[2] === 'callback'))) return json(404, { error: 'not found' });
   let [, svc, act] = m; if (svc === 'google') { const r0 = state.get(qs.get('state') || ''); if (r0 && P[r0.svc]) svc = r0.svc; else return page(res, 'Connect failed or expired. Go back and try again.', false); }
