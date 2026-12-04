@@ -117,7 +117,8 @@ async function orCall(messages, tools) {
 // plus any tool already used earlier in this turn. If nothing scores, only web_search + request_tools are offered and
 // the model can ask for more with request_tools. A tool the model calls that was not offered is rejected, not run.
 const STOP = new Set('about after again also because could would should there their these those which while where what when your with from that this have been into over just like make please read data user account recent items public source'.split(' '));
-function words(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w.length >= 3); }
+// simple plural stemming (scoring only): "tasks" -> "task", so morphological variants still match
+function words(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').map(w => w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w).filter(w => w.length >= 3); }
 function scoreTools(text, tools) {
   const msg = new Set(words(text)), arr = [...msg];
   const hit = w => msg.has(w) || (w.length >= 5 && arr.some(x => x.length >= 5 && (x.startsWith(w) || w.startsWith(x))));
@@ -204,8 +205,21 @@ async function handleChat(o) {
   if (!lu) return false;
   const { tools: allTools, handlers } = buildRegistry(sid);
   const byName = new Map(allTools.map(t => [t.function.name, t]));
+  // Offering is by service family: score every tool, then offer ALL tools of each service group whose best tool
+  // scored (a question about "tasks" offers todoist_read AND todoist_add_task, so the model picks read vs write).
+  // pub_/pub2_ sources stay individual tools. Total offered is capped.
+  const groupOf = n => (n.startsWith('pub_') || n.startsWith('pub2_')) ? n : n.split('_')[0];
+  const pickOffered = (text, max) => {
+    const sc = new Map(scoreTools(text, allTools).map(x => [x.name, x.score]));
+    const groups = new Map();
+    for (const t of allTools) { const n = t.function.name; if (n === 'web_search') continue; const g = groupOf(n), v = sc.get(n) || 0; if (v > (groups.get(g) || 0)) groups.set(g, v); }
+    const ranked = [...groups.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const out = [];
+    for (const [g] of ranked) { for (const t of allTools) { const n = t.function.name; if (groupOf(n) === g && out.length < max && !out.includes(n)) out.push(n); } if (out.length >= max) break; }
+    return out;
+  };
   const offered = new Set(['web_search']);
-  for (const sc of scoreTools(lu.content, allTools).slice(0, OFFER_MAX)) offered.add(sc.name);
+  for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
   const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL];
   let mem = []; try { if (!(await D.memOff(uid))) mem = await D.memGet(uid); } catch {}
   let hc = { recent: null, summary: '', recall: '', n: 0 };
@@ -322,7 +336,7 @@ async function handleChat(o) {
         for (const n of (Array.isArray(args.names) ? args.names : []).slice(0, REQUEST_MAX)) { if (byName.has(String(n)) && String(n) !== 'request_tools') add.push(String(n)); else missed.push(String(n)); }
         // a name that is not exact (the model often says "todoist" instead of "todoist_read") is scored like a need
         const needTxt = [args.need || '', ...missed].join(' ').trim();
-        if (needTxt && add.length < REQUEST_MAX) for (const sc of scoreTools(needTxt, allTools)) { if (add.length >= REQUEST_MAX) break; if (!add.includes(sc.name)) add.push(sc.name); }
+        if (needTxt && add.length < REQUEST_MAX) for (const n of pickOffered(needTxt, REQUEST_MAX)) { if (add.length >= REQUEST_MAX) break; if (!add.includes(n)) add.push(n); }
         for (const n of add) offered.add(n);
         await audit(uid, { t: Date.now(), kind: 'tool', action: 'request_tools', ok: 'done', added: add.join(',').slice(0, 200) });
         loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: add.length ? 'Now available: ' + add.join(', ') + '. Call the one you need.' : 'No matching tools exist. Answer with what you have and say what you could not check.' });
