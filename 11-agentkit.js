@@ -318,8 +318,11 @@ async function handleChat(o) {
       if (tc.function.name === 'request_tools') {
         toolRuns++;
         const add = [];
-        for (const n of (Array.isArray(args.names) ? args.names : []).slice(0, REQUEST_MAX)) if (byName.has(String(n)) && String(n) !== 'request_tools') add.push(String(n));
-        if (args.need && add.length < REQUEST_MAX) for (const sc of scoreTools(String(args.need), allTools)) { if (add.length >= REQUEST_MAX) break; if (!add.includes(sc.name)) add.push(sc.name); }
+        const missed = [];
+        for (const n of (Array.isArray(args.names) ? args.names : []).slice(0, REQUEST_MAX)) { if (byName.has(String(n)) && String(n) !== 'request_tools') add.push(String(n)); else missed.push(String(n)); }
+        // a name that is not exact (the model often says "todoist" instead of "todoist_read") is scored like a need
+        const needTxt = [args.need || '', ...missed].join(' ').trim();
+        if (needTxt && add.length < REQUEST_MAX) for (const sc of scoreTools(needTxt, allTools)) { if (add.length >= REQUEST_MAX) break; if (!add.includes(sc.name)) add.push(sc.name); }
         for (const n of add) offered.add(n);
         await audit(uid, { t: Date.now(), kind: 'tool', action: 'request_tools', ok: 'done', added: add.join(',').slice(0, 200) });
         loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: add.length ? 'Now available: ' + add.join(', ') + '. Call the one you need.' : 'No matching tools exist. Answer with what you have and say what you could not check.' });
