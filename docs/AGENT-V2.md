@@ -34,3 +34,7 @@ Unset `AGENT_V2` and redeploy, or redeploy `824bb35` from the Render events page
 ## Tests
 
 `tests/agent-v2.test.js` (9 tests): flag-off isolation, flag-on plain chat, pong contract, read-only multi-step chaining, write gating (no execution before confirm, single-use, cross-session rejection, cancel), blocked writes never offered/executed, bounds (6 calls / 10 runs), wall-clock timeout, confirm route gating. Mutation checks: removing the approval gate, the caps, or the block double-check each make the matching test fail. Run: `SRC=<built dir> node --test tests/agent-v2.test.js`.
+
+
+## Phase 2 additions (local branch, not deployed)
+Tool offering by relevance + `request_tools`, pacing and bounded 429 retry, optional OpenRouter fallback (`AGENTKIT_OR_FALLBACK=1`, default off). Details: `DAX-ARCHITECTURE.md`. Roadmap and status: `DAX-MASTER-ROADMAP.md`. Decisions: `DAX-DECISIONS.md`.
