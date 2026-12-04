@@ -112,7 +112,7 @@ async function submit(text){text=(text||'').trim();if(busy||!text)return;if(!cur
 function greet(){const h=new Date().getHours();const nm=window.__uname?(', '+window.__uname):'';return h<5?'Late night'+nm+'? Ready when you are.':h<12?'Good morning'+nm+'. What are we working on?':h<17?'Good afternoon'+nm+'. Ready to dive in?':'Good evening'+nm+'. What is on your mind?'}
 function popClose(){document.querySelectorAll('.pop').forEach(p=>p.remove())}
 document.addEventListener('click',e=>{if(!e.target.closest('.pop'))popClose()},true);
-function popAt(btn,rows,up){popClose();const p=document.createElement('div');p.className='pop';p.innerHTML=rows.map((r,i)=>r==='-'?'<hr>':`<button data-i="${i}" class="${r.red?'red':''}">${r.ic?`<svg class="i"><use href="#i-${r.ic}"/></svg>`:''}<span>${r.t}</span>${r.k?`<em>${r.k}</em>`:''}</button>`).join('');document.body.appendChild(p);
+function popAt(btn,rows,up){popClose();const p=document.createElement('div');p.className='pop'+(btn&&btn.id==='plus'?' lgpop':'');p.innerHTML=rows.map((r,i)=>r==='-'?'<hr>':`<button data-i="${i}" class="${r.red?'red':''}">${r.ic?`<svg class="i"><use href="#i-${r.ic}"/></svg>`:''}<span>${r.t}</span>${r.k?`<em>${r.k}</em>`:''}</button>`).join('');document.body.appendChild(p);
   const b=btn.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;p.style.left=Math.max(8,Math.min(innerWidth-w-8,b.left))+'px';p.style.top=(up?Math.max(8,b.top-h-8):Math.min(innerHeight-h-8,b.bottom+6))+'px';
   p.onclick=e=>{const x=e.target.closest('button');if(!x)return;const r=rows[+x.dataset.i];popClose();r.f&&r.f()}}
 function chatMenu(btn){const id=btn.dataset.menu;const c=chats.find(x=>x.id===id);if(!c)return;
