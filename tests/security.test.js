@@ -67,7 +67,7 @@ const connected = sid => [[sid, 'slack', { u: null, access: 'xoxb-fake', label: 
 const callsTo = (S, rx) => S.blocked().filter(h => rx.test(h));
 for (const [action, svc, msg, args, host] of WRITE_CASES) {
   test('write block (connected account, real code path): ' + action + ' never reaches the provider, through every chat entry shape', LOCAL, async () => {
-    const sid = newSid(); const S = await boot({ preStart: seedFile(connected(sid)) }); try {
+    const sid = newSid(); const S = await boot({ env: { AGENT_V2: null }, preStart: seedFile(connected(sid)) }); try { // write-block semantics are the legacy path's; v2 has its own gating tests try {
       assert.equal((await status(S, sid))[svc].connected, true, 'precondition: the account is connected');
       const text = msg + ' @@plan=' + JSON.stringify({ action, args });
       const shapes = [
@@ -85,7 +85,7 @@ for (const [action, svc, msg, args, host] of WRITE_CASES) {
   });
 }
 test('write block control: with DAX_BLOCK_WRITES empty the same Slack request DOES reach slack.com (so the tests above can detect a bypass)', LOCAL, async () => {
-  const sid = newSid(); const S = await boot({ env: { DAX_BLOCK_WRITES: '' }, preStart: seedFile(connected(sid)) }); try {
+  const sid = newSid(); const S = await boot({ env: { DAX_BLOCK_WRITES: '', AGENT_V2: null }, preStart: seedFile(connected(sid)) }); try {
     await chat(S.base, { messages: [{ role: 'user', content: 'post to slack channel general: hello team @@plan=' + JSON.stringify({ action: 'slack_post_message', args: { channel: 'general', text: 'hello team' } }) }], model: 'groq:openai/gpt-oss-20b' }, ck(sid));
     assert.ok(callsTo(S, /slack\.com/).length >= 1, 'control must show the attempt');
   } finally { await S.stop(); }

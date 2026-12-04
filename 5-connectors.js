@@ -426,4 +426,6 @@ async function forced(sid, keys, text, emit) {
   }
   return out.length ? { text: out.join('\n'), src } : null;
 }
-module.exports = { forced, clearConnCookies, rdHand: s => { const r = rd(s); return r && r.hand && r.exp > Date.now() ? r : null; }, flush, hydrate, handle, context, status: sid => Object.keys(P).map(s => ({ s, connected: !!tok(sid, s), configured: configured(s) })) };
+module.exports = { forced, clearConnCookies, rdHand: s => { const r = rd(s); return r && r.hand && r.exp > Date.now() ? r : null; }, flush, hydrate, handle, context, status: sid => Object.keys(P).map(s => ({ s, connected: !!tok(sid, s), configured: configured(s) })),
+  // agentkit (AGENT_V2) reads the real handlers from here; no behavior change for the legacy path.
+  internal: { services: P, READ, WA, WSVC, BLOCKED_WRITES, tok, refresh, publicData } };

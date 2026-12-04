@@ -9,6 +9,7 @@ const LIM = require('./lim');
 const ATT = require('./attach');
 const EX = require('./extras');
 const AG = require('./dax-agent');
+const AGV2 = (() => { try { return require('./agentkit'); } catch { return null } })(); // AGENT_V2 agentic engine; off unless the flag is set
 const hits = new Map(); // ip -> [timestamps]
 function limited(ip){ const now=Date.now(), a=(hits.get(ip)||[]).filter(t=>now-t<3600e3); a.push(now); hits.set(ip,a); return a.length>40; }
 let dayCount=0, dayStart=Date.now(); const DAILY_MAX=+(process.env.DAILY_MAX||300);
@@ -92,6 +93,7 @@ const MODELS = {
   'groq:openai/gpt-oss-20b': { name: 'DAX Lite', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', id: 'openai/gpt-oss-20b' },
 };
 
+if (AGV2) AGV2.init({ rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract, memGet, memOff, ident });
 const VM = { // vision-capable models, used only when a chat message has image attachments
   'groq:qwen/qwen3.8-27b': { name: 'DAX Think', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', id: 'qwen/qwen3.8-27b' },
   'or:google/gemma-4-31b-it:free': { name: 'DAX Vision (backup)', url: 'https://openrouter.ai/api/v1/chat/completions', key: 'openrouter', id: 'google/gemma-4-31b-it:free' },
@@ -152,6 +154,11 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.url.startsWith('/auth/') || req.url.startsWith('/api/conn/')) {
     const sidc = await effSid(req, res); let cb = ''; req.on('data', c => cb += c);
     return new Promise(r => req.on('end', r)).then(() => { NA.wrap(req, res); return CN.handle(req, res, sidc, cb) }).catch(e => { try { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message) })); } catch {} });
+  }
+  if (req.url.startsWith('/api/akit/')) {
+    if (!AGV2 || process.env.AGENT_V2 !== '1') { res.writeHead(404, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'not found' })); }
+    const sid = await effSid(req, res); const uidk = await ident(sid);
+    return AGV2.handleConfirm(req, res, sid, uidk).catch(e => { try { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message) })); } catch {} });
   }
   if (req.url.startsWith('/api/gh/')) {
     const sid = await effSid(req, res); 
@@ -217,6 +224,11 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
         const { model, messages: _m0, search, chatId, attachments: attIds, artifacts: artOn, plugins: plugArr } = JSON.parse(body);const AT0=(Array.isArray(attIds)&&attIds.length)?ATT.take(await ident(sid1),attIds):null;if(AT0&&AT0.error){res.writeHead(410,{'content-type':'application/json'});return res.end(JSON.stringify({error:AT0.error}))}const chS=String(chatId||'').replace(/[^a-z0-9]/gi,'').slice(0,20);const uid0=await ident(sid1);const mOff0=await memOff(uid0);const mem=mOff0?[]:await memGet(uid0);let hc={recent:null,summary:'',recall:'',n:0};const messages=(Array.isArray(_m0)?_m0:[]).map(m=>({role:m.role,content:String(m.content||'').slice(0,6000)}));const lu0=[...messages].reverse().find(x=>x.role==='user');try{if(chS&&lu0)hc=await histCtx(uid0,chS,lu0.content)}catch(e){console.log('hist ctx err',e.message)}
         let ctx=null,srcs=[],ghc=null,prop=null,directTxt=null;const sid0b=sidE1;
         const lu=[...messages].reverse().find(x=>x.role==='user');
+        if (process.env.AGENT_V2 === '1' && AGV2 && !AT0 && lu) { // flagged agentic engine; any pre-stream failure falls through to the legacy pipeline below
+          let v2done = false;
+          try { v2done = await AGV2.handleChat({ req, res, model, messages, chatId: chS, sid: sidE1, uid: uid0 }); } catch (e) { console.log('agentkit v2 error, using legacy pipeline:', e.message); }
+          if (v2done) return;
+        }
         const lastA=[...messages].reverse().find(x=>x.role==='assistant'),prevU=[...messages].slice(0,messages.lastIndexOf(lu)).reverse().find(x=>x.role==='user');
         const luT=(lu&&lastA&&prevU&&String(lastA.content||'').length<300&&messages.lastIndexOf(lastA)>messages.lastIndexOf(prevU))?(String(prevU.content)+'. '+String(lu.content)):(lu?lu.content:'');
         try{const sid0=sidE1;ghc=null;if(lu){const a=(/github|\bgit\b/i.test(lu.content)||!/\b(linear|slack|asana|airtable|notion|trello|dropbox|canva)\b/i.test(lu.content))?await GH.context(sid0,lu.content):null,b=await CN.context(sid0,luT,lu.content,emitEv),w=(a||b)?null:await WX.context(lu.content);directTxt=(b&&b.direct)||null;const l=[a,b,w].filter(Boolean);ghc=l.length?(l.length===1?l[0]:{text:l.map(x=>x.text).join('\n'),src:[].concat(...l.map(x=>x.src||[]))}):null;}

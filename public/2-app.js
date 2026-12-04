@@ -41,7 +41,7 @@ function md(t){const out=[];const parts=String(t).split(/```/);
 const msgsEl=$('#msgs'),chatEl=$('#chat');
 function host(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch{return u||''}}
 function srcsHtml(m){return m.sources&&m.sources.length&&m.content?'<div class="srcs">'+m.sources.map((r,i)=>`<a class="src" href="${esc(r.u)}" target="_blank" rel="noopener"><b>${i+1}. ${esc((r.t||'').slice(0,90))}</b><span>${esc(r.s||host(r.u))}</span></a>`).join('')+'</div>':''}
-function actHtml(a){if(!a)return'';const done=a.done;return `<div class="act" data-id="${esc(a.id)}"><div class="h">${ic('github')} Confirm GitHub action</div><div>${esc(a.summary)}</div>${a.preview?`<pre>${esc(a.preview)}</pre>`:''}${done?'':`<div class="btns"><button class="btn primary ok" style="flex:1">${ic('check')} Confirm</button><button class="btn no">Cancel</button></div>`}${a.result?`<div class="res${a.err?' err':''}">${a.resultHtml||esc(a.result)}</div>`:''}</div>`}
+function actHtml(a){if(!a)return'';const done=a.done;return `<div class="act" data-id="${esc(a.id)}"><div class="h">${ic('github')} ${esc(a.title||'Confirm GitHub action')}</div><div>${esc(a.summary)}</div>${a.preview?`<pre>${esc(a.preview)}</pre>`:''}${done?'':`<div class="btns"><button class="btn primary ok" style="flex:1">${ic('check')} Confirm</button><button class="btn no">Cancel</button></div>`}${a.result?`<div class="res${a.err?' err':''}">${a.resultHtml||esc(a.result)}</div>`:''}</div>`}
 function stepIcon(s){return s.state==='run'?'<div class="spin"></div>':s.state==='ok'?ic('check'):s.state==='fail'?ic('x'):s.state==='cancel'?ic('stop'):ic('cursor')}
 function runHtml(m){const r=m.run;const st=r.status;
   const pill=st==='run'?'<span class="pill going">Running</span>':st==='ok'?'<span class="pill ok">Done</span>':'<span class="pill fail">Failed</span>';
@@ -169,8 +169,9 @@ async function runAgentSafe(bm,t){try{await runAgent(bm,t)}catch(e){if(bm.run){b
 // ---------- github confirm ----------
 async function actionBtn(b){const box=b.closest('.act'),id=box.dataset.id;const m=cur.m.find(x=>x.action&&x.action.id===id);if(!m)return;
   box.querySelectorAll('button').forEach(x=>x.disabled=true);
-  if(b.classList.contains('no')){await api('POST','/api/gh/cancel',{id});m.action.result='Cancelled.';m.action.done=true}
-  else{const j=await (await api('POST','/api/gh/confirm',{id})).json();m.action.done=true;if(j.error){m.action.err=1;m.action.result=j.error}else{m.action.result=j.text;m.action.resultHtml=esc(j.text)+': <a href="'+esc(j.url)+'" target="_blank" rel="noopener">'+esc(j.url)+'</a>'}}
+  const ep=m.action.kind==='tool'?'/api/akit/':'/api/gh/';
+  if(b.classList.contains('no')){await api('POST',ep+'cancel',{id});m.action.result='Cancelled.';m.action.done=true}
+  else{const j=await (await api('POST',ep+'confirm',{id})).json();m.action.done=true;if(j.error){m.action.err=1;m.action.result=j.error}else{m.action.result=j.text;m.action.resultHtml=esc(j.text)+(j.url?': <a href="'+esc(j.url)+'" target="_blank" rel="noopener">'+esc(j.url)+'</a>':'')}}
   paint(m);save()}
 // ---------- tasks ----------
 const EV={0:'Once',60:'Hourly',360:'Every 6 hours',1440:'Daily'};

@@ -92,7 +92,7 @@ test('disconnect made while Redis is down does not resurrect the token after rec
   } finally { await S.stop(); }
 });
 test('sensitive writes stay blocked during and after a Redis outage', LOCAL, async () => {
-  const ctl = { down: true }; const S = await boot({ redisFail: () => ctl.down }); try {
+  const ctl = { down: true }; const S = await boot({ env: { AGENT_V2: null }, redisFail: () => ctl.down }); try { // legacy write-block path
     const r = await fetch(S.base + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'post to slack channel general: hello team @@plan=' + JSON.stringify({ action: 'slack_post_message', args: { text: 'x' } }) }], model: 'groq:openai/gpt-oss-20b' }) });
     assert.match(await r.text(), /switched off for now/);
   } finally { await S.stop(); }
