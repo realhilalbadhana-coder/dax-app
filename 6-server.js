@@ -293,5 +293,5 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
     return;
   }
   const f = path.join(__dirname, 'public', req.url.split('?')[0] === '/' ? 'index.html' : req.url.split('?')[0].replace(/\.\./g, ''));
-  fs.readFile(f, (e, d) => e ? (res.writeHead(404), res.end('not found')) : (res.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }), res.end(d)));
+  fs.readFile(f, (e, d) => e ? (res.writeHead(404), res.end('not found')) : (res.writeHead(200, Object.assign({ 'content-type': types[path.extname(f)] || 'application/octet-stream' }, /\.(html|js|css)$/.test(f) ? { 'cache-control': 'no-cache' } : {})), res.end(d)));
 }).listen(PORT, () => console.log('DAX on :' + PORT));
