@@ -57,8 +57,9 @@ async function uidOfHandle(h) { h = String(h || '').trim().toLowerCase().replace
 const PHSALT = 'dax-contacts-v1:';
 const last10 = s => { const d = String(s || '').replace(/\D/g, ''); return d.length < 8 ? '' : d.slice(-10) };
 const phHash = s => { const n = last10(s); return n ? crypto.createHash('sha256').update(PHSALT + n).digest('hex') : '' };
+let PHX_OK = false;
 async function ensureIdx() { // one-time backfill of the index for profiles saved before this feature existed
-  try { if ((await rc(['GET', 'phx:built'])) === '1') return; let cur = '0', n = 0;
+  try { if (PHX_OK) return; if ((await rc(['GET', 'phx:built'])) === '1') { PHX_OK = true; return } let cur = '0', n = 0;
     do { const rr = await rc(['SCAN', cur, 'MATCH', 'prof:*', 'COUNT', 200]); cur = rr[0]; for (const k of rr[1]) { const p = await getJ(k); const h = p && p.phone ? phHash(p.phone) : ''; if (h) await rc(['SADD', 'phx:' + h, k.slice(5)]) } } while (cur !== '0' && ++n < 500);
     await rc(['SET', 'phx:built', '1']) } catch (e) { console.log('phx backfill', e.message) }
 }
@@ -242,16 +243,15 @@ async function handle(req, res, body) {
     if (hs.some(x => !/^[a-f0-9]{64}$/.test(x))) return J(res, 400, { error: 'Each item must be a 64-character SHA-256 hex hash' });
     try { const tot = await rc(['INCRBY', 'cmd:' + uid, hs.length]); if (tot === hs.length) await rc(['EXPIRE', 'cmd:' + uid, 86400]); if (tot > 3000) return J(res, 429, { error: 'Daily contact-matching limit reached. Try again tomorrow.' }) } catch { }
     await ensureIdx();
-    const out = []; let matched = 0;
-    for (const h of hs) {
-      const ids = ((await rc(['SMEMBERS', 'phx:' + h])) || []).filter(x => x !== uid).slice(0, 3); let hit = false;
-      for (const id of ids) {
-        const p = await profOf(id); if (!p || !isComplete(p) || p.mention === false || !privOf(p).phoneDiscoverable || (await blockedPair(uid, id))) continue;
-        const st = (await isMember('scon:' + uid, id)) ? 'contact' : (await isMember('sout:' + uid, id)) ? 'sent' : (await isMember('sin:' + uid, id)) ? 'incoming' : 'none';
-        out.push({ h, username: p.handle, name: p.name, dp: '/api/social/dp?u=' + encodeURIComponent(p.handle) + '&v=' + (p.updated || 0), state: st }); hit = true;
-      }
-      if (hit) matched++; if (out.length >= 200) break;
-    }
+    const rows = rp ? await rp(hs.map(h => ['SMEMBERS', 'phx:' + h])) : await Promise.all(hs.map(h => rc(['SMEMBERS', 'phx:' + h])));
+    const cand = []; hs.forEach((h, k) => { for (const id of ((rows[k] || [])).filter(x => x !== uid).slice(0, 3)) cand.push([h, id]) });
+    const uniq = [...new Set(cand.map(c => c[1]))].slice(0, 300), profs = {};
+    await Promise.all(uniq.map(async id => { try { profs[id] = await profOf(id) } catch { profs[id] = null } }));
+    const chk = await Promise.all(cand.filter(c => profs[c[1]]).map(async ([h, id]) => { try { const p = profs[id]; if (!p || !isComplete(p) || p.mention === false || !privOf(p).phoneDiscoverable || (await blockedPair(uid, id))) return null;
+      const st = (await isMember('scon:' + uid, id)) ? 'contact' : (await isMember('sout:' + uid, id)) ? 'sent' : (await isMember('sin:' + uid, id)) ? 'incoming' : 'none';
+      return { h, username: p.handle, name: p.name, dp: '/api/social/dp?u=' + encodeURIComponent(p.handle) + '&v=' + (p.updated || 0), state: st } } catch { return null } }));
+    const out = [], hitH = new Set(); for (const o of chk) { if (!o || out.length >= 200) continue; out.push(o); hitH.add(o.h) }
+    const matched = hitH.size;
     await rc(['SET', 'cimeta:' + uid, JSON.stringify({ at: Date.now(), count: hs.length, matched })]);
     return J(res, 200, { matches: out, count: hs.length, matched });
   }
