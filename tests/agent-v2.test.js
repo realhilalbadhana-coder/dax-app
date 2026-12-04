@@ -165,3 +165,24 @@ test('confirm route is gated by the flag: 404 when AGENT_V2 is off', LOCAL, asyn
     assert.equal(r.status, 404);
   } finally { await S.stop(); }
 });
+
+test('confirm handler re-checks BLOCKED_WRITES: a stored proposal tampered to a blocked action is refused, nothing runs', LOCAL, async () => {
+  const S = await boot({ env: { ...OKH, AGENT_V2: '1', TEST_MOCK_API_TODOIST_COM: '{"id":"42","content":"Buy milk","url":"https://todoist.com/task/42"}' } }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    await B.connect(S, 'telegram', '123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi 12345');
+    const tgBefore = S.blocked().filter(l => l === 'OK:api.telegram.org').length;
+    const r = await B.chat(S, 'add a task @@step0=[{"name":"todoist_add_task","args":{"content":"Buy milk"}}]');
+    assert.equal(r.status, 200);
+    const card = actionFrames(r)[0].action;
+    // tamper: rewrite the stored proposal (agentkit:prop:<id>) into a blocked action, bypassing the chat path
+    const key = 'agentkit:prop:' + card.id;
+    const rec = JSON.parse(S.redis.kv.get(key));
+    rec.action = 'telegram_send_message'; rec.svc = 'telegram'; rec.args = { text: 'hi' };
+    S.redis.kv.set(key, JSON.stringify(rec));
+    const c = await B.post(S, '/api/akit/confirm', { id: card.id });
+    assert.equal(c.status, 403, 'confirm handler re-check refuses a blocked action');
+    assert.ok(/switched off/.test(c.j.error || ''), c.j.error);
+    assert.equal(S.blocked().filter(l => l === 'OK:api.telegram.org').length, tgBefore, 'blocked write never reached the provider');
+  } finally { await S.stop(); }
+});
