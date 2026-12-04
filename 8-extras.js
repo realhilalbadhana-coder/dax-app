@@ -55,7 +55,7 @@ async function imageGen(promptRaw, sizeRaw, uid) {
 async function handle(req, res, ip, uid) {
   const u = req.url.split('?')[0];
   if (req.method === 'GET' && u === '/api/app/version') { J(res, 200, VERSION); return true; }
-  if (req.method === 'GET' && u === '/api/conn/meta') { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' }); res.end(CONN_META); return true; }
+  if (req.method === 'GET' && u === '/api/app/conn-meta') { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' }); res.end(CONN_META); return true; }
   if (req.method === 'POST' && u === '/api/tts') {
     if (LIM.hit('tts-ip:' + ip, 20, 3600e3)) { J(res, 429, { error: 'Too many requests. Please try again shortly.' }); return true; }
     let b = '', big = false;
