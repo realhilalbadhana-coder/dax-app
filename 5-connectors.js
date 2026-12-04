@@ -77,10 +77,34 @@ const P = {
 };
 const RU = process.env.UPSTASH_REDIS_REST_URL, RT = process.env.UPSTASH_REDIS_REST_TOKEN;
 let mem = null;
-const rcall = a => fetch(RU, { method: 'POST', headers: { authorization: 'Bearer ' + RT, 'content-type': 'application/json' }, body: JSON.stringify(a), signal: AbortSignal.timeout(3000) }).then(r => r.json());
+// Redis token store. Safety rules: (1) nothing is written to Redis until the first load of dax:conn_tokens has succeeded, so an empty or partial local
+// map can never replace the shared data; (2) load and save retry with exponential backoff; (3) only one SET is in flight and it always carries the latest
+// full map (merged with what Redis held); (4) a disconnect made while Redis was unreachable is remembered so the token does not come back at recovery.
+const RB = Math.max(20, +process.env.DAX_REDIS_RETRY_BASE_MS || 1000);
+const backoff = n => Math.min(60000, RB * 2 ** Math.min(n, 6)) * (0.8 + Math.random() * 0.4);
+const rcall = (a, ms) => fetch(RU, { method: 'POST', headers: { authorization: 'Bearer ' + RT, 'content-type': 'application/json' }, body: JSON.stringify(a), signal: AbortSignal.timeout(ms || 3000) }).then(r => r.json()).then(j => { if (j && j.error) throw new Error(String(j.error).slice(0, 80)); return j; });
 const load = () => { if (mem) return mem; try { mem = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { mem = {}; } return mem; };
-const save = o => { mem = o; try { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE, JSON.stringify(o), { mode: 0o600 }); } catch {} if (RU && RT) rcall(['SET', 'dax:conn_tokens', JSON.stringify(o)]).catch(e => console.log('conn token store save failed:', e.message)); };
-if (RU && RT) (async () => { try { const j = await rcall(['GET', 'dax:conn_tokens']); if (j && j.result) { const remote = JSON.parse(j.result); mem = Object.assign(remote, mem || {}); try { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE, JSON.stringify(mem), { mode: 0o600 }); } catch {} } } catch (e) { console.log('conn token store load failed:', e.message); } })();
+const writeLocal = o => { try { fs.mkdirSync(DATA, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE, JSON.stringify(o), { mode: 0o600 }); } catch {} };
+let hydrated = !(RU && RT), hyTry = 0, wTry = 0, inflight = false, wantPush = false, retryTimer = null;
+const tomb = new Set();
+function pushRemote() {
+  if (!(RU && RT)) return; wantPush = true; if (!hydrated || inflight) return;
+  inflight = true; wantPush = false;
+  rcall(['SET', 'dax:conn_tokens', JSON.stringify(mem)]).then(() => { wTry = 0; }).catch(e => {
+    wantPush = true; console.log('conn token store save failed (will retry):', e.message);
+    if (!retryTimer) { retryTimer = setTimeout(() => { retryTimer = null; pushRemote(); }, backoff(++wTry)); retryTimer.unref && retryTimer.unref(); }
+  }).finally(() => { inflight = false; if (wantPush && !retryTimer) pushRemote(); });
+}
+const save = o => { for (const k of Object.keys(o)) tomb.delete(k); mem = o; writeLocal(o); pushRemote(); };
+async function hydrateRemote() {
+  try {
+    const j = await rcall(['GET', 'dax:conn_tokens'], 8000); const remote = j && j.result ? JSON.parse(j.result) : {};
+    if (!remote || typeof remote !== 'object' || Array.isArray(remote)) throw new Error('stored token blob is not an object');
+    for (const k of tomb) delete remote[k];
+    mem = Object.assign(remote, load()); hydrated = true; hyTry = 0; if (Object.keys(mem).length) writeLocal(mem); if (wantPush) pushRemote();
+  } catch (e) { console.log('conn token store load failed (attempt ' + (++hyTry) + '; Redis writes held until a load succeeds):', e.message); const t = setTimeout(hydrateRemote, backoff(hyTry)); t.unref && t.unref(); }
+}
+if (RU && RT) hydrateRemote();
 const sh = s => crypto.createHash('sha256').update(s).digest('hex');
 const enc = t => { if (!KEY) throw new Error('TOKEN_KEY not configured'); const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', KEY, iv); const e = Buffer.concat([c.update(t, 'utf8'), c.final()]); return [iv, c.getAuthTag(), e].map(b => b.toString('base64')).join('.'); };
 const dec = s => { try { const [iv, tag, e] = s.split('.').map(x => Buffer.from(x, 'base64')); const d = crypto.createDecipheriv('aes-256-gcm', KEY, iv); d.setAuthTag(tag); return Buffer.concat([d.update(e), d.final()]).toString('utf8'); } catch { return null; } };
@@ -104,10 +128,10 @@ async function handle(req, res, sid, body) {
   const json = (c, o) => (res.writeHead(c, { 'content-type': 'application/json' }), res.end(JSON.stringify(o)));
   if (url === '/api/conn/handoff') { const s = qs.get('svc') || ''; if (P[s] && P[s].tokenType) return json(200, { tokenType: true, name: P[s].name }); const blob = mk({ hand: 1, sid, exp: Date.now() + 10 * 60 * 1000 }); const b = base(req); const u = s === 'github' ? b + '/api/gh/oauth/start?c=' + blob : s === 'githubw' ? b + '/api/gh/oauth/start?write=1&c=' + blob : P[s] ? b + '/auth/' + s + '/start?c=' + blob : null; return u ? json(200, { url: u }) : json(404, { error: 'unknown service' }); }
   if (url === '/api/conn/status') { const o = {}; const c0 = ck(req); for (const s of Object.keys(P)) { const t = tok(sid, s); if (t && c0['dxt_' + s + '.0'] === undefined) { try { const { at, ...t2 } = t; let full = enc(JSON.stringify(t2)); if (full.length > 2400 && t2.refresh) full = enc(JSON.stringify({ u: t2.u || null, access: '', refresh: t2.refresh, iid: t2.iid, exp: 1, label: t2.label })); if (full.length <= 12000) setck(res, s, full); } catch {} } o[s] = { name: P[s].name, configured: configured(s), connected: !!t }; if (P[s].tokenType) o[s].tokenType = true; if (t && t.label) o[s].label = t.label; } try { for (const x of require('./conn2').list()) o[x.service] = x; } catch {} return json(200, o); }
-  if (url === '/api/conn/disconnect') { let s = ''; try { s = JSON.parse(body || '{}').service; } catch {} if (P[s]) { const all = load(); delete all[sh(sid) + ':' + s]; save(all); setck(res, s, ''); } return json(200, { ok: true }); }
+  if (url === '/api/conn/disconnect') { let s = ''; try { s = JSON.parse(body || '{}').service; } catch {} if (P[s]) { const all = load(), k9 = sh(sid) + ':' + s; delete all[k9]; tomb.add(k9); save(all); setck(res, s, ''); } return json(200, { ok: true }); }
   if (url === '/api/conn/token' && !KEY) return json(503, { error: 'Connections are switched off: server key is not configured.' });
   if (url === '/api/conn/token') { let s = '', tk = ''; try { const j = JSON.parse(body || '{}'); s = String(j.service || ''); tk = String(j.token || '').trim().slice(0, 600); } catch {} if (!(P[s] && P[s].tokenType) || !tk) return json(400, { error: 'bad' }); try { const lb = await TOKEN_CHECK[s](tk); if (!lb) return json(200, { ok: false }); const rec = { u: uidOf(sid), access: tk, label: lb }; put(sid, s, rec); dirty.set(sid + '|' + s, rec); setck(res, s, enc(JSON.stringify(rec))); return json(200, { ok: true }); } catch (e) { return json(200, { ok: false }); } }
-  if (url === '/api/conn/health') return json(200, { ok: true, tokenKey: !!KEY, up: Math.round(process.uptime()), configured: Object.keys(P).filter(configured), refreshErr: lastErr });
+  if (url === '/api/conn/health') return json(200, { ok: true, tokenKey: !!KEY, tokenStoreLoaded: hydrated, up: Math.round(process.uptime()), configured: Object.keys(P).filter(configured), refreshErr: lastErr });
   if (url === '/api/conn/refresh-test') { const sv = qs.get('svc') || ''; const t0 = P[sv] && tok(sid, sv); if (!t0) return json(200, { svc: sv, connected: false }); const t1 = await refresh(sid, sv, t0, true); return json(200, { svc: sv, refreshed: !!t1, err: lastErr[sv] || '' }); }
   const m = url.match(/^\/auth\/(\w+)\/(start|callback)$/); if (!m || !(P[m[1]] || (m[1] === 'google' && m[2] === 'callback'))) return json(404, { error: 'not found' });
   let [, svc, act] = m; if (svc === 'google') { const r0 = state.get(qs.get('state') || ''); if (r0 && P[r0.svc]) svc = r0.svc; else return page(res, 'Connect failed or expired. Go back and try again.', false); }
