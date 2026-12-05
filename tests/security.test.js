@@ -84,10 +84,30 @@ for (const [action, svc, msg, args, host] of WRITE_CASES) {
     } finally { await S.stop(); }
   });
 }
-test('write block control: with DAX_BLOCK_WRITES empty the same Slack request DOES reach slack.com (so the tests above can detect a bypass)', LOCAL, async () => {
+test('write block control: with DAX_BLOCK_WRITES empty, a CONFIRMED Slack write DOES reach slack.com exactly once (so the tests above can detect a bypass)', LOCAL, async () => {
+  const sid = newSid(); const S = await boot({ env: { DAX_BLOCK_WRITES: '', AGENT_V2: null, TEST_OK_HOSTS: 'slack.com', TEST_MOCK_SLACK_COM: '{"ok":true,"ts":"1"}' }, preStart: seedFile(connected(sid)) }); try {
+    const r = await chat(S.base, { messages: [{ role: 'user', content: 'post to slack channel general: hello team @@plan=' + JSON.stringify({ action: 'slack_post_message', args: { channel: 'general', text: 'hello team' } }) }], model: 'groq:openai/gpt-oss-20b' }, ck(sid));
+    const card = r.frames.map(f => f.action).find(Boolean);
+    assert.ok(card && /^ak_/.test(card.id), 'a Confirm card came back: ' + r.raw.slice(0, 200));
+    assert.equal(callsTo(S, /slack\.com/).length, 0, 'nothing reaches slack.com before the confirm');
+    const res = await jpost(S, '/api/akit/confirm', sid, { id: card.id }); assert.equal(res.status, 200);
+    assert.equal(callsTo(S, /slack\.com/).length, 1, 'control must show exactly one attempt after the confirm');
+  } finally { await S.stop(); }
+});
+test('rollback switch is fail closed (boss, Dec 5): DAX_WRITE_GATE=0 DISABLES legacy writes, no card, nothing sent', LOCAL, async () => {
+  const sid = newSid(); const S = await boot({ env: { DAX_BLOCK_WRITES: '', AGENT_V2: null, DAX_WRITE_GATE: '0', TEST_OK_HOSTS: 'slack.com', TEST_MOCK_SLACK_COM: '{"ok":true}' }, preStart: seedFile(connected(sid)) }); try {
+    const r = await chat(S.base, { messages: [{ role: 'user', content: 'post to slack channel general: hello team @@plan=' + JSON.stringify({ action: 'slack_post_message', args: { channel: 'general', text: 'hello team' } }) }], model: 'groq:openai/gpt-oss-20b' }, ck(sid));
+    assert.ok(!r.frames.some(f => f.action), 'no card in rollback mode');
+    assert.ok(/disabled/.test(r.text), 'the user is told writes are disabled: ' + r.text.slice(0, 200));
+    assert.equal(callsTo(S, /slack\.com/).length, 0, 'FAIL CLOSED: nothing reaches slack.com in rollback mode');
+    const res = await jpost(S, '/api/akit/confirm', sid, { id: 'ak_000000000000000000' }); assert.equal(res.status, 404, 'no confirm endpoint in legacy rollback mode');
+  } finally { await S.stop(); }
+});
+test('write gateway (default ON): with DAX_BLOCK_WRITES empty the same Slack request only produces a Confirm card, nothing reaches slack.com', LOCAL, async () => {
   const sid = newSid(); const S = await boot({ env: { DAX_BLOCK_WRITES: '', AGENT_V2: null }, preStart: seedFile(connected(sid)) }); try {
-    await chat(S.base, { messages: [{ role: 'user', content: 'post to slack channel general: hello team @@plan=' + JSON.stringify({ action: 'slack_post_message', args: { channel: 'general', text: 'hello team' } }) }], model: 'groq:openai/gpt-oss-20b' }, ck(sid));
-    assert.ok(callsTo(S, /slack\.com/).length >= 1, 'control must show the attempt');
+    const r = await chat(S.base, { messages: [{ role: 'user', content: 'post to slack channel general: hello team @@plan=' + JSON.stringify({ action: 'slack_post_message', args: { channel: 'general', text: 'hello team' } }) }], model: 'groq:openai/gpt-oss-20b' }, ck(sid));
+    assert.equal(callsTo(S, /slack\.com/).length, 0, 'nothing may reach slack.com before a confirm');
+    assert.ok(/Confirm Slack action/.test(JSON.stringify(r)) && /ak_[a-f0-9]{18}/.test(JSON.stringify(r)), 'a Confirm card was produced: ' + JSON.stringify(r).slice(0, 300));
   } finally { await S.stop(); }
 });
 test('write block (static): provider write endpoints exist only inside the WA table, and WA[...] runs once, after the block check', LOCAL, () => {
@@ -104,9 +124,12 @@ test('write block (static): provider write endpoints exist only inside the WA ta
       assert.match(line, /re\.test|\.test\(/, 'write endpoint outside WA at line ' + ln); // allowed: validation of a webhook url (a regex), never a call
     }
   }
-  const calls = [...src.matchAll(/WA\[[^\]]+\]\s*\(/g)]; assert.equal(calls.length, 1, 'WA[...] must be invoked in exactly one place');
-  const fn = src.slice(src.indexOf('async function writeContext')); assert.ok(fn.indexOf('BLOCKED_WRITES.has') > 0 && fn.indexOf('BLOCKED_WRITES.has') < fn.indexOf('WA[plan.action](t'), 'block check must precede the call');
-  assert.equal((src.match(/WA\[plan\.action\]/g) || []).length, 2);
+  const calls = [...src.matchAll(/WA\[[^\]]+\]\s*\(/g)]; assert.equal(calls.length, 0, 'connectors.js never invokes a writer directly (boss, Dec 5); only writegate.js may, once for preview and once for the confirmed execute');
+  const fn = src.slice(src.indexOf('async function writeContext')); assert.ok(fn.indexOf('BLOCKED_WRITES.has') > 0 && fn.indexOf('BLOCKED_WRITES.has') < fn.indexOf('GATE.propose'), 'block check must precede the gateway proposal');
+  assert.ok(fn.indexOf("DAX_WRITE_GATE === '0'") > 0 && fn.indexOf("DAX_WRITE_GATE === '0'") < fn.indexOf('GATE.propose'), 'fail-closed rollback check must precede the gateway proposal');
+  assert.equal((src.match(/WA\[plan\.action\]/g) || []).length, 1);
+  const wg = fs.readFileSync(path.join(dir, 'writegate.js'), 'utf8');
+  assert.equal((wg.match(/X\.WA\[[^\]]+\]\(/g) || []).length, 2, 'writegate.js invokes the writer exactly twice: preview and confirmed execute');
 });
 
 // ---------- 3. Redis per-user migration tests (tests only; nothing migrated) ----------
