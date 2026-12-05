@@ -10,7 +10,7 @@ One separate free Render web service running branch gateway-dec5, used only for 
 | Service | dax-hilal (srv-dc5gq095efls73ffsk20) | new free service, name dax-gw-test |
 | Branch | main at 549634f | gateway-dec5 (PR #6 head) |
 | AGENT_V2 | unset (OFF, stays off) | toggled per test run (0 and 1) |
-| DAX_WRITE_GATE | n/a (code not deployed) | default ON; rollback env DAX_WRITE_GATE=0 documented |
+| DAX_WRITE_GATE | n/a (code not deployed) | default ON; rollback DAX_WRITE_GATE=0 DISABLES writes (fail closed, boss Dec 5) - it never restores direct writes |
 | DAX_BLOCK_WRITES | as today | same list; Slack/Telegram/Discord/Notion stay blocked |
 | Redis | production instance | separate free Redis (Render Key Value free tier or Upstash free) for gateway/ledger state |
 | Model key | production Groq key | SEPARATE free Groq key from a disposable account; no production secret is reused |
