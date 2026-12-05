@@ -42,7 +42,7 @@ test('flag ON, plain chat: native tool calling is wired (minimal tools offered),
     assert.equal(r.text, 'DONE', 'fake model final answer');
     assert.equal(S.calls.length, 1, 'one model call');
     const tn = (S.calls[0].tools || []).map(t => t.function.name).sort();
-    assert.deepEqual(tn, ['create_file', 'plan_steps', 'request_tools', 'web_search'], 'plain chat is offered only the always-on tools (plan_steps, create_file, web_search, request_tools), got ' + tn.join(','));
+    assert.deepEqual(tn, ['create_file', 'plan_steps', 'remember', 'request_tools', 'web_search'], 'plain chat is offered only the always-on tools (plan_steps, create_file, remember, web_search, request_tools), got ' + tn.join(','));
     assert.equal(S.calls[0].tool_choice, 'auto');
     assert.equal(started(r).length, 0, 'no tools ran for plain chat');
     assert.equal(actionFrames(r).length, 0);
