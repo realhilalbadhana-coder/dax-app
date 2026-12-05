@@ -481,3 +481,4 @@ html body:has(#plg:not([hidden])) #sxbar{display:none!important}
 .artc .arti{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--s2)}
 .artc .artt{display:flex;flex-direction:column;min-width:0}.artc .artt b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.artc .artt small{color:var(--mut);font-size:12px}
 .artbar{margin-top:10px}.artpre{max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px}
+.artvs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.artvs .dbtn{padding:4px 12px;width:auto;height:auto}.artvs .dbtn.on{background:var(--s2);font-weight:700;outline:1px solid var(--line)}
