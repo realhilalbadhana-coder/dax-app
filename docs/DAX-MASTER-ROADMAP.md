@@ -1,11 +1,27 @@
 # DAX Master Roadmap
 
-Direction set by the boss (Dec 4, 2026). Work phase by phase. A phase is complete only when its acceptance criteria are met and tested, not when the code builds. Status words: DONE (tested), IN PROGRESS, PENDING, BLOCKED. Last updated: Dec 4, 2026 night, connector audit added (local branch, not deployed).
+Direction set by the boss (Dec 4, 2026). Work phase by phase. A phase is complete only when its acceptance criteria are met and tested, not when the code builds. Status words: DONE (tested), IN PROGRESS, PENDING, BLOCKED. Last updated: Dec 5, 2026 morning. agent-v2-p2 merged to main and deployed with AGENT_V2 OFF (verified); boss decisions recorded below.
 
 ## Baseline (verified)
-- Production: commit `824bb35` (deployed Dec 4). Auto-deploy is off.
-- `main`: `31af8d4` (not deployed). Phase 1 engine merged there behind `AGENT_V2` (unset in production).
-- Local branch `agent-v2-p2`: Phase 1 remainder + Phase 2 items (local only, not deployed, not merged).
+- Production: commit `549634f` (main, merge of PR #3, `agent-v2-p2`), manual Render deploy on Dec 5, 2026 ~8:40 AM IST. Auto-deploy is off. Previous production `824bb35` is the rollback target.
+- `AGENT_V2` is NOT set in production and `AGENTKIT_OR_FALLBACK` is not set. The v2 engine is shipped but dormant; production chat uses the legacy path.
+- Post-deploy checks (Dec 5): `/` 200; `/api/app/version` 200 (versionCode 90, 5.9.35-native, unchanged); pong check on `groq:openai/gpt-oss-20b` returned 200, text `pong`, no activity frames. There is no `/api/health` route (404). The full regression suite was not run against production; locally it is 71 tests = 69 pass + 2 todo + 0 fail in both flag modes. No connector or agent write was exercised on production.
+
+## Boss decisions (Dec 5, 2026, relayed by Hilal)
+1. APPROVED: merge `agent-v2-p2` to main and manual deploy with `AGENT_V2` OFF. Done (above).
+2. APPROVED architecture change: ALL legacy and v2 writes go through ONE central server-side approval gateway. Audit and classify the legacy writes first (below), then implement confirmation, user and session ownership checks and blocked-action enforcement. No write executes before confirmation. Legacy writes must not break suddenly: migrate behind a flag and test with mocked connectors. Slack, Telegram, Discord, Notion writes stay blocked. The gateway is its own reviewed step: no deploy without a test report and a separate approval.
+3. APPROVED: no English-only rule for chat replies. DAX replies in the user's language (English, Hinglish in Roman script, Hindi, others). UI strings stay English.
+Order of work: (1) this doc, (2) language matching on its own branch and PR, (3) central write gateway on its own branch and PR. Tier 1 writes first, then Tier 2.
+
+### Write classification (21 write actions, 19 services)
+- Tier 1, private create/append, easy to undo by hand (11): todoist_add_task, raindrop_save_bookmark, trello_create_card, trello_move_card, asana_create_task, linear_create_issue, clickup_create_task, monday_create_item, airtable_create_record, gitlab_create_issue, jira_create_issue.
+- Tier 2, creates a resource or file in the account, costlier to clean up (6): dropbox_upload (autorename, never overwrites), canva_create_design, miro_create_board (forced private), bitbucket_create_repo, sentry_create_project, vercel_create_project.
+- Tier 3, outbound to people or channels, BLOCKED by default (4): slack_post_message, telegram_send_message, discord_post_message, notion_create_page.
+- Tier 1 + Tier 2 = the 17 live legacy writes. GitHub writes (2-github.js, protected, unchanged) already use a session-owned Confirm card with a 15-minute action id.
+- Resolved-target gaps the gateway card must show: airtable (first base and table), asana (first workspace), linear (first team), gitlab (most recent project), jira (first project), trello (first list when none matches).
+
+### Gateway requirements (boss, Dec 5)
+One server-side approval path for legacy and v2 writes. Single-use ids, 15-minute expiry. Strict user and session ownership. The card shows the actual resolved target or resource. Audit records for proposal, approval, rejection, expiry and execution. Blocked actions enforced centrally, also after confirm. No write before a successful confirm. Safe migration so the 17 legacy writes never silently execute unconfirmed. Preserve existing protections and the GitHub confirm behavior. Test every action with mocked connectors before any production write test.
 
 ## Gates that always hold
 No production deploy or `AGENT_V2` in production without a reviewed test report and explicit approval. No paid services or credits. Slack/Telegram/Discord/Notion writes stay blocked. Delete, overwrite and public-share actions stay disabled. No edits to protected files (`2-github.js`, `2-auth.js`, `17-weather.js`) without approval. Never fake results.
@@ -42,12 +58,12 @@ Audit, Dec 4 2026 (read-only code inspection; nothing changed):
 - 26 no-account public sources: 15 in connectors.js (wikipedia, openlibrary, crossref, arxiv, frankfurter, hackernews, stackexchange, npm, pypi, itunes, wikidata, archive, devto, trivia, osm) and 11 in conn2.js (prayer, airquality, route, worldtime, crypto, stocks, food, news, domain active; holidays and translate dormant).
 
 Findings (reproducible, from code):
-1. LEGACY WRITE GAP (pre-existing, important): with AGENT_V2 off, the legacy write path runs the 17 non-blocked write actions DIRECTLY, no confirmation card; only the 4 in DAX_BLOCK_WRITES are gated (5-connectors.js writeContext). In v2 every write pauses for a server-side Confirm. Boss rule 13 says all writes follow confirmation rules. Recommendation, needs a decision, not changed: once v2 is approved on, route every write intent through the v2 Confirm path (or block all legacy writes).
+1. LEGACY WRITE GAP (pre-existing, important; boss decision Dec 5: close it with the central write gateway, see Boss decisions; status: IN PROGRESS, not built yet): with AGENT_V2 off, the legacy write path runs the 17 non-blocked write actions DIRECTLY, no confirmation card; only the 4 in DAX_BLOCK_WRITES are gated (5-connectors.js writeContext). In v2 every write pauses for a server-side Confirm. Boss rule 13 says all writes follow confirmation rules. Recommendation, needs a decision, not changed: once v2 is approved on, route every write intent through the v2 Confirm path (or block all legacy writes).
 2. One generic WRITE_SCHEMA for all write tools; the model must guess per-action fields (raindrop needs url; monday needs name+board; trello_move_card needs card+list). Phase 3: a schema per write action.
 3. No result verification: write handlers return a success string; nothing re-reads the created object (boss rule 12). Phase 3: verify where the API allows it.
 4. Test coverage per connector: only todoist (read), the 4 blocked writes, plus mentions for google services, trello, render and ics. Most read handlers and all 17 allowed write handlers have no per-service test. Phase 3: a fake-host test per connector.
 Improvements made during the audit night (committed): request_tools accepts non-exact names via the same scoring (real-model finding: the model asked for "todoist" instead of "todoist_read" and got nothing); offering is service-family based with light stemming (real-model finding: "tasks" matched nothing and only the write tool of a service could be offered without its read tool).
-5. Write success strings are Hinglish ("task bana", "ho gayi"). The chat is intentionally Hinglish while UI text must be English. Keep or change: product decision needed.
+5. Write success strings are Hinglish ("task bana", "ho gayi"). Decided Dec 5: replies follow the user's language (language matching, next on the order of work), so these strings become language-neutral facts for the model to phrase.
 6. Public sources holidays and translate are shipped dormant; translate documents its privacy limit. OK.
 
 ### Phase 4 - Advanced Planning: PENDING
