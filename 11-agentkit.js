@@ -87,6 +87,7 @@ const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman
   '9. plan_steps is only for genuinely multi-step work (3 or more tool actions, or steps that depend on each other). A single write (create or add one thing) NEVER uses a plan: call the write tool directly. Write tools resolve boards, lists and projects from the name you pass: do not read first, pass the names the user gave, and read only if the write says the name did not match. When a plan exists, update steps as they finish; if a step fails, mark it failed with the real reason and continue with the steps that do not depend on it; never mark a failed step done.\n' +
   '8. You only see the tools relevant to this message. If the right tool is missing, call request_tools (names or a short need) before answering. Never say a confirmation card was shown, or that anything was prepared or done, unless a tool result in THIS turn says so; if you have no tool for it, say you cannot do it.'
   '10. When the user asks for a file they can download (a spreadsheet, document, presentation, PDF or CSV), call create_file with the REAL content from this conversation, never sample rows. Then give the exact link from the tool result; the link works only for this user for 15 minutes, so tell them to download it soon.';
+  '11. When the user asks you to remember something, or states a stable preference, name or detail worth keeping across chats, call remember with one short fact (scope chat for things about this conversation or project only). Confirm it is saved only after the tool result says saved; never say you will remember something without calling remember.';
 
 function buildRegistry(sid) {
   const I = CN.internal, tools = [], handlers = new Map();
@@ -170,6 +171,24 @@ function scoreTools(text, tools) {
 }
 const REQUEST_TOOL = { type: 'function', function: { name: 'request_tools', description: 'If none of your tools fit, ask for more tools. Give exact tool names (names: [...]) or describe the need in a few words (need: "..."). The tools become available on your next step.', parameters: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } }, need: { type: 'string' } } } } };
 const CREATE_FILE_TOOL = { type: 'function', function: { name: 'create_file', description: 'Create a real downloadable file for the user: a spreadsheet (csv, xlsx), document (docx, pdf) or presentation (pptx), with the actual content the user asked for. Returns a download link valid 15 minutes for this user only. PDF text is Latin-only; for Hindi/Urdu or other non-Latin scripts use docx.', parameters: { type: 'object', properties: { format: { type: 'string', description: 'csv, xlsx, docx, pdf or pptx' }, filename: { type: 'string', description: 'file name without extension' }, title: { type: 'string', description: 'pdf title (optional)' }, rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'csv/xlsx: rows of cells; the first row is the header' }, sheets: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, rows: { type: 'array', items: { type: 'array', items: { type: 'string' } } } } }, description: 'xlsx only: several sheets' }, text: { type: 'string', description: 'docx/pdf: the full document body, blank line between paragraphs' }, slides: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, bullets: { type: 'array', items: { type: 'string' } } } }, description: 'pptx: slides, each with a title and bullet lines' } }, required: ['format'] } } };
+const REMEMBER_TOOL = { type: 'function', function: { name: 'remember', description: 'Save a fact to long-term memory when the user asks you to remember something, or states a stable preference, name or detail worth keeping. Default scope user (every chat); use scope chat for things that belong to this conversation or project only. Confirm to the user only after this tool returns saved.', parameters: { type: 'object', properties: { fact: { type: 'string', description: 'One short fact (max 200 chars), close to the user\'s own words' }, scope: { type: 'string', enum: ['user', 'chat'], description: 'user = remembered across all chats (default); chat = this conversation/project only' } }, required: ['fact'] } } };
+// Phase 7: explicit memory save. Reuses the server memory store (mem:<uid> and mem:<uid>:c:<chatId>).
+async function rememberFact(uid, chatId, fact, scope) {
+  const f = String(fact || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (f.length < 3) return { error: 'The fact is too short to save.' };
+  try { if (await D.memOff(uid)) return { error: 'Memory is turned off for this user (their Memory setting), so nothing was saved. Tell them they can turn memory back on from the Memory page.' } } catch {}
+  const chatScope = scope === 'chat' && !!chatId;
+  const id = chatScope ? uid + ':c:' + chatId : uid;
+  let facts = []; try { facts = await D.memGet(id); } catch {}
+  const low = f.toLowerCase();
+  if (facts.some(x => String(x).toLowerCase() === low)) return { dup: true, count: facts.length, scope: chatScope ? 'chat' : 'user' };
+  facts.push(f);
+  let dropped = null;
+  while (facts.length > 40) dropped = facts.shift();
+  try { await D.rc(['SET', 'mem:' + id, JSON.stringify(facts)]); } catch { return { error: 'The memory store is unavailable right now; nothing was saved. Ask the user to try again later.' } }
+  if (!chatScope) { try { await D.rc(['DEL', 'memsum:' + uid]); } catch {} } // stale the Memory-page summary so it regenerates
+  return { saved: f, dropped, count: facts.length, scope: chatScope ? 'chat' : 'user' };
+}
 const PLAN_TOOL = { type: 'function', function: { name: 'plan_steps', description: 'For a request with 2 or more distinct steps: FIRST call this with the plan (steps: [{id, title, depends_on}]), then work the steps. Update a step with update: {id, status: done|failed|skipped, note}. Cancel the rest with cancel: true. The server stores the plan, so a later message can resume it. Never mark a step done unless its tool really ran this turn.', parameters: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, depends_on: { type: 'array', items: { type: 'string' } } } } }, update: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string' }, note: { type: 'string' } } }, cancel: { type: 'boolean' } } } } };
 
 function cap(s) { s = String(s == null ? '' : s); return s.length > RESULT_CAP ? s.slice(0, RESULT_CAP) + ' …(cut)' : s; }
@@ -288,13 +307,15 @@ async function handleChat(o) {
     for (const [g] of ranked) { for (const t of allTools) { const n = t.function.name; if (groupOf(n) === g && out.length < max && !out.includes(n)) out.push(n); } if (out.length >= max) break; }
     return out;
   };
-  const offered = new Set(['web_search', 'create_file']);
+  const offered = new Set(['web_search', 'create_file', 'remember']);
   for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
-  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL];
-  let mem = []; try { if (!(await D.memOff(uid))) mem = await D.memGet(uid); } catch {}
+  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL, REMEMBER_TOOL];
+  let memOffU = false; try { memOffU = await D.memOff(uid); } catch {}
+  let mem = []; try { if (!memOffU) mem = await D.memGet(uid); } catch {}
+  let memc = []; try { if (!memOffU && chatId) memc = await D.memGet(uid + ':c:' + chatId); } catch {}
   let hc = { recent: null, summary: '', recall: '', n: 0 };
   try { if (chatId) hc = await D.histCtx(uid, chatId, lu.content); } catch {}
-  const memTxt = Array.isArray(mem) && mem.length ? '\nWHAT YOU REMEMBER ABOUT THIS USER (use naturally, never list unless asked): ' + mem.slice(0, 30).map(x => String(x).slice(0, 200)).join(' | ') : '';
+  const memTxt = (Array.isArray(mem) && mem.length ? '\nWHAT YOU REMEMBER ABOUT THIS USER (use naturally, never list unless asked): ' + mem.slice(0, 30).map(x => String(x).slice(0, 200)).join(' | ') : '') + (Array.isArray(memc) && memc.length ? '\nWHAT YOU REMEMBER ABOUT THIS CONVERSATION/PROJECT ONLY (chat-scoped memory): ' + memc.slice(0, 20).map(x => String(x).slice(0, 200)).join(' | ') : '');
   const sysMsgs = [{ role: 'system', content: SYS + memTxt }];
   if (hc.summary) sysMsgs.push({ role: 'system', content: 'SUMMARY OF THE EARLIER PART OF THIS CHAT: ' + hc.summary });
   if (hc.recall) sysMsgs.push({ role: 'system', content: 'RELATED THINGS FROM THE USER\'S OTHER CHATS (use only if relevant):\n' + hc.recall });
@@ -482,6 +503,17 @@ async function handleChat(o) {
         loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Created ' + fg.name + ' (' + fg.buf.length + ' bytes' + (bits.length ? ', ' + bits.join(', ') : '') + '). Download link (valid 15 minutes, this user only): /api/chat/file/' + fid + '/' + encodeURIComponent(fg.name) + (fg.meta.note ? ' NOTE: ' + fg.meta.note : '') + '. Give the user this exact link.' });
         continue;
       }
+      if (tc.function.name === 'remember') { // Phase 7: explicit long-term memory save; local store, no external write, so no gateway
+        toolRuns++;
+        emit('start', 'remember', 'Saving to memory');
+        const rm = await rememberFact(uid, chatId, args.fact, args.scope);
+        if (rm.error) { emit('fail', 'remember', 'Could not save'); await audit(uid, { t: Date.now(), kind: 'tool', action: 'remember', ok: 'blocked' }); loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: rm.error }); continue; }
+        ledger.push({ turn: turnNo, tool: 'remember' }); await ledgerSave();
+        await audit(uid, { t: Date.now(), kind: 'tool', action: 'remember', ok: rm.dup ? 'dup' : 'saved', scope: rm.scope });
+        emit('done', 'remember', rm.dup ? 'Already in memory' : 'Saved to memory');
+        loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: rm.dup ? 'This fact is already saved in memory (' + rm.scope + ' scope). No change made.' : 'Saved to ' + (rm.scope === 'chat' ? "this conversation's project memory" : 'long-term memory') + ': "' + rm.saved + '"' + (rm.dropped ? ' Memory was full (40 facts), so the oldest fact was removed to make room: "' + rm.dropped + '"' : '') + '. Total facts now: ' + rm.count + '.' });
+        continue;
+      }
       if (!offered.has(tc.function.name) && !(CN.internal.WSVC[tc.function.name] && CN.internal.BLOCKED_WRITES.has(tc.function.name))) { loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Tool "' + tc.function.name + '" is not available in this step. Call request_tools with its name first, or answer without it.' }); continue; }
       toolRuns++;
       const r = await runTool(tc.function.name, args, handlers, sid, emit);
@@ -513,4 +545,4 @@ async function handleConfirm(req, res, sid, uid) {
   return j(r.status, r.body);
 }
 
-module.exports = { init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS };
+module.exports = { init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact };
