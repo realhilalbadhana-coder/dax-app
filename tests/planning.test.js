@@ -77,13 +77,13 @@ test('failing step survival: a read that keeps failing ends the step honestly (t
 });
 
 test('safe parallelism: a batch of two independent read-only calls runs concurrently and maps results to the right call ids', LOCAL, async () => {
-  const S = await boot({ env: { TEST_OK_HOSTS: 'en.wikipedia.org,hacker-news.firebaseio.com,api.todoist.com', TEST_DELAY_EN_WIKIPEDIA_ORG: '1000', TEST_DELAY_HACKER_NEWS_FIREBASEIO_COM: '1000', AGENT_V2: '1' } }); try {
+  const S = await boot({ env: { TEST_OK_HOSTS: 'en.wikipedia.org,hacker-news.firebaseio.com,api.todoist.com', TEST_DELAY_EN_WIKIPEDIA_ORG: '1500', TEST_DELAY_HACKER_NEWS_FIREBASEIO_COM: '1500', AGENT_V2: '1' } }); try {
     const B = new Browser(sid());
     const t0 = Date.now();
     const r = await B.chat(S, 'search wikipedia for cats and hackernews for rust @@step0=[{"name":"pub_wikipedia","args":{"query":"cats"}},{"name":"pub_hackernews","args":{"query":"rust"}}] @@say=both checked');
     const dt = Date.now() - t0;
     assert.equal(r.status, 200); assert.equal(r.text, 'both checked');
-    assert.ok(dt < 1800, 'two 1000ms reads ran concurrently (~1000ms), not sequentially (~2000ms): took ' + dt + 'ms');
+    assert.ok(dt < 2700, 'two 1500ms reads ran concurrently (~1500ms), not sequentially (>=3000ms): took ' + dt + 'ms'); // wide margin both ways so CPU load in a full-suite run cannot flip it
     const toolMsgs = (S.calls[1].messages || []).filter(m => m.role === 'tool');
     assert.equal(toolMsgs.length, 2, 'both results came back');
     const ids = (S.calls[1].messages.find(m => m.role === 'assistant' && m.tool_calls) || { tool_calls: [] }).tool_calls.map(x => [x.id, x.function.name]);
