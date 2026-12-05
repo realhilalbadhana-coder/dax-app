@@ -230,6 +230,19 @@ async function handleChat(o) {
   if (hc.summary) sysMsgs.push({ role: 'system', content: 'SUMMARY OF THE EARLIER PART OF THIS CHAT: ' + hc.summary });
   if (hc.recall) sysMsgs.push({ role: 'system', content: 'RELATED THINGS FROM THE USER\'S OTHER CHATS (use only if relevant):\n' + hc.recall });
   const hist = (hc.recent && hc.recent.length && hc.n >= messages.length - 1) ? [...hc.recent, { role: 'user', content: lu.content }] : messages.slice(-30);
+  // Tool-call ledger (server record, exact). The model only sees chat TEXT from earlier turns, never their tool calls, so left alone it
+  // miscounts its own tool use (real finding, Dec 5: said 2 todoist_read calls, actual 3). The ledger is injected as a system fact.
+  const turnNo = messages.filter(x => x && x.role === 'user').length;
+  const ledgerKey = 'agentkit:ledger:' + uid + ':' + (chatId || 'sid');
+  let ledger = [];
+  try { if (turnNo > 1) { const raw = await D.rc(['GET', ledgerKey]); const a0 = raw ? JSON.parse(raw) : []; if (Array.isArray(a0)) ledger = a0.filter(x => x && Number.isInteger(x.turn) && x.turn < turnNo && typeof x.tool === 'string').slice(-200); } } catch {}
+  const ledgerSave = async () => { try { await D.rc(['SET', ledgerKey, JSON.stringify(ledger.slice(-200)), 'EX', '86400']); } catch {} };
+  if (ledger.length) {
+    const byTurn = {}; for (const x of ledger) { const o = byTurn[x.turn] || (byTurn[x.turn] = {}); o[x.tool] = (o[x.tool] || 0) + 1; }
+    const lines = Object.keys(byTurn).map(Number).sort((p, q) => p - q).map(k => 'turn ' + k + ': ' + Object.entries(byTurn[k]).map(([n, c]) => n + ' x' + c).join(', '));
+    const tot = {}; for (const x of ledger) tot[x.tool] = (tot[x.tool] || 0) + 1;
+    sysMsgs.push({ role: 'system', content: 'TOOL HISTORY OF THIS CONVERSATION BEFORE THE LATEST MESSAGE (exact, recorded by the server; ' + ledger.length + ' tool calls in total: ' + Object.entries(tot).map(([n, c]) => n + ' x' + c).join(', ') + '). Per turn: ' + lines.join('; ') + '. If the user asks which tools you used or how many times, use exactly these numbers plus the calls you make in this turn. Never guess or round them.' });
+  }
   const loopMsgs = [...sysMsgs, ...hist];
 
   // ---- SSE plumbing (same frame contract as the legacy pipeline) ----
@@ -346,6 +359,7 @@ async function handleChat(o) {
       if (gone) { ended = true; try { res.end(); } catch {} return true; }
       if (r.pendingWrite) { await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: 'card' }); return await propose(r.pendingWrite); }
       if (r.src) for (const s of r.src) srcs.push(s);
+      if (!r.blocked && tc.function.name !== 'request_tools') { ledger.push({ turn: turnNo, tool: tc.function.name }); await ledgerSave(); }
       await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: r.blocked ? 'blocked' : 'done' });
       loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: cap(r.text) });
     }
