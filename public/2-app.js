@@ -37,6 +37,22 @@ function md(t){const out=[];const parts=String(t).split(/```/);
     else if(!l.trim()){flush()}
     else{flush();out.push('<p>'+inline(l)+'</p>')}});flush()});
   return out.join('')}
+// ---------- artifacts (Phase 8 part 2) ----------
+const ART_T={html:'Web page',code:'Code',markdown:'Document',svg:'Image',mermaid:'Diagram'};
+function artSplit(t){const arts=[];let txt=String(t||'').replace(/<dax-artifact\s+([^>]*)>([\s\S]*?)<\/dax-artifact>/g,(x,a,c)=>{const g=n=>{const r=new RegExp('\\b'+n+'="([^"]*)"').exec(a);return r?r[1]:''};const type=g('type');if(!ART_T[type])return x;let body=c.replace(/^\n/,'').replace(/\n$/,'');arts.push({id:g('id'),type,title:g('title')||g('id')||'Artifact',lang:g('language'),v:g('version')||'1',content:body});return '\n\u0001ART'+(arts.length-1)+'\u0001\n'});
+ let pend=false;const i=txt.lastIndexOf('<dax-artifact');if(i>=0){txt=txt.slice(0,i);pend=true}return{txt,arts,pend}}
+function artCard(a,mid,i){return '<button type="button" class="artc" data-art="'+esc(mid)+':'+i+'"><span class="arti">'+ic('spark')+'</span><span class="artt"><b>'+esc(a.title)+'</b><small>'+ART_T[a.type]+(a.lang?' · '+esc(a.lang):'')+' · v'+esc(a.v)+'</small></span></button>'}
+function artBody(t,mid){const r=artSplit(t);let h;
+ if(!r.arts.length&&!r.pend)return md(t);
+ const parts=r.txt.split(/\u0001ART(\d+)\u0001/);h='';parts.forEach((p,k)=>{if(k%2)h+=artCard(r.arts[+p],mid,+p);else if(p.trim())h+=md(p)});
+ if(r.pend)h+='<div class="artc pend"><span class="arti"><div class="spin"></div></span><span class="artt"><b>Creating…</b></span></div>';return h}
+function artOpen(a){const safe=a.type==='html'||a.type==='svg';let body='';
+ if(safe){const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; font-src data:; media-src data:">';
+  const doc=a.type==='svg'?'<!doctype html><html><head>'+csp+'<style>body{margin:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#fff}svg{max-width:100%;height:auto}</style></head><body>'+a.content+'</body></html>':(/<head[^>]*>/i.test(a.content)?a.content.replace(/<head[^>]*>/i,m=>m+csp):csp+a.content);
+  body='<iframe id="artfr" sandbox="allow-scripts" referrerpolicy="no-referrer" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:12px;background:#fff"></iframe>';sheet(a.title,body+'<div class="artbar"><button class="dbtn" id="artcp">Copy code</button> <button class="dbtn" id="artdl">Download</button></div>');document.getElementById('artfr').srcdoc=doc}
+ else{sheet(a.title,'<pre class="artpre"></pre><div class="artbar"><button class="dbtn" id="artcp">Copy</button> <button class="dbtn" id="artdl">Download</button></div>');document.querySelector('#shb .artpre').textContent=a.content}
+ document.getElementById('artcp').onclick=()=>{copyTxt(a.content);toast('Copied')};
+ document.getElementById('artdl').onclick=()=>{const ext={html:'html',svg:'svg',markdown:'md',mermaid:'mmd'}[a.type]||({python:'py',javascript:'js',java:'java',css:'css',json:'json',typescript:'ts'}[(a.lang||'').toLowerCase()]||'txt');const b=new Blob([a.content],{type:'text/plain'});const u=URL.createObjectURL(b);const l=document.createElement('a');l.href=u;l.download=(a.id||'artifact')+'.'+ext;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}}
 // ---------- render ----------
 const msgsEl=$('#msgs'),chatEl=$('#chat');
 function host(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch{return u||''}}
@@ -60,7 +76,7 @@ function msgHtml(m){
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
   if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
-  if(m.content)h+=md(m.content);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
+  if(m.content)h+=artBody(m.content,m.id);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
   h+=actHtml(m.action)+srcsHtml(m);
   if(m.content&&!m.streaming)h+='<div class="macts"><button data-copy type="button" aria-label="Copy">'+ic('copy')+'</button>'+(cur&&cur.m[cur.m.length-1]===m?'<button data-retry type="button" aria-label="Regenerate">'+ic('retry')+'</button>':'')+'</div>';
   return h+'</div>'}
@@ -80,7 +96,7 @@ function modeUI(){$('#in').placeholder='Message DAX';const s=$('#send');s.classL
 function newChat(){cur={id:uid(),title:'New chat',m:[]};chats.unshift(cur);save();renderAll()}
 function copyTxt(t){try{navigator.clipboard.writeText(t)}catch{const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();try{document.execCommand('copy')}catch{}x.remove()}}
 // ---------- events ----------
-msgsEl.addEventListener('click',e=>{const cc=e.target.closest('[data-cc]');if(cc){copyTxt(cc.closest('.codec').querySelector('code').innerText);toast('Copied');return}
+msgsEl.addEventListener('click',e=>{const ab=e.target.closest('[data-art]');if(ab){const[mid,ix]=ab.dataset.art.split(':');const mm=cur&&cur.m.find(x=>x.id===mid);if(mm){const a=artSplit(mm.content).arts[+ix];if(a)artOpen(a)}return}const cc=e.target.closest('[data-cc]');if(cc){copyTxt(cc.closest('.codec').querySelector('code').innerText);toast('Copied');return}
   const cp=e.target.closest('[data-copy]');if(cp){const m=cur.m.find(x=>x.id===cp.closest('.m').dataset.id);if(m){copyTxt(m.content);toast('Copied')}return}
   const rt=e.target.closest('[data-retry]');if(rt&&!busy){const bm=cur.m.pop();const um=cur.m.pop();if(um&&um.role==='user'){els.delete(bm.id);els.delete(um.id);renderAll();submit(um.content)}return}
   const c=e.target.closest('.card');if(c){submit(c.dataset.q);return}
@@ -319,7 +335,7 @@ msgHtml=function(m){
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div><div class="uacts"><button data-copyu type="button" aria-label="Copy">${ic('copy')}</button><button data-editu type="button" aria-label="Edit message">${ic('edit')}</button></div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
   if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
-  if(m.content)h+=md(m.content);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
+  if(m.content)h+=artBody(m.content,m.id);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
   h+=actHtml(m.action)+srcsHtml(m);
   if(m.content&&!m.streaming)h+='<div class="macts"><button data-copy type="button" aria-label="Copy">'+ic('copy')+'</button><button data-fb="up" class="'+(m.fb==='up'?'on':'')+'" type="button" aria-label="Good response">'+ic('up')+'</button><button data-fb="down" class="'+(m.fb==='down'?'on':'')+'" type="button" aria-label="Bad response">'+ic('down')+'</button><button data-share type="button" aria-label="Share">'+ic('share')+'</button><button data-say type="button" aria-label="Read aloud">'+ic('vol')+'</button>'+(cur&&cur.m[cur.m.length-1]===m?'<button data-retry type="button" aria-label="Regenerate">'+ic('retry')+'</button>':'')+'</div>';
   return h+'</div>'};
