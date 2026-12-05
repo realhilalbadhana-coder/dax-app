@@ -54,6 +54,93 @@ function docxText(b) {
   return decodeEnt(s).replace(/\n{3,}/g, '\n\n').trim();
 }
 
+function zipNames(b) { // central directory names only, nothing inflated
+  let e = -1; for (let i = b.length - 22; i >= Math.max(0, b.length - 66000); i--) if (b.readUInt32LE(i) === 0x06054b50) { e = i; break; }
+  if (e < 0) return null;
+  const n = Math.min(b.readUInt16LE(e + 10), 4000); let p = b.readUInt32LE(e + 16);
+  const names = new Set();
+  for (let i = 0; i < n && p + 46 <= b.length; i++) {
+    if (b.readUInt32LE(p) !== 0x02014b50) break;
+    const nl = b.readUInt16LE(p + 28), xl = b.readUInt16LE(p + 30), cl = b.readUInt16LE(p + 32);
+    names.add(b.slice(p + 46, p + 46 + nl).toString('utf8'));
+    p += 46 + nl + xl + cl;
+  }
+  return names;
+}
+function zipKind(b) {
+  const names = zipNames(b); if (!names) return null;
+  if (names.has('word/document.xml')) return 'docx';
+  if (names.has('xl/workbook.xml')) return 'xlsx';
+  if (names.has('ppt/presentation.xml')) return 'pptx';
+  return null;
+}
+
+const XLSX_MAX_SHEETS = 8, XLSX_MAX_ROWS = 500, XLSX_MAX_COLS = 40, XLSX_MAX_SHARED = 50000, XLSX_MAX_CELL = 300;
+function xlsxText(b) {
+  const wb = unzipEntry(b, 'xl/workbook.xml'); if (!wb) return null;
+  const shared = [];
+  const ss = unzipEntry(b, 'xl/sharedStrings.xml');
+  if (ss) {
+    for (const m of ss.toString('utf8').matchAll(/<si>([\s\S]*?)<\/si>/g)) {
+      if (shared.length >= XLSX_MAX_SHARED) break;
+      shared.push(decodeEnt([...m[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(x => x[1]).join('')));
+    }
+  }
+  const rels = {};
+  const relsE = unzipEntry(b, 'xl/_rels/workbook.xml.rels');
+  if (relsE) for (const m of relsE.toString('utf8').matchAll(/<Relationship\b[^>]*?Id="([^"]+)"[^>]*?Target="([^"]+)"/g)) rels[m[1]] = m[2];
+  const sheets = [];
+  for (const sm of wb.toString('utf8').matchAll(/<sheet\b[^>]*>/g)) {
+    const tag = sm[0], nm = /\bname="([^"]*)"/.exec(tag), rid = /\br:id="([^"]+)"/.exec(tag);
+    if (!nm) continue;
+    const t = (rid && rels[rid[1]] ? rels[rid[1]] : 'worksheets/sheet' + (sheets.length + 1) + '.xml').replace(/^\//, '');
+    sheets.push({ name: decodeEnt(nm[1]).slice(0, 60) || ('Sheet ' + (sheets.length + 1)), path: t.indexOf('xl/') === 0 ? t : 'xl/' + t });
+    if (sheets.length >= XLSX_MAX_SHEETS) break;
+  }
+  if (!sheets.length) return null;
+  const out = [];
+  for (const sh of sheets) {
+    const x = unzipEntry(b, sh.path); if (!x) continue;
+    out.push('Sheet: ' + sh.name);
+    let rows = 0, shown = 0;
+    for (const rm of x.toString('utf8').matchAll(/<row\b[\s\S]*?<\/row>/g)) {
+      rows++;
+      if (shown >= XLSX_MAX_ROWS) continue;
+      const cells = [];
+      for (const cm of rm[0].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
+        if (cells.length >= XLSX_MAX_COLS) break;
+        const t = /\bt="([^"]+)"/.exec(cm[1]), vm = /<v>([\s\S]*?)<\/v>/.exec(cm[2]);
+        let v = '';
+        if (t && t[1] === 's' && vm) v = shared[+vm[1]] || '';
+        else if (t && t[1] === 'inlineStr') { const im = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/.exec(cm[2]); v = im ? im[1] : ''; }
+        else if (vm) v = vm[1];
+        cells.push(decodeEnt(String(v).replace(/[\t\r\n|]+/g, ' ').trim()).slice(0, XLSX_MAX_CELL));
+      }
+      const line = cells.join(' | ').replace(/( \|)+$/, '').trimEnd();
+      if (line.trim()) { out.push(line); shown++; }
+    }
+    if (rows > XLSX_MAX_ROWS) out.push('(' + (rows - XLSX_MAX_ROWS) + ' more rows not shown)');
+  }
+  return out.length > sheets.length ? out.join('\n') : '';
+}
+
+const PPTX_MAX_SLIDES = 40;
+function pptxText(b) {
+  if (!zipHas(b, 'ppt/presentation.xml')) return null;
+  const names = zipNames(b) || new Set();
+  const slides = [...names].filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, c) => +(/\d+/.exec(a)[0]) - +(/\d+/.exec(c)[0])).slice(0, PPTX_MAX_SLIDES);
+  const out = [];
+  for (const s of slides) {
+    const x = unzipEntry(b, s); if (!x) continue;
+    const paras = [...x.toString('utf8').matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)]
+      .map(pm => [...pm[1].matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)].map(t => decodeEnt(t[1])).join('').trim())
+      .filter(Boolean);
+    if (paras.length) out.push('Slide ' + /\d+/.exec(s)[0] + ':\n' + paras.join('\n'));
+  }
+  return out.join('\n');
+}
+function zipHas(b, name) { const n = zipNames(b); return !!(n && n.has(name)); }
+
 function run(cmd, args, opts) {
   return new Promise(r => cp.execFile(cmd, args, Object.assign({ timeout: 25000, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer' }, opts || {}), (err, so, se) => r({ err, out: so, errTxt: se ? se.toString('utf8') : '' })));
 }
@@ -107,13 +194,14 @@ async function route(req, res, owner, ip) {
       } else if (type === 'pdf') {
         const p = await pdfProcess(b); if (p.error) return J(res, 422, { error: p.error }); rec = p;
       } else if (type === 'zip') {
-        let t = null; try { t = docxText(b); } catch {}
-        if (t === null) return J(res, 415, { error: 'This file type is not supported. Supported: images, PDF, DOCX and plain text files.' });
+        const zk = zipKind(b);
+        let t = null; try { t = zk === 'xlsx' ? xlsxText(b) : zk === 'pptx' ? pptxText(b) : zk === 'docx' ? docxText(b) : null; } catch {}
+        if (t === null) return J(res, 415, { error: 'This file type is not supported. Supported: images, PDF, DOCX, XLSX, PPTX and plain text files.' });
         if (!t.trim()) return J(res, 422, { error: 'No readable text was found in this document.' });
         rec = { kind: 'text', text: t };
       } else if (!type && isText(b)) {
         rec = { kind: 'text', text: b.toString('utf8') };
-      } else return J(res, 415, { error: 'This file type is not supported. Supported: images, PDF, DOCX and plain text files.' });
+      } else return J(res, 415, { error: 'This file type is not supported. Supported: images, PDF, DOCX, XLSX, PPTX and plain text files.' });
       let truncated = false;
       if (rec.kind === 'text') { if (rec.text.length > MAX_TEXT) { rec.text = rec.text.slice(0, MAX_TEXT); truncated = true; } if (!rec.text.trim()) return J(res, 422, { error: 'No readable text was found in this file.' }); }
       const id = crypto.randomBytes(12).toString('hex');
@@ -144,4 +232,4 @@ function take(owner, ids) {
   return { docs, images, names };
 }
 
-module.exports = { route, take, MAX_TEXT };
+module.exports = { route, take, MAX_TEXT, _zipKind: zipKind, _xlsxText: xlsxText, _pptxText: pptxText };

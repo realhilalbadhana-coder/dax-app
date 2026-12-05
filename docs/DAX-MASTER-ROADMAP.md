@@ -1,6 +1,6 @@
 # DAX Master Roadmap
 
-Direction set by the boss (Dec 4, 2026). Work phase by phase. A phase is complete only when its acceptance criteria are met and tested, not when the code builds. Status words: DONE (tested), IN PROGRESS, PENDING, BLOCKED. Last updated: Dec 5, 2026 (update 2: milestone status, gateway built on PR #6, tool-history fix). agent-v2-p2 merged to main and deployed with AGENT_V2 OFF (verified); boss decisions recorded below.
+Direction set by the boss (Dec 4, 2026). Work phase by phase. A phase is complete only when its acceptance criteria are met and tested, not when the code builds. Status words: DONE (tested), IN PROGRESS, PENDING, BLOCKED. Last updated: Dec 6, 2026 (Phase 6 part 1 on branch; M8/M8b merge rows caught up). agent-v2-p2 merged to main and deployed with AGENT_V2 OFF (verified); boss decisions recorded below.
 
 ## Baseline (verified)
 - Production: commit `549634f` (main, merge of PR #3, `agent-v2-p2`), manual Render deploy on Dec 5, 2026 ~8:40 AM IST. Auto-deploy is off. Previous production `824bb35` is the rollback target.
@@ -23,7 +23,7 @@ Order of work: (1) this doc, (2) language matching on its own branch and PR, (3)
 ### Gateway requirements (boss, Dec 5)
 One server-side approval path for legacy and v2 writes. Single-use ids, 15-minute expiry. Strict user and session ownership. The card shows the actual resolved target or resource. Audit records for proposal, approval, rejection, expiry and execution. Blocked actions enforced centrally, also after confirm. No write before a successful confirm. Safe migration so the 17 legacy writes never silently execute unconfirmed. Preserve existing protections and the GitHub confirm behavior. Test every action with mocked connectors before any production write test.
 
-## Milestone status (Dec 5, 2026)
+## Milestone status (Dec 6, 2026)
 Review authority changed Dec 5, 5:16 PM (Hilal): Hilal now reviews and merges code PRs himself phase by phase when each phase passes its own tests. Still needs his explicit yes each: production deploy, AGENT_V2 or DAX_WRITE_GATE in production, any real-provider write or test instance, paid services, protected files. Production is NOT deployed from main; live = `549634f`, rollback target `824bb35`.
 | Milestone | PR | Branch | Scope | Status |
 |---|---|---|---|---|
@@ -34,7 +34,9 @@ Review authority changed Dec 5, 5:16 PM (Hilal): Hilal now reviews and merges co
 | M5 | #8 | phase3-dec5 | Phase 3 part 1: per-action write schemas | MERGED (`b3a5746`) |
 | M6 | - | phase3-verify-dec5 | Phase 3 part 2: post-write result verification on 6 of 21 write actions | MERGED (`48c521a`) |
 | M7 | #11 | phase3-tests-dec5 | Phase 3 part 3: fake-host read tests for all 32 account connectors | MERGED (`6206238`) |
-| M8 | - | phase3-writes-dec5 | Phase 3 final: fake-host tests for the 11 remaining allowed write handlers | On branch; suite 168 = 166 pass + 2 todo + 0 fail both modes |
+| M8 | #12 | phase3-writes-dec5 | Phase 3 final: fake-host tests for the 11 remaining allowed write handlers | MERGED (`427a695`) |
+| M8b | #13 | v2-step-budget-dec5 | v2 step budget: bookkeeping iterations count half a model step; prompt tightened | MERGED (`7ffd72c`), deployed to prod |
+| M9 | - | phase6-office-dec6 | Phase 6 part 1: XLSX/PPTX/CSV attachment reading + 10 tests | On branch; suite 180 = 178 pass + 2 todo + 0 fail both modes |
 
 Dependencies: #4 is docs-only and independent. #5 branches off main. #6 is stacked on #5 (contains the #5 commits) and must be merged only after #5. Real Groq language tests passed on #5 (single-turn and 4-turn). Gateway suite on #6 head `033842b`: 106 tests = 104 pass + 2 todo + 0 fail in both AGENT_V2 modes, all with mocked connectors.
 
@@ -98,8 +100,10 @@ Acceptance met: tests/planning.test.js (5 tests) proves a failing step ends hone
 ### Phase 5 - Browser Agent: PENDING
 Research, navigation, extraction, citations. Depends on Phase 4. Needs a free hosting path for a browser (unresolved).
 
-### Phase 6 - File Intelligence: PENDING
+### Phase 6 - File Intelligence: IN PROGRESS (part 1 DONE on branch phase6-office-dec6, Dec 6)
 PDF, DOCX, XLSX, PPTX, CSV read/analyse/create/export. Depends on Phase 1.
+Part 1 (read), in 7-attach.js: attachments now read XLSX (all sheets up to 8, shared + inline strings, numbers; caps 500 rows x 40 cols per sheet, 300 chars per cell, over-limit rows reported as a count), PPTX (text per slide in slide order, up to 40 slides) and CSV (already worked via the plain-text path; now pinned by a route test). Zip-based formats are identified by central-directory contents (word/ vs xl/ vs ppt/), not by file name; unknown zips still get 415 with the updated supported list. PDF and DOCX paths unchanged. Zero new dependencies (minimal zip reader extended). tests/attach-office.test.js (10 tests): unit parsing (entity decoding, rich-text runs, slide order, empty workbook), route 200/415, DOCX regression, CSV route, and the extracted sheet text reaching the model in a chat call. Full suite on the branch: 180 tests = 178 pass + 2 todo + 0 fail in both AGENT_V2 modes.
+Limits (untested/not handled): XLSX dates stay serial numbers, formula cells show their cached value, no merged-cell expansion, styles ignored; test fixtures are store-method zips (deflate entries are handled by the same reader but not exercised by these fixtures); PPTX notes/handout text not read. Part 2 (create/export of office files) pending.
 
 ### Phase 7 - Memory and Long-Running Tasks: PENDING
 Persistent context, project memory, resumable workflows, user-controlled memory. Depends on Phase 4. Existing memory/history code is reused.
