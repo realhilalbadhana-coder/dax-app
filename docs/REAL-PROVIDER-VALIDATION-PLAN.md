@@ -14,7 +14,8 @@ Purpose: controlled validation of the central write gateway (PR #6, branch gatew
 
 ## Approval gates
 - Gate A: approve this plan and the creation of one separate free Render test instance of gateway-dec5.
-- Gate B: per-write approval before each confirmed real write. The Tier 1 writes below can be approved as one batch ("approve the 6 Tier 1 writes as listed") if the boss prefers.
+- Gate B: SEPARATE approval for each real write, given before that write is confirmed. No batch approvals (boss decision, Dec 5).
+- Real-provider writes stay disabled until the test instance, the test accounts and the exact test actions have been reviewed (boss decision, Dec 5).
 - Merging or deploying PR #6 is NOT part of this plan and needs its own separate approval.
 
 ## Test accounts to create (Tier 1 first)
@@ -41,8 +42,8 @@ Tier 2 (later, after the Tier 1 report): clickup_create_task, monday_create_item
 ## Who does what
 [HILAL] steps (evening, when he has his phone):
 1. Create the 6 Tier 1 test accounts (links provided when Gate A is approved; all signups are email-only).
-2. Paste each API token into the vault when prompted (vault links; nothing in chat).
-3. Give the Gate B approval for the real writes.
+2. Connect each account: official OAuth inside DAX where the connector supports it, otherwise paste the token into a vault link only - never in chat (see docs/TEST-INSTANCE-SETUP-PLAN.md, connection checklist).
+3. Give the Gate B approval separately for each real write.
 Agent steps (everything else): deploy and configure the test instance, run previews and tamper checks, verify created objects via the provider APIs, undo and cleanup verification, and the written report.
 
 ## Report format (per action)
