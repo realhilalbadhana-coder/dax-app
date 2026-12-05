@@ -24,12 +24,13 @@ Order of work: (1) this doc, (2) language matching on its own branch and PR, (3)
 One server-side approval path for legacy and v2 writes. Single-use ids, 15-minute expiry. Strict user and session ownership. The card shows the actual resolved target or resource. Audit records for proposal, approval, rejection, expiry and execution. Blocked actions enforced centrally, also after confirm. No write before a successful confirm. Safe migration so the 17 legacy writes never silently execute unconfirmed. Preserve existing protections and the GitHub confirm behavior. Test every action with mocked connectors before any production write test.
 
 ## Milestone status (Dec 5, 2026)
-Open PRs in dependency order. None merged. No merge or deploy without a reviewed test report and explicit approval.
+Review authority changed Dec 5, 5:16 PM (Hilal): Hilal now reviews and merges code PRs himself phase by phase when each phase passes its own tests. Still needs his explicit yes each: production deploy, AGENT_V2 or DAX_WRITE_GATE in production, any real-provider write or test instance, paid services, protected files. Production is NOT deployed from main; live = `549634f`, rollback target `824bb35`.
 | Milestone | PR | Branch | Scope | Status |
 |---|---|---|---|---|
-| M1 | #4 | docs-roadmap-dec5 | This roadmap + connector audit, docs only | Open, accepted for review |
-| M2 | #5 | lang-matching-dec5 | Reply language matching in system prompts; write-success facts language-neutral English; tests/language.test.js | Open, accepted for review |
-| M3 | #6 | gateway-dec5 | Central write gateway (12-writegate.js) wired into 5-connectors.js, 6-server.js, 11-agentkit.js; tool-history ledger | Open, accepted for review |
+| M1 | #4 | docs-roadmap-dec5 | This roadmap + connector audit, docs only | MERGED (`30a0fcb`) |
+| M2 | #5 | lang-matching-dec5 | Reply language matching in system prompts; write-success facts language-neutral English; tests/language.test.js | MERGED (`22ff7a3`) |
+| M3 | #6 | gateway-dec5 | Central write gateway (12-writegate.js) wired into 5-connectors.js, 6-server.js, 11-agentkit.js; tool-history ledger | MERGED (`f1ecaf6`) after boss's 3 review fixes; main head `f1ecaf6` |
+| M4 | - | planning-dec5 | Phase 4: plan_steps tool + server plan state, safe parallel read batches, one bounded retry, plan resume | On branch; suite 117 = 115 pass + 2 todo + 0 fail both modes |
 
 Dependencies: #4 is docs-only and independent. #5 branches off main. #6 is stacked on #5 (contains the #5 commits) and must be merged only after #5. Real Groq language tests passed on #5 (single-turn and 4-turn). Gateway suite on #6 head `033842b`: 106 tests = 104 pass + 2 todo + 0 fail in both AGENT_V2 modes, all with mocked connectors.
 
@@ -80,8 +81,14 @@ Improvements made during the audit night (committed): request_tools accepts non-
 5. Write success strings are Hinglish ("task bana", "ho gayi"). Decided Dec 5: replies follow the user's language (language matching, next on the order of work), so these strings become language-neutral facts for the model to phrase.
 6. Public sources holidays and translate are shipped dormant; translate documents its privacy limit. OK.
 
-### Phase 4 - Advanced Planning: PENDING
-Task decomposition, dependencies, safe parallelism, retries, progress, pause/resume/cancel. Depends on Phases 1-3. Acceptance: multi-step plans survive a failing step and report exactly what ran.
+### Phase 4 - Advanced Planning: DONE on branch planning-dec5 (Dec 5)
+Shipped in 11-agentkit.js:
+- plan_steps tool: the model records a plan (max 12 steps, ids, depends_on), updates step status (done/failed/skipped + note), or cancels (remaining steps become skipped). The plan lives server-side in Redis per user+chat (24 h TTL), so it survives model mistakes.
+- Resume: at the start of a turn an open plan is injected as a system message ("OPEN PLAN FROM EARLIER") with exact per-step state and dependencies; after a cancel nothing is injected.
+- Safe parallelism: a batch of 2+ offered read-only calls (read/public/public2/search kinds only - never a write, never a meta tool) runs concurrently; results map back to their exact tool_call_ids; the 10-run-per-turn cap still holds inside a batch (over-cap calls get the limit notice instead of running).
+- Bounded retry: a failing read/public/search tool is retried once after 500 ms only for transient errors (429, 5xx, timeout, ETIMEDOUT, ECONNRESET); the activity stream shows "retrying once"; the final failure says "(tried twice)". Writes are never retried.
+- SYS rule 9: plan first for multi-step requests, follow dependency order, mark failures honestly.
+Acceptance met: tests/planning.test.js (5 tests) proves a failing step ends honestly with the turn completing and nothing invented, plan state resumes exactly across turns, a two-read batch runs concurrently (two 1000 ms reads in ~1000 ms) with correct result mapping, and a write in a batch never runs in parallel (it pauses behind the Confirm card). Full suite on the branch: 117 tests = 115 pass + 2 todo + 0 fail in both AGENT_V2 modes. tests/preload.js gained test-only per-host delay support (TEST_DELAY_<HOST>); the old offering test now expects plan_steps in the always-on set.
 
 ### Phase 5 - Browser Agent: PENDING
 Research, navigation, extraction, citations. Depends on Phase 4. Needs a free hosting path for a browser (unresolved).
