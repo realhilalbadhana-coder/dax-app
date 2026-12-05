@@ -103,6 +103,7 @@ Started: per-user token isolation work, approval enforcement, audit trail, rate-
 
 ### Phase 11 - Final Release: PENDING
 End-to-end tests, benchmarks, real connected-account tests, web + Android, rollout, docs.
+Named release requirement (boss, Dec 5): Android Confirm card testing is a SEPARATE release requirement. The gateway Confirm/cancel/expiry flow must be tested on Android before release; web-only verification is not sufficient (the Phase 1 Android Confirm card row stays UNTESTED until then).
 
 ## Testing standard (every phase)
 Unit, integration, real-provider (where applicable), failure/recovery, security/permission, regression, and a written list of untested limits.
