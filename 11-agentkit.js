@@ -5,11 +5,21 @@
 // to an existing, already-tested handler in connectors.js / conn2.js. Writes never execute inside the loop:
 // they pause the turn behind a Confirm card and run only via POST /api/agentkit/confirm (single-use, 15 min TTL).
 // DAX_BLOCK_WRITES stays a hard block on top: a blocked action is never even offered as a tool.
+// PHASE 2 (all still behind AGENT_V2): (a) relevance-based tool OFFERING: deterministic scoring decides which registry
+// tools are sent on each model call (see scoreTools); the model can pull more with the request_tools meta-tool. This
+// never decides what the model does, only which tools it is shown. (b) pacing + bounded 429 retry inside the wall-clock
+// cap; a 429 is never turned into a fake result. (c) optional OpenRouter fallback provider behind its OWN flag
+// AGENTKIT_OR_FALLBACK=1 (default off, free limits only).
 const CN = require('./connectors');
 const crypto = require('crypto');
 
 const MAX_MODEL_CALLS = 6, MAX_TOOL_RUNS = 10, CALL_MS = 20000, PROP_TTL_S = 900, RESULT_CAP = 2000;
 const WALL = () => +(process.env.AGENTKIT_WALL_MS || 90000); // env override exists for the timeout test
+const OFFER_MAX = 8, REQUEST_MAX = 6, MAX_RETRIES = 2, RETRY_CAP_MS = 8000;
+const GAP_MS = () => +(process.env.AGENTKIT_GAP_MS || 350); // pacing between model calls of one turn
+const BACKOFF_MS = () => +(process.env.AGENTKIT_BACKOFF_MS || 1500); // base for 429 backoff (doubles per retry)
+const OR_ON = () => process.env.AGENTKIT_OR_FALLBACK === '1';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 let D = null; // deps injected by server.js: { rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract, memGet, memOff, ident }
 function init(deps) { D = deps; }
 
@@ -42,7 +52,8 @@ const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman
   '4. Write actions do not run immediately: they pause for a user confirmation card. When a tool result says a confirmation card was shown, briefly tell the user to review it and press Confirm or Cancel. Never say a write is done before it is.\n' +
   '5. If a tool needs an exact detail you do not have (exact board, list or channel name), ask ONE short question for exactly that detail instead of guessing.\n' +
   '6. Delete, overwrite and make-public actions do not exist anywhere. If asked, say they are switched off for safety and offer to create something new instead.\n' +
-  '7. If the tools cannot answer, say what you could not verify; answer from general knowledge only when it is timeless, and label it as possibly outdated.';
+  '7. If the tools cannot answer, say what you could not verify; answer from general knowledge only when it is timeless, and label it as possibly outdated.\n' +
+  '8. You only see the tools relevant to this message. If the right tool is missing, call request_tools (names or a short need) before answering. Never say a confirmation card was shown, or that anything was prepared or done, unless a tool result in THIS turn says so; if you have no tool for it, say you cannot do it.';
 
 function buildRegistry(sid) {
   const I = CN.internal, tools = [], handlers = new Map();
@@ -78,12 +89,53 @@ async function groqCall(modelId, messages, tools) {
   const body = { model: modelId, messages, temperature: 0.2, max_tokens: 1200 };
   if (tools && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
   const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + D.KEYS.groq }, signal: AbortSignal.timeout(CALL_MS), body: JSON.stringify(body) });
-  if (!r.ok) { const e = new Error('groq ' + r.status); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error('groq ' + r.status); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0; throw e; }
   const j = await r.json();
   const m = j.choices && j.choices[0] && j.choices[0].message;
   if (!m) throw new Error('groq: empty response');
   return m;
 }
+
+// OpenRouter fallback (same OpenAI-compatible shape). Only used when AGENTKIT_OR_FALLBACK=1 and a key exists.
+async function orCall(messages, tools) {
+  const base = (process.env.AGENTKIT_OPENROUTER_BASE || 'https://openrouter.ai/api/v1').replace(/\/$/, '');
+  const body = { model: process.env.AGENTKIT_OR_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free', messages, temperature: 0.2, max_tokens: 1200 };
+  if (tools && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
+  const r = await fetch(base + '/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + D.KEYS.openrouter, 'http-referer': 'https://dax-hilal.onrender.com', 'x-title': 'DAX' }, signal: AbortSignal.timeout(CALL_MS), body: JSON.stringify(body) });
+  if (!r.ok) { const e = new Error('openrouter ' + r.status); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0; throw e; }
+  const j = await r.json();
+  const m = j.choices && j.choices[0] && j.choices[0].message;
+  if (!m) throw new Error('openrouter: empty response');
+  return m;
+}
+
+// ---- relevance-based tool OFFERING (deterministic; no regex simulation of the model's decision) ----
+// Each registry tool gets a keyword set: the words of its name (github_read -> github, read; pub_wikipedia -> wikipedia)
+// plus the words of its description. The user's latest message is tokenised. Score per tool =
+//   3 * (name words that appear in the message, exact or as a 5+ letter prefix) + 1 * (description words, 5+ letters, that appear).
+// The OFFER_MAX highest-scoring tools with score > 0 are offered, plus the always-on web_search and request_tools,
+// plus any tool already used earlier in this turn. If nothing scores, only web_search + request_tools are offered and
+// the model can ask for more with request_tools. A tool the model calls that was not offered is rejected, not run.
+const STOP = new Set('about after again also because could would should there their these those which while where what when your with from that this have been into over just like make please read data user account recent items public source'.split(' '));
+// simple plural stemming (scoring only): "tasks" -> "task", so morphological variants still match
+function words(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').map(w => w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w).filter(w => w.length >= 3); }
+function scoreTools(text, tools) {
+  const msg = new Set(words(text)), arr = [...msg];
+  const hit = w => msg.has(w) || (w.length >= 5 && arr.some(x => x.length >= 5 && (x.startsWith(w) || w.startsWith(x))));
+  const out = [];
+  for (const t of tools) {
+    const n = t.function.name;
+    if (n === 'web_search') continue;
+    let sc = 0;
+    for (const w of new Set(words(n.replace(/_/g, ' ')))) if (!['read', 'pub', 'pub2', 'create', 'add', 'append', 'new'].includes(w) && hit(w)) sc += 3;
+    for (const w of new Set(words(n.replace(/_/g, ' ')))) if (['create', 'add', 'append', 'new'].includes(w) && hit(w)) sc += 1;
+    for (const w of new Set(words(t.function.description))) if (w.length >= 5 && !STOP.has(w) && hit(w)) sc += 1;
+    if (sc > 0) out.push({ name: n, score: sc });
+  }
+  out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return out;
+}
+const REQUEST_TOOL = { type: 'function', function: { name: 'request_tools', description: 'If none of your tools fit, ask for more tools. Give exact tool names (names: [...]) or describe the need in a few words (need: "..."). The tools become available on your next step.', parameters: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } }, need: { type: 'string' } } } } };
 
 function cap(s) { s = String(s == null ? '' : s); return s.length > RESULT_CAP ? s.slice(0, RESULT_CAP) + ' …(cut)' : s; }
 
@@ -151,7 +203,24 @@ async function handleChat(o) {
   if (!mm || mm.key !== 'groq' || !D.KEYS.groq) return false; // tool calling is verified only on the Groq models; others keep the legacy path
   const lu = [...messages].reverse().find(x => x.role === 'user');
   if (!lu) return false;
-  const { tools, handlers } = buildRegistry(sid);
+  const { tools: allTools, handlers } = buildRegistry(sid);
+  const byName = new Map(allTools.map(t => [t.function.name, t]));
+  // Offering is by service family: score every tool, then offer ALL tools of each service group whose best tool
+  // scored (a question about "tasks" offers todoist_read AND todoist_add_task, so the model picks read vs write).
+  // pub_/pub2_ sources stay individual tools. Total offered is capped.
+  const groupOf = n => (n.startsWith('pub_') || n.startsWith('pub2_')) ? n : n.split('_')[0];
+  const pickOffered = (text, max) => {
+    const sc = new Map(scoreTools(text, allTools).map(x => [x.name, x.score]));
+    const groups = new Map();
+    for (const t of allTools) { const n = t.function.name; if (n === 'web_search') continue; const g = groupOf(n), v = sc.get(n) || 0; if (v > (groups.get(g) || 0)) groups.set(g, v); }
+    const ranked = [...groups.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const out = [];
+    for (const [g] of ranked) { for (const t of allTools) { const n = t.function.name; if (groupOf(n) === g && out.length < max && !out.includes(n)) out.push(n); } if (out.length >= max) break; }
+    return out;
+  };
+  const offered = new Set(['web_search']);
+  for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
+  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL];
   let mem = []; try { if (!(await D.memOff(uid))) mem = await D.memGet(uid); } catch {}
   let hc = { recent: null, summary: '', recall: '', n: 0 };
   try { if (chatId) hc = await D.histCtx(uid, chatId, lu.content); } catch {}
@@ -204,16 +273,54 @@ async function handleChat(o) {
 
   // ---- bounded loop ----
   const t0 = Date.now();
-  let calls = 0, toolRuns = 0, sawPartial = '';
+  let calls = 0, toolRuns = 0, sawPartial = '', provider = 'groq';
+  const retryable = e => e && (e.status === 429 || e.status === 503 || (e.status >= 500 && e.status < 600) || e.name === 'TimeoutError');
+  // One model step: Groq with bounded retry (max MAX_RETRIES, backoff or Retry-After, only if it fits in the wall cap),
+  // then, only when AGENTKIT_OR_FALLBACK=1 and a key exists, OpenRouter (same bounded retry). Retries do not count as
+  // model steps but are limited and always inside WALL. After a switch the turn stays on OpenRouter.
+  const modelStep = async () => {
+    const tl = offerList();
+    const tryProvider = async prov => {
+      let lastErr;
+      for (let a = 0; a <= MAX_RETRIES; a++) {
+        try {
+          const m = prov === 'groq' ? await groqCall(mm.id, loopMsgs, tl) : await orCall(loopMsgs, tl);
+          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, ok: true, attempt: a, offered: tl.map(x => x.function.name).join(',').slice(0, 400) });
+          return m;
+        } catch (e) {
+          lastErr = e;
+          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, ok: false, status: e.status || 0, attempt: a });
+          if (!retryable(e) || a === MAX_RETRIES) break;
+          const wait = Math.min(RETRY_CAP_MS, e.retryAfter ? e.retryAfter * 1000 : BACKOFF_MS() * Math.pow(2, a));
+          if (Date.now() - t0 + wait + 1000 > WALL()) break; // would not fit inside the hard cap
+          await sleep(wait);
+        }
+      }
+      throw lastErr;
+    };
+    if (provider === 'groq') {
+      try { return await tryProvider('groq'); }
+      catch (e) {
+        if (!(OR_ON() && D.KEYS.openrouter && retryable(e) && (calls > 0 || sseOn))) throw e;
+        provider = 'openrouter'; // switch only mid-task; before any stream the legacy pipeline keeps its own behaviour
+      }
+    }
+    return await tryProvider('openrouter');
+  };
   while (true) {
     if (calls >= MAX_MODEL_CALLS) return finish((sawPartial ? sawPartial + '\n\n' : '') + 'I hit the step limit for this turn (' + MAX_MODEL_CALLS + ' model steps), so I stopped instead of guessing. Ask me to continue and I will pick up from here.', true), true;
     if (Date.now() - t0 > WALL()) return finish((sawPartial ? sawPartial + '\n\n' : '') + 'I ran out of time for this turn (' + Math.round(WALL() / 1000) + 's limit), so I stopped instead of guessing. Ask me to continue.', true), true;
     let m;
-    try { m = await groqCall(mm.id, loopMsgs, tools); calls++; }
+    try {
+      if (calls > 0 && GAP_MS() > 0) await sleep(GAP_MS()); // pacing between model steps of one turn
+      m = await modelStep();
+      calls++;
+    }
     catch (e) {
       if (!sseOn && calls === 0) return false; // pre-stream failure on the very first call: run the legacy pipeline instead
       if (!sseOn) return false; // nothing streamed yet and we have not made progress: legacy fallback
-      return finish('The model endpoint failed mid-task (' + String(e.message).slice(0, 80) + '). What was done so far is shown above; nothing else was run.', false), true;
+      const lim = e.status === 429 ? ' It is rate-limited right now; wait a bit and ask again.' : '';
+      return finish('The model endpoint failed mid-task (' + String(e.message).slice(0, 80) + ').' + lim + ' What was done so far is shown above; nothing else was run and no result was invented.', false), true;
     }
     const tcs = Array.isArray(m.tool_calls) ? m.tool_calls.filter(tc => tc && tc.function && /^[a-z0-9_]{1,64}$/i.test(tc.function.name || '')) : [];
     if (!tcs.length) { sawPartial = String(m.content || ''); return finish(sawPartial, true), true; }
@@ -222,6 +329,20 @@ async function handleChat(o) {
     for (const tc of tcs) {
       let args = {}; try { args = JSON.parse(tc.function.arguments || '{}') || {}; } catch { args = {}; }
       if (toolRuns >= MAX_TOOL_RUNS) { loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Tool run limit for this turn reached (' + MAX_TOOL_RUNS + '). Answer now with what you already have, or tell the user what is left.' }); continue; }
+      if (tc.function.name === 'request_tools') {
+        toolRuns++;
+        const add = [];
+        const missed = [];
+        for (const n of (Array.isArray(args.names) ? args.names : []).slice(0, REQUEST_MAX)) { if (byName.has(String(n)) && String(n) !== 'request_tools') add.push(String(n)); else missed.push(String(n)); }
+        // a name that is not exact (the model often says "todoist" instead of "todoist_read") is scored like a need
+        const needTxt = [args.need || '', ...missed].join(' ').trim();
+        if (needTxt && add.length < REQUEST_MAX) for (const n of pickOffered(needTxt, REQUEST_MAX)) { if (add.length >= REQUEST_MAX) break; if (!add.includes(n)) add.push(n); }
+        for (const n of add) offered.add(n);
+        await audit(uid, { t: Date.now(), kind: 'tool', action: 'request_tools', ok: 'done', added: add.join(',').slice(0, 200) });
+        loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: add.length ? 'Now available: ' + add.join(', ') + '. Call the one you need.' : 'No matching tools exist. Answer with what you have and say what you could not check.' });
+        continue;
+      }
+      if (!offered.has(tc.function.name) && !(CN.internal.WSVC[tc.function.name] && CN.internal.BLOCKED_WRITES.has(tc.function.name))) { loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Tool "' + tc.function.name + '" is not available in this step. Call request_tools with its name first, or answer without it.' }); continue; }
       toolRuns++;
       const r = await runTool(tc.function.name, args, handlers, sid, emit);
       if (gone) { ended = true; try { res.end(); } catch {} return true; }

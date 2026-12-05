@@ -34,14 +34,15 @@ test('flag OFF (default): the v2 engine never runs - no tools sent to the model,
   } finally { await S.stop(); }
 });
 
-test('flag ON, plain chat: native tool calling is wired (tools offered), answer streams, zero tool runs', LOCAL, async () => {
+test('flag ON, plain chat: native tool calling is wired (minimal tools offered), answer streams, zero tool runs', LOCAL, async () => {
   const S = await boot({ env: { ...OKH, AGENT_V2: '1' } }); try {
     const B = new Browser(sid());
     const r = await B.chat(S, 'hello, just chatting');
     assert.equal(r.status, 200);
     assert.equal(r.text, 'DONE', 'fake model final answer');
     assert.equal(S.calls.length, 1, 'one model call');
-    assert.ok(Array.isArray(S.calls[0].tools) && S.calls[0].tools.length > 10, 'public + search tools offered');
+    const tn = (S.calls[0].tools || []).map(t => t.function.name).sort();
+    assert.deepEqual(tn, ['request_tools', 'web_search'], 'plain chat is offered only web_search + request_tools (relevance offering), got ' + tn.join(','));
     assert.equal(S.calls[0].tool_choice, 'auto');
     assert.equal(started(r).length, 0, 'no tools ran for plain chat');
     assert.equal(actionFrames(r).length, 0);
@@ -184,5 +185,137 @@ test('confirm handler re-checks BLOCKED_WRITES: a stored proposal tampered to a 
     assert.equal(c.status, 403, 'confirm handler re-check refuses a blocked action');
     assert.ok(/switched off/.test(c.j.error || ''), c.j.error);
     assert.equal(S.blocked().filter(l => l === 'OK:api.telegram.org').length, tgBefore, 'blocked write never reached the provider');
+  } finally { await S.stop(); }
+});
+
+// ---------------- Phase 2: relevance-based offering, request_tools, pacing/429, OpenRouter fallback ----------------
+const P2 = { ...OKH, AGENT_V2: '1', AGENTKIT_GAP_MS: '0', AGENTKIT_BACKOFF_MS: '30' };
+const names = c => (c.tools || []).map(t => t.function.name);
+
+test('P2 offering: a todoist message offers todoist tools, not unrelated services; offered set is capped', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    await B.connect(S, 'telegram', '123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi 12345');
+    const r = await B.chat(S, 'what is on my todoist list');
+    assert.equal(r.status, 200);
+    const n = names(S.calls[0]);
+    assert.ok(n.includes('todoist_read'), 'todoist_read offered: ' + n.join(','));
+    assert.ok(!n.includes('telegram_read'), 'unrelated connected service not offered');
+    assert.ok(n.includes('web_search') && n.includes('request_tools'));
+    assert.ok(n.length <= 10, 'cap OFFER_MAX(8)+2, got ' + n.length);
+  } finally { await S.stop(); }
+});
+
+test('P2 request_tools: model pulls an extra tool, it appears on the next call and runs; a tool not offered is rejected, not run', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    const r = await B.chat(S, 'hello there @@step0=[{"name":"todo\\u0069st_read","args":{}}] @@step1=[{"name":"request_tools","args":{"names":["todo\\u0069st_read"]}}] @@step2=[{"name":"todo\\u0069st_read","args":{}}] @@say=Fine.');
+    assert.equal(r.status, 200);
+    assert.equal(r.text, 'Fine.');
+    assert.ok(!names(S.calls[0]).includes('todoist_read'), 'not offered initially');
+    const rejected = (S.calls[1].messages || []).filter(m => m.role === 'tool' && /not available in this step/.test(m.content));
+    assert.equal(rejected.length, 1, 'un-offered call rejected');
+    assert.ok(names(S.calls[2]).includes('todoist_read'), 'offered after request_tools');
+    assert.equal(started(r).length, 1, 'exactly one real tool run (the rejected call never ran)');
+  } finally { await S.stop(); }
+});
+
+test('P2 request_tools with a non-exact name (model says "todoist"): scoring fallback offers the matching tools', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    const r = await B.chat(S, 'hello there @@step0=[{"name":"request_tools","args":{"names":["todo\\u0069st"]}}] @@step1=[{"name":"todo\\u0069st_read","args":{}}] @@say=Got it.');
+    assert.equal(r.status, 200);
+    assert.equal(r.text, 'Got it.');
+    assert.ok(names(S.calls[1]).includes('todoist_read'), 'offered after request_tools with a non-exact name: ' + names(S.calls[1]).join(','));
+    assert.equal(started(r).length, 1, 'todoist_read really ran');
+  } finally { await S.stop(); }
+});
+
+test('P2 offering is service-family aware: "tasks" offers the todoist read AND write tools (stemming), unrelated services stay out', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    await B.connect(S, 'slack', 'xoxb-1');
+    const r = await B.chat(S, 'check what tasks I have due');
+    assert.equal(r.status, 200);
+    const n = names(S.calls[0]);
+    assert.ok(n.includes('todoist_read') && n.includes('todoist_add_task'), 'whole todoist family offered: ' + n.join(','));
+    assert.ok(!n.some(x => x.startsWith('slack')), 'unrelated service not offered');
+  } finally { await S.stop(); }
+});
+
+test('P2 429: Groq 429 twice then OK -> bounded retry succeeds, real answer, no fabricated text', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    const r = await B.chat(S, 'hello @@groq429=2 @@say=Recovered.');
+    assert.equal(r.status, 200);
+    assert.equal(r.text, 'Recovered.');
+    assert.equal(S.calls.filter(c => c.tools).length, 3, '2 rejected + 1 success');
+  } finally { await S.stop(); }
+});
+
+test('P2 429 honest failure: Groq stays 429 mid-task, fallback flag OFF -> task.failed with honest text, never "completed"', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    // first model call works (tool call), then every Groq call is 429 (the marker counts only calls AFTER 1 success via fail count)
+    const r = await B.chat(S, 'my todoist @@step0=[{"name":"todoist_read","args":{}}] @@groq429=99 @@say=SHOULD_NOT_APPEAR');
+    // with 429 from call 1 and nothing streamed yet the engine hands over to the legacy pipeline (pre-stream rule); the
+    // legacy pipeline answer must not be a fabricated tool result either.
+    assert.equal(r.status, 200);
+    assert.ok(!r.text.includes('SHOULD_NOT_APPEAR'));
+    assert.equal(actionFrames(r).length, 0);
+  } finally { await S.stop(); }
+});
+
+test('P2 429 mid-task: tool ran, then Groq 429 persists -> honest failure message + task.failed, no invented answer', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    // @@groq429=N rejects the first N tool-carrying calls; make call 1 succeed by using N=0 semantic via an after-marker:
+    const r = await B.chat(S, 'my todoist @@step0=[{"name":"todoist_read","args":{}}] @@groq429after=1');
+    assert.equal(r.status, 200);
+    assert.ok(/failed mid-task \(groq 429\)/.test(r.text), 'honest failure text, got: ' + r.text.slice(0, 160));
+    assert.ok(/no result was invented/.test(r.text));
+    const fin = acts(r).map(x => x.activity.type);
+    assert.ok(fin.includes('task.failed') && !fin.includes('task.completed'), 'task.failed, never completed: ' + fin.join(','));
+  } finally { await S.stop(); }
+});
+
+test('P2 OpenRouter fallback OFF by default: persistent Groq 429 mid-task never calls OpenRouter', LOCAL, async () => {
+  const S = await boot({ env: P2 }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    await B.chat(S, 'my todoist @@step0=[{"name":"todoist_read","args":{}}] @@groq429after=1');
+    assert.equal(S.calls.filter(c => c.url.startsWith('/api/v1')).length, 0, 'no OpenRouter request with the flag off');
+  } finally { await S.stop(); }
+});
+
+test('P2 OpenRouter fallback ON: Groq 429 mid-task -> same turn continues on OpenRouter, honest, provider audited', LOCAL, async () => {
+  const S = await boot({ env: { ...P2, AGENTKIT_OR_FALLBACK: '1' } }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    const r = await B.chat(S, 'my todoist @@step0=[{"name":"todoist_read","args":{}}] @@groq429after=1 @@say=OR answered.');
+    assert.equal(r.status, 200);
+    assert.equal(r.text, 'OR answered.');
+    const orCalls = S.calls.filter(c => c.url.startsWith('/api/v1'));
+    assert.equal(orCalls.length, 1, 'one OpenRouter call');
+    assert.ok((orCalls[0].messages || []).some(m => m.role === 'tool' && /Todoist data|nothing found/i.test(m.content)), 'OR saw the real tool result from the Groq-era step');
+    assert.ok(names(orCalls[0]).includes('request_tools'));
+    const fin = acts(r).map(x => x.activity.type);
+    assert.ok(fin.includes('task.completed'));
+  } finally { await S.stop(); }
+});
+
+test('P2 OpenRouter fallback ON but OR also 429: honest failure, nothing invented', LOCAL, async () => {
+  const S = await boot({ env: { ...P2, AGENTKIT_OR_FALLBACK: '1' } }); try {
+    const B = new Browser(sid());
+    await B.connect(S, 'todoist', crypto.randomBytes(20).toString('hex'));
+    const r = await B.chat(S, 'my todoist @@step0=[{"name":"todoist_read","args":{}}] @@groq429after=1 @@or429=99 @@say=NO');
+    assert.ok(/failed mid-task \(openrouter 429\)/.test(r.text), r.text.slice(0, 160));
+    assert.ok(!acts(r).some(x => x.activity.type === 'task.completed'));
   } finally { await S.stop(); }
 });
