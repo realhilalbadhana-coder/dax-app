@@ -1,0 +1,145 @@
+'use strict';
+// Central write gateway. ONE server-side approval path for every connector write (legacy chat path and AGENT_V2).
+//   propose()  -> runs the real writer in PREVIEW mode: its read-only lookups really run, the first mutating request is
+//                 captured and stopped before it is sent. The card shows that exact request and the resources it resolved to.
+//   confirm()  -> checks user + session ownership, expiry, the block list (again), claims the id (single use), then runs the
+//                 writer in EXECUTE mode: the first mutating request must be identical to the one shown on the card.
+//   cancel()   -> owner-only reject.
+// Every step is audited (propose, approve, reject, expired, blocked, executed, failed). Nothing here executes before confirm.
+const crypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
+
+const TTL_S = 900;
+const KEY = 'agentkit:prop:'; // same keyspace as the v2 cards, so a card id stays valid for one confirm path only
+const als = new AsyncLocalStorage();
+
+// Policy: every connector write must be classified here. Unclassified writes are refused (fail closed).
+const TIER = {
+  todoist_add_task: 1, raindrop_save_bookmark: 1, trello_create_card: 1, trello_move_card: 1, asana_create_task: 1, linear_create_issue: 1,
+  clickup_create_task: 1, monday_create_item: 1, airtable_create_record: 1, gitlab_create_issue: 1, jira_create_issue: 1,
+  dropbox_upload: 2, canva_create_design: 2, miro_create_board: 2, bitbucket_create_repo: 2, sentry_create_project: 2, vercel_create_project: 2,
+  slack_post_message: 3, telegram_send_message: 3, discord_post_message: 3, notion_create_page: 3, // tier 3 is blocked by default
+};
+
+class PreviewStop extends Error { constructor(sig) { super('preview stop'); this.sig = sig; } }
+
+const redactUrl = u => { try { const x = new URL(u); for (const k of [...x.searchParams.keys()]) if (/token|key|secret|auth|password/i.test(k)) x.searchParams.set(k, '***'); return x.origin + x.pathname + (x.search || ''); } catch { return String(u).slice(0, 200); } };
+const sigOf = (method, url, init) => {
+  const b = init && init.body; const h = (init && init.headers) || {};
+  return { method, url: String(url), body: b == null ? '' : (typeof b === 'string' ? b : '[bytes:' + (b.length || b.byteLength || 0) + ']'), extra: String(h['Dropbox-API-Arg'] || h['dropbox-api-arg'] || '') };
+};
+const hashOf = s => crypto.createHash('sha256').update(JSON.stringify([s.method, s.url, s.body, s.extra])).digest('hex');
+const isGraphqlRead = (url, body) => { if (!/graphql|api\.monday\.com/i.test(url) || typeof body !== 'string') return false; try { const q = String(JSON.parse(body).query || '').trim(); return q.startsWith('{') || /^query\b/i.test(q); } catch { return false; } };
+
+let installed = false;
+function installFetch() {
+  if (installed) return; installed = true;
+  const base = globalThis.fetch;
+  globalThis.fetch = function (input, init) {
+    const st = als.getStore(); if (!st) return base.apply(this, arguments);
+    const url = typeof input === 'string' ? input : (input && input.url) || String(input);
+    const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if (method === 'GET' || method === 'HEAD' || isGraphqlRead(url, init && init.body)) {
+      return base.apply(this, arguments).then(r => { if (r && r.ok) { st.pend.push(r.clone().json().then(j => { st.reads.push(j); }).catch(() => {})); } return r; });
+    }
+    const sig = sigOf(method, url, init);
+    if (st.mode === 'preview') { st.sent = sig; throw new PreviewStop(sig); }
+    if (st.mode === 'execute') {
+      if (st.expect !== hashOf(sig)) { st.mismatch = true; throw new Error('The request changed since the card was shown, so nothing was done. Ask DAX to prepare it again.'); }
+      st.sent = sig;
+    }
+    return base.apply(this, arguments);
+  };
+}
+
+// Names of the resources the request points at: any object seen in a lookup whose id appears as a whole token in the request.
+function labelsFor(reads, sig) {
+  const hay = sig.url + ' ' + sig.body + ' ' + sig.extra; const out = []; const seen = new Set(); let n = 0;
+  const has = id => { const s = String(id); if (s.length < 3) return false; return new RegExp('(^|[^A-Za-z0-9])' + s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z0-9]|$)').test(hay); };
+  const walk = (o, d) => {
+    if (!o || typeof o !== 'object' || d > 6 || n++ > 4000) return;
+    if (Array.isArray(o)) { for (const x of o) walk(x, d + 1); return; }
+    const nm = o.name || o.title || o.path_with_namespace;
+    if (typeof nm === 'string') for (const k of ['id', 'gid', 'key', 'slug']) if (o[k] !== undefined && has(o[k])) { const l = nm.slice(0, 80) + ' [' + o[k] + ']'; if (!seen.has(l)) { seen.add(l); out.push(l); } break; }
+    for (const v of Object.values(o)) walk(v, d + 1);
+  };
+  for (const r of reads) walk(r, 0);
+  return out.slice(0, 4);
+}
+
+let deps = null; // { rc, ident, I: () => connectors internal }
+function init(d) { deps = d; installFetch(); }
+const I = () => deps.I();
+
+async function audit(uid, rec) {
+  try { const k = 'agentkit:audit:' + (uid || 'anon'); await deps.rc(['RPUSH', k, JSON.stringify({ t: Date.now(), ...rec })]); await deps.rc(['LTRIM', k, -50, -1]); await deps.rc(['EXPIRE', k, '86400']); } catch {}
+}
+const bitsOf = a => { const bits = []; for (const k of ['title', 'name', 'content', 'text', 'desc', 'channel', 'list', 'card', 'board', 'url', 'due']) if (a && a[k]) bits.push(k + ': "' + String(a[k]).slice(0, 120) + '"'); return bits; };
+const bodyPreview = b => { if (!b) return ''; try { return JSON.parse(b); } catch { return String(b).slice(0, 600); } };
+
+async function propose({ uid, sid, action, args, source }) {
+  const X = I(); const a = args && typeof args === 'object' ? args : {};
+  if (!uid) { try { uid = await deps.ident(sid); } catch {} }
+  const fail = async (code, message, extra) => { await audit(uid, { kind: 'reject', phase: 'propose', code, action, source }); return { ok: false, code, message, ...(extra || {}) }; };
+  if (!sid || !uid) return fail('no_session', 'No valid session, so nothing was prepared.');
+  if (!X.WA[action] || !X.WSVC[action]) return fail('unknown', 'Unknown action. Nothing was done.');
+  const svc = X.WSVC[action]; const name = X.services[svc].name;
+  if (X.BLOCKED_WRITES.has(action)) return fail('blocked', name + ' actions that post, send or create from chat are switched off by a server safety rule. Nothing was done.');
+  if (!TIER[action]) return fail('unclassified', 'This write is not classified in the approval gateway, so it is refused. Nothing was done.');
+  const t0 = X.tok(sid, svc); if (!t0) return fail('not_connected', name + ' is not connected. Connect it in Connections first. Nothing was done.');
+  let t; try { t = await X.refresh(sid, svc, t0); } catch { t = null; } if (!t) return fail('session_expired', name + ' session expired. Reconnect it in Connections. Nothing was done.');
+  const st = { mode: 'preview', reads: [], pend: [], sent: null };
+  try { await als.run(st, () => X.WA[action](t, a)); } catch (e) { if (!(e instanceof PreviewStop) && !st.sent) return fail('preview_failed', 'I could not prepare the ' + name + ' action: ' + String(e.message).slice(0, 200) + '. Nothing was done.'); }
+  await Promise.all(st.pend);
+  if (!st.sent) return fail('no_request', 'I could not determine what the ' + name + ' action would send, so it is refused. Nothing was done.');
+  const labels = labelsFor(st.reads, st.sent);
+  const id = 'ak_' + crypto.randomBytes(9).toString('hex');
+  const rec = { v: 2, uid, sid, action, svc, args: a, sig: hashOf(st.sent), at: Date.now(), tier: TIER[action], source: source || '' };
+  try { await deps.rc(['SET', KEY + id, JSON.stringify(rec), 'EX', String(TTL_S), 'NX']); } catch { return fail('store_down', 'The confirmation store is unavailable right now, so nothing was done. Please try again in a minute.'); }
+  const bits = bitsOf(a);
+  const summary = name + ' -> ' + action.replace(/_/g, ' ') + (bits.length ? ' (' + bits.join(', ') + ')' : '') + (labels.length ? ' | target: ' + labels.join('; ') : '');
+  const preview = JSON.stringify({ target: labels, request: { method: st.sent.method, url: redactUrl(st.sent.url), body: bodyPreview(st.sent.body) }, args: a }, null, 2).slice(0, 1500);
+  await audit(uid, { kind: 'propose', id, action, tier: TIER[action], source, target: labels.join('; ').slice(0, 200) });
+  return { ok: true, id, summary, labels, card: { id, kind: 'tool', title: 'Confirm ' + name + ' action', summary, preview } };
+}
+
+async function load(uid, sid, id, op) {
+  let raw = null; try { raw = await deps.rc(['GET', KEY + id]); } catch { return { status: 503, body: { error: 'confirmation store unavailable' } }; }
+  if (!raw) { await audit(uid, { kind: 'expired', id, op }); return { status: 404, body: { error: 'This action expired or was already used. Ask DAX again to prepare a fresh one.' } }; }
+  let p; try { p = JSON.parse(raw); } catch { return { status: 400, body: { error: 'corrupt proposal' } }; }
+  if (p.uid !== uid || p.sid !== sid) { await audit(uid, { kind: 'reject', phase: op, code: 'ownership', id, action: p.action }); return { status: 403, body: { error: 'This confirmation belongs to a different session.' } }; } // the record is NOT consumed by a stranger
+  return { p };
+}
+
+async function confirm(uid, sid, id) {
+  const X = I(); const L = await load(uid, sid, id, 'confirm'); if (L.status) return L; const p = L.p;
+  if (Date.now() - p.at > TTL_S * 1000) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'expired', id, action: p.action }); return { status: 404, body: { error: 'This action expired. Ask DAX again to prepare a fresh one.' } }; }
+  if (!X.WA[p.action] || !X.services[p.svc]) return { status: 400, body: { error: 'unknown action' } };
+  if (X.BLOCKED_WRITES.has(p.action) || !TIER[p.action] || TIER[p.action] === 3 && X.BLOCKED_WRITES.has(p.action)) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'blocked' }); return { status: 403, body: { error: 'This write is switched off by a server safety rule. Nothing was done.' } }; }
+  let n = 0; try { n = Number(await deps.rc(['DEL', KEY + id])); } catch { return { status: 503, body: { error: 'confirmation store unavailable' } }; }
+  if (n !== 1) { await audit(uid, { kind: 'reject', phase: 'confirm', code: 'replay', id, action: p.action }); return { status: 404, body: { error: 'This action expired or was already used. Ask DAX again to prepare a fresh one.' } }; }
+  await audit(uid, { kind: 'approve', id, action: p.action });
+  const name = X.services[p.svc].name; const t0 = X.tok(sid, p.svc);
+  if (!t0) { await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'failed', err: 'not connected' }); return { status: 400, body: { error: name + ' is not connected any more. Reconnect it in Connections and ask again.' } }; }
+  const st = { mode: 'execute', expect: p.sig, reads: [], pend: [], sent: null };
+  try {
+    const t = await X.refresh(sid, p.svc, t0);
+    if (!t) { await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'failed', err: 'session expired' }); return { status: 400, body: { error: name + ' session expired. Reconnect it in Connections.' } }; }
+    const msg = await als.run(st, () => X.WA[p.action](t, p.args || {}));
+    await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'executed' });
+    const um = String(msg).match(/https?:\/\/[^\s)"']+/);
+    return { status: 200, body: { ok: true, text: String(msg).slice(0, 500), url: um ? um[0] : '' } };
+  } catch (e) {
+    await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'failed', err: String(e.message).slice(0, 120), mismatch: !!st.mismatch });
+    return { status: 200, body: { ok: false, error: name + ' action could not be completed: ' + String(e.message).slice(0, 200) } };
+  }
+}
+
+async function cancel(uid, sid, id) {
+  const L = await load(uid, sid, id, 'cancel'); if (L.status === 403 || L.status === 503) return L; if (L.status) return { status: 200, body: { ok: true } };
+  try { await deps.rc(['DEL', KEY + id]); } catch {}
+  await audit(uid, { kind: 'reject', phase: 'cancel', code: 'user_cancel', id, action: L.p.action });
+  return { status: 200, body: { ok: true } };
+}
+
+module.exports = { init, propose, confirm, cancel, TIER, TTL_S, _internal: { als, hashOf, labelsFor, sigOf } };
