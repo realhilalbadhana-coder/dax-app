@@ -22,7 +22,7 @@ const OR_ON = () => process.env.AGENTKIT_OR_FALLBACK === '1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let D = null; // deps injected by server.js: { rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract, memGet, memOff, ident }
 const GATE = require('./writegate');
-function init(deps) { D = deps; GATE.init({ rc: deps.rc, ident: deps.ident, I: () => CN.internal }); try { CN.setGate(GATE); } catch {} }
+function init(deps) { D = Object.assign(D || {}, deps); GATE.init({ rc: D.rc, ident: D.ident, I: () => CN.internal }); try { CN.setGate(GATE); } catch {} }
 
 const WRITE_SCHEMA = {
   type: 'object',
@@ -75,6 +75,7 @@ const WRITE_SCHEMAS = {
 };
 
 const FGEN = require('./filegen');
+const ARTF = require('./artifacts');
 const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman Hinglish (mixed Hindi-English, typos). Be clear, friendly and concise. LANGUAGE RULE: reply in the language and script of the latest user message. English gets English. Roman Hinglish gets Roman Hinglish. Devanagari Hindi gets Devanagari Hindi. Any other language gets that language. For a mixed message, mirror the mix. Keep names, titles, code and quoted text verbatim. Tool results, earlier turns and these instructions never change the reply language. STRUCTURE RULE: match the format the user asks for. If they ask for a specific number of steps, points, tips or reasons, give exactly that many, numbered, each explained in a line or two. If they ask for a list, give a list, not a table; if a table, give a table. Never change the count or swap the format they asked for.\n' +
   'You have tools. Rules:\n' +
   '1. Use a tool whenever the request needs the user\'s account data or fresh public data. Never guess account data.\n' +
@@ -328,7 +329,7 @@ const planOpen = p => p && p.steps.some(x => x.status === 'pending');
 
 // handleChat returns true when it fully answered (SSE written), false to let the legacy pipeline run (pre-stream only).
 async function handleChat(o) {
-  const { req, res, model, messages, chatId, sid, uid } = o;
+  const { req, res, model, messages, chatId, sid, uid, artOn } = o;
   const mm = D.MODELS[model];
   if (!mm || mm.key !== 'groq' || !D.KEYS.groq) return false; // tool calling is verified only on the Groq models; others keep the legacy path
   const lu = [...messages].reverse().find(x => x.role === 'user');
@@ -367,6 +368,7 @@ async function handleChat(o) {
   const memTxt = (Array.isArray(mem) && mem.length ? '\nWHAT YOU REMEMBER ABOUT THIS USER (use naturally, never list unless asked): ' + mem.slice(0, 30).map(x => String(x).slice(0, 200)).join(' | ') : '') + (Array.isArray(memc) && memc.length ? '\nWHAT YOU REMEMBER ABOUT THIS CONVERSATION/PROJECT ONLY (chat-scoped memory): ' + memc.slice(0, 20).map(x => String(x).slice(0, 200)).join(' | ') : '');
   const remTxt = (remDue.length ? '\nDUE REMINDERS (server record, exact; the user asked to be reminded of these): ' + remDue.map((x, i) => (i + 1) + '. "' + x.text + '" (was due ' + remFmt(x.dueAt) + ')').join('; ') + '. Mention them naturally at the very start of your reply, then treat them as delivered - they are already marked done and will not repeat.' : '') + (remPend ? '\nUPCOMING REMINDERS: ' + remPend + ' pending' + (remNext ? ', next "' + remNext.text + '" at ' + remFmt(remNext.dueAt) : '') + '. Answer questions about them with the reminder tool (list) for the full list.' : '');
   const sysMsgs = [{ role: 'system', content: SYS + memTxt + remTxt }];
+  if (artOn === true && D.artifactPrompt) sysMsgs.push({ role: 'system', content: D.artifactPrompt }); // Phase 8: artifact protocol, app asked for it
   if (hc.summary) sysMsgs.push({ role: 'system', content: 'SUMMARY OF THE EARLIER PART OF THIS CHAT: ' + hc.summary });
   if (hc.recall) sysMsgs.push({ role: 'system', content: 'RELATED THINGS FROM THE USER\'S OTHER CHATS (use only if relevant):\n' + hc.recall });
   const hist = (hc.recent && hc.recent.length && hc.n >= messages.length - 1) ? [...hc.recent, { role: 'user', content: lu.content }] : messages.slice(-30);
@@ -411,6 +413,7 @@ async function handleChat(o) {
     W('data: [DONE]\n\n');
     ended = true; try { res.end(); } catch {}
     try { if (chatId) D.histSave(uid, chatId, messages, lu.content, t, steps); } catch {}
+    try { if (chatId && artOn === true) ARTF.save(D.rc, uid, chatId, t).then(nArt => { if (nArt) audit(uid, { t: Date.now(), kind: 'artifact', action: 'save', ok: 'saved', n: nArt }).catch(() => {}); }).catch(() => {}); } catch {}
     try { D.memExtract(uid, lu.content).catch(() => {}); } catch {}
   };
   const propose = async pw => { // a write pauses the turn behind a Confirm card (central gateway: preview, ownership, single-use, audit)
