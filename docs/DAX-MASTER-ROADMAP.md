@@ -1,6 +1,6 @@
 # DAX Master Roadmap
 
-Direction set by the boss (Dec 4, 2026). Work phase by phase. A phase is complete only when its acceptance criteria are met and tested, not when the code builds. Status words: DONE (tested), IN PROGRESS, PENDING, BLOCKED. Last updated: Dec 6, 2026 (Phase 6 DONE; Phase 7 memory part 1 merged as a210f49, reminders part 2 on branch). agent-v2-p2 merged to main and deployed with AGENT_V2 OFF (verified); boss decisions recorded below.
+Direction set by the boss (Dec 4, 2026). Work phase by phase. A phase is complete only when its acceptance criteria are met and tested, not when the code builds. Status words: DONE (tested), IN PROGRESS, PENDING, BLOCKED. Last updated: Dec 6, 2026 (Phase 7 DONE: a210f49 + b40bdaf; Phase 8 artifacts part 1 on branch). agent-v2-p2 merged to main and deployed with AGENT_V2 OFF (verified); boss decisions recorded below.
 
 ## Baseline (verified)
 - Production: commit `549634f` (main, merge of PR #3, `agent-v2-p2`), manual Render deploy on Dec 5, 2026 ~8:40 AM IST. Auto-deploy is off. Previous production `824bb35` is the rollback target.
@@ -39,7 +39,8 @@ Review authority changed Dec 5, 5:16 PM (Hilal): Hilal now reviews and merges co
 | M9 | #14 | phase6-office-dec6 | Phase 6 part 1: XLSX/PPTX/CSV attachment reading + 10 tests | MERGED (`78e88b0`) |
 | M10 | #15 | phase6-create-dec6 | Phase 6 part 2: create_file tool (CSV/XLSX/DOCX/PDF/PPTX) + owner-locked downloads + 11 tests | MERGED (`4976776`) |
 | M11 | #16 | phase7-memory-dec6 | Phase 7 memory part 1: remember tool (user + chat scope) + 6 tests | MERGED (`a210f49`) |
-| M12 | - | phase7-reminders-dec6 | Phase 7 part 2: reminder tool (add/list/cancel) + due surfacing + 6 tests | On branch; suite 203 = 201 pass + 2 todo + 0 fail both modes |
+| M12 | #17 | phase7-reminders-dec6 | Phase 7 part 2: reminder tool (add/list/cancel) + due surfacing + 6 tests | MERGED (`b40bdaf`) |
+| M13 | - | phase8-artifacts-dec6 | Phase 8 part 1: v2 artifact prompt + extraction, versioned store, read API + 5 tests | On branch; suite 208 = 206 pass + 2 todo + 0 fail both modes |
 
 Dependencies: #4 is docs-only and independent. #5 branches off main. #6 is stacked on #5 (contains the #5 commits) and must be merged only after #5. Real Groq language tests passed on #5 (single-turn and 4-turn). Gateway suite on #6 head `033842b`: 106 tests = 104 pass + 2 todo + 0 fail in both AGENT_V2 modes, all with mocked connectors.
 
@@ -117,8 +118,11 @@ Limits (untested/not handled): chat-scoped facts are not listed or cleared by /a
 Long-running tasks part 2 (this branch): an always-on reminder tool (add with in_minutes or absolute at, list, cancel by id; Redis list rem:<uid>). Due reminders surface as an exact server-record system note at the start of the next message on or after their due time and are marked delivered so they never repeat; upcoming reminders are announced as a pending count plus the next one, so the model can answer "what's my next reminder". SYS rule 12 makes the no-push honesty explicit: DAX cannot interrupt the user, reminders appear when they next message. Caps: 25 pending per user, 200 chars text, 1 minute to 30 days horizon. Audit rows: added/cancelled/listed/bad_args. tests/reminders-v2.test.js (6): add with due time + no-push disclosure, due surfacing + delivered marking + no repeat, list/cancel (incl. cancelling twice), validation errors (missing time, past time), the 25-cap refusal, per-user isolation. Full suite on the branch: 203 tests = 201 pass + 2 todo + 0 fail in both AGENT_V2 modes.
 Part 2 limits: reminders only fire when the user sends a message (no background tick or push channel exists on this stack); a reminder added and never revisited never surfaces; delivered reminders stay in the store (pruned to the last 80 entries); times are stored and shown in UTC, the model converts to the user's timezone in words.
 
-### Phase 8 - Interactive Artifacts: PENDING
+### Phase 8 - Interactive Artifacts: IN PROGRESS (part 1 on branch phase8-artifacts-dec6, Dec 6)
 Editable documents, code editor, previews, charts, version history, export. Depends on Phase 6.
+Found on grounding (Dec 6): ARTIFACT_PROMPT (the full dax-artifact tag protocol) existed but was injected only on the legacy chat path, and the app frontend had zero artifact parsing, so artifacts rendered as raw chat text.
+Part 1 (this branch, server side): v2 now injects the artifact protocol when the app sends artifacts: true (agentkit init merges deps so the prompt constant can be passed after its declaration). Completed v2 replies are parsed for dax-artifact tags (19-artifacts.js): id/shape, type (html, code, markdown, svg, mermaid), version and content caps enforced (60-char id, 999 version, 100K content), malformed and unclosed tags ignored. Per-chat versioned store art:<uid>:<chatId> (50 ids, 5 versions each, oldest-id eviction, stale or repeated versions never roll back). Read API GET /api/artifacts?chatId= (list, latest content included) and &id=&v= (one version, 404 for unknown id or version); owner-locked like every chat route; audit row on saves. tests/artifacts-v2.test.js (5): prompt gating (absent without the flag), extraction + list, version bump with old version fetchable + stale repeat ignored, malformed ignored, isolation + 400/404 validation. One test-harness fix in tests/helpers.js: the fake model now answers with the LATEST turn's @@say marker (earlier markers survive in chat history and were being replayed); full suite confirms no regression. Full suite on the branch: 208 tests = 206 pass + 2 todo + 0 fail in both AGENT_V2 modes.
+Part 1 limits: extraction runs only on the v2 path with artifacts: true (legacy replies with tags are not captured); the frontend pane (render, sandboxed preview, version picker, export, edit) is part 2 and still pending; charts/mermaid rendering needs the frontend.
 
 ### Phase 9 - Specialist Agents: PENDING
 Research, coding, data, writing, browser, file agents under one main agent. Depends on Phases 4-8.
