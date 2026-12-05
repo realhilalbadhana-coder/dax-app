@@ -232,4 +232,4 @@ function take(owner, ids) {
   return { docs, images, names };
 }
 
-module.exports = { route, take, MAX_TEXT, _zipKind: zipKind, _xlsxText: xlsxText, _pptxText: pptxText };
+module.exports = { route, take, MAX_TEXT, _zipKind: zipKind, _xlsxText: xlsxText, _pptxText: pptxText, _docxText: docxText };
