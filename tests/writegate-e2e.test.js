@@ -1,5 +1,6 @@
 'use strict';
 // End to end through the real server, LEGACY chat path (AGENT_V2 unset): a write only produces a card; /api/akit/confirm executes it once.
+// Rollback DAX_WRITE_GATE=0 is fail closed (boss, Dec 5): it disables legacy writes, it never restores direct unconfirmed writes.
 //   SRC=<built dir> node --test tests/writegate-e2e.test.js
 const { test } = require('node:test'); const assert = require('node:assert/strict');
 const crypto = require('crypto');
@@ -29,10 +30,12 @@ for (const mode of [null, '1']) {
   });
 }
 
-test('legacy chat write, rollback switch DAX_WRITE_GATE=0 restores the old direct behavior (documented rollback only)', LOCAL, async () => {
+test('legacy chat write, rollback switch DAX_WRITE_GATE=0 DISABLES writes (fail closed, boss Dec 5): no card, nothing sent', LOCAL, async () => {
   const S = await boot({ env: { TEST_OK_HOSTS: 'api.todoist.com', TEST_MOCK_API_TODOIST_COM: '{"id":"77"}', AGENT_V2: null, DAX_WRITE_GATE: '0' } }); try {
     const sid = sidN(); await post(S, sid, '/api/conn/token', { service: 'todoist', token: crypto.randomBytes(20).toString('hex') });
     const b = todo(S); const r = await ask(S, sid);
-    assert.ok(!r.frames.some(f => f.action), 'no card on the rollback path'); assert.ok(todo(S) > b, 'old behavior: executes directly');
+    assert.ok(!r.frames.some(f => f.action), 'no card in rollback mode');
+    assert.ok(/disabled/.test(r.text), 'the user is told writes are disabled: ' + r.text.slice(0, 200));
+    assert.equal(todo(S), b, 'FAIL CLOSED: nothing reaches Todoist in rollback mode');
   } finally { await S.stop(); }
 });
