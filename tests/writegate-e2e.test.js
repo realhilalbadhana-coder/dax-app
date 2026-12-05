@@ -24,8 +24,8 @@ for (const mode of [null, '1']) {
       assert.equal(todo(S), base0, 'nothing reached Todoist before the confirm');
       const stranger = await post(S, sidN(), '/api/akit/confirm', { id: card.id }); assert.equal(stranger.status, 403); assert.equal(todo(S), base0);
       const ok = await post(S, sid, '/api/akit/confirm', { id: card.id }); assert.equal(ok.status, 200); assert.equal(ok.j.ok, true, JSON.stringify(ok.j));
-      assert.equal(todo(S), base0 + 1, 'exactly one Todoist write after confirm');
-      assert.equal((await post(S, sid, '/api/akit/confirm', { id: card.id })).status, 404); assert.equal(todo(S), base0 + 1, 'replay sent nothing');
+      assert.equal(todo(S), base0 + 2, 'exactly one Todoist write + its verification re-read after confirm (Phase 3)');
+      assert.equal((await post(S, sid, '/api/akit/confirm', { id: card.id })).status, 404); assert.equal(todo(S), base0 + 2, 'replay sent nothing (still just the write + its re-read)');
     } finally { await S.stop(); }
   });
 }
