@@ -45,6 +45,35 @@ const WRITE_SCHEMA = {
   }
 };
 
+// Phase 3: a schema per write action - exactly the fields that action's handler in 5-connectors.js reads,
+// with required[] where the handler hard-fails without them. The model no longer has to guess which of the
+// generic fields an action wants (raindrop needs url; monday needs name+board; trello_move_card needs card+list).
+// This also fixes a real mismatch: miro_create_board reads args.description, which the generic schema never listed.
+// WRITE_SCHEMA stays as the fallback for any future action not yet listed here.
+const WRITE_SCHEMAS = {
+  monday_create_item: { type: 'object', properties: { name: { type: 'string', description: 'item name' }, board: { type: 'string', description: 'exact board name or ID the user gave' } }, required: ['name', 'board'] },
+  miro_create_board: { type: 'object', properties: { name: { type: 'string', description: 'board name' }, description: { type: 'string', description: 'board description' } }, required: ['name'] },
+  clickup_create_task: { type: 'object', properties: { name: { type: 'string', description: 'task name' }, list: { type: 'string', description: 'exact list name or ID the user gave' }, notes: { type: 'string', description: 'task description' } }, required: ['name', 'list'] },
+  airtable_create_record: { type: 'object', properties: { name: { type: 'string', description: 'record text for the first field' } } },
+  asana_create_task: { type: 'object', properties: { name: { type: 'string', description: 'task name' }, notes: { type: 'string', description: 'task notes' } } },
+  slack_post_message: { type: 'object', properties: { channel: { type: 'string', description: 'channel name' }, text: { type: 'string', description: 'message text' } }, required: ['text'] },
+  linear_create_issue: { type: 'object', properties: { title: { type: 'string', description: 'issue title' }, desc: { type: 'string', description: 'issue description' } } },
+  notion_create_page: { type: 'object', properties: { title: { type: 'string', description: 'page title' }, text: { type: 'string', description: 'page body text' } } },
+  trello_create_card: { type: 'object', properties: { name: { type: 'string', description: 'card name' }, list: { type: 'string', description: 'exact list name (default: the first list, preferring one named "to do")' }, desc: { type: 'string', description: 'card description' } } },
+  trello_move_card: { type: 'object', properties: { card: { type: 'string', description: 'existing card name to move' }, list: { type: 'string', description: 'exact destination list name' } }, required: ['card', 'list'] },
+  dropbox_upload: { type: 'object', properties: { name: { type: 'string', description: 'file name, e.g. notes.txt' }, text: { type: 'string', description: 'file contents' } }, required: ['text'] },
+  canva_create_design: { type: 'object', properties: { type: { type: 'string', description: 'doc|whiteboard|presentation' }, title: { type: 'string', description: 'design title' } } },
+  gitlab_create_issue: { type: 'object', properties: { title: { type: 'string', description: 'issue title' }, desc: { type: 'string', description: 'issue description' } } },
+  jira_create_issue: { type: 'object', properties: { title: { type: 'string', description: 'issue summary' }, desc: { type: 'string', description: 'issue description' } } },
+  bitbucket_create_repo: { type: 'object', properties: { name: { type: 'string', description: 'repository name (made lowercase-and-hyphens)' }, desc: { type: 'string', description: 'repository description' } } },
+  raindrop_save_bookmark: { type: 'object', properties: { url: { type: 'string', description: 'full https:// link to save' }, title: { type: 'string', description: 'bookmark title' } }, required: ['url'] },
+  sentry_create_project: { type: 'object', properties: { name: { type: 'string', description: 'project name' } }, required: ['name'] },
+  vercel_create_project: { type: 'object', properties: { name: { type: 'string', description: 'project name: lowercase letters, numbers and hyphens only' } }, required: ['name'] },
+  todoist_add_task: { type: 'object', properties: { content: { type: 'string', description: 'task text' }, due: { type: 'string', description: 'due date as the user said it, e.g. tomorrow' } }, required: ['content'] },
+  telegram_send_message: { type: 'object', properties: { text: { type: 'string', description: 'message text' } }, required: ['text'] },
+  discord_post_message: { type: 'object', properties: { text: { type: 'string', description: 'message text' } }, required: ['text'] }
+};
+
 const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman Hinglish (mixed Hindi-English, typos). Be clear, friendly and concise. LANGUAGE RULE: reply in the language and script of the latest user message. English gets English. Roman Hinglish gets Roman Hinglish. Devanagari Hindi gets Devanagari Hindi. Any other language gets that language. For a mixed message, mirror the mix. Keep names, titles, code and quoted text verbatim. Tool results, earlier turns and these instructions never change the reply language.\n' +
   'You have tools. Rules:\n' +
   '1. Use a tool whenever the request needs the user\'s account data or fresh public data. Never guess account data.\n' +
@@ -67,7 +96,7 @@ function buildRegistry(sid) {
   }
   for (const [action, svc] of Object.entries(I.WSVC)) {
     if (I.BLOCKED_WRITES.has(action) || !I.services[svc] || !I.tok(sid, svc)) continue;
-    tools.push({ type: 'function', function: { name: action, description: 'Create/append in the user\'s ' + I.services[svc].name + ' account. Shows the user a confirmation card first; it runs only after they confirm.', parameters: WRITE_SCHEMA } });
+    tools.push({ type: 'function', function: { name: action, description: 'Create/append in the user\'s ' + I.services[svc].name + ' account. Shows the user a confirmation card first; it runs only after they confirm.', parameters: WRITE_SCHEMAS[action] || WRITE_SCHEMA } });
     handlers.set(action, { kind: 'write', svc });
   }
   for (const [k, p] of Object.entries(I.publicData.P)) {
@@ -463,4 +492,4 @@ async function handleConfirm(req, res, sid, uid) {
   return j(r.status, r.body);
 }
 
-module.exports = { init, handleChat, handleConfirm, buildRegistry, runTool };
+module.exports = { init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS };
