@@ -88,6 +88,7 @@ const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman
   '8. You only see the tools relevant to this message. If the right tool is missing, call request_tools (names or a short need) before answering. Never say a confirmation card was shown, or that anything was prepared or done, unless a tool result in THIS turn says so; if you have no tool for it, say you cannot do it.'
   '10. When the user asks for a file they can download (a spreadsheet, document, presentation, PDF or CSV), call create_file with the REAL content from this conversation, never sample rows. Then give the exact link from the tool result; the link works only for this user for 15 minutes, so tell them to download it soon.';
   '11. When the user asks you to remember something, or states a stable preference, name or detail worth keeping across chats, call remember with one short fact (scope chat for things about this conversation or project only). Confirm it is saved only after the tool result says saved; never say you will remember something without calling remember.';
+  '12. For reminders, use the reminder tool (add with in_minutes or at, list, cancel). After adding, always say exactly when it will surface and that it appears at the start of their next message on or after that time: DAX has no push notifications, so it cannot interrupt them. Never claim a reminder will pop up on its own.';
 
 function buildRegistry(sid) {
   const I = CN.internal, tools = [], handlers = new Map();
@@ -188,6 +189,46 @@ async function rememberFact(uid, chatId, fact, scope) {
   try { await D.rc(['SET', 'mem:' + id, JSON.stringify(facts)]); } catch { return { error: 'The memory store is unavailable right now; nothing was saved. Ask the user to try again later.' } }
   if (!chatScope) { try { await D.rc(['DEL', 'memsum:' + uid]); } catch {} } // stale the Memory-page summary so it regenerates
   return { saved: f, dropped, count: facts.length, scope: chatScope ? 'chat' : 'user' };
+}
+const REMINDER_TOOL = { type: 'function', function: { name: 'reminder', description: 'Manage reminders: add (text + in_minutes or at), list pending, cancel by id. Reminders surface at the start of the user\'s next message on or after the due time; DAX does not push.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['add', 'list', 'cancel'] }, text: { type: 'string', description: 'add: what to remind, max 200 chars' }, in_minutes: { type: 'number', description: 'add: minutes from now (1 to 43200)' }, at: { type: 'string', description: 'add: absolute time, ISO 8601 with offset (used only when in_minutes is absent)' }, id: { type: 'string', description: 'cancel: the reminder id from a list' } }, required: ['action'] } } };
+// Phase 7 part 2: long-running reminders. Redis list rem:<uid>; surfaced in handleChat, not pushed.
+const REM_KEY = uid => 'rem:' + uid;
+const REM_CAP = 25;
+async function remLoad(uid) { try { const raw = await D.rc(['GET', REM_KEY(uid)]); const a = raw ? JSON.parse(raw) : []; return Array.isArray(a) ? a.filter(x => x && typeof x.id === 'string' && typeof x.text === 'string' && Number.isFinite(x.dueAt)) : []; } catch { return []; } }
+async function remSave(uid, a) { try { await D.rc(['SET', REM_KEY(uid), JSON.stringify(a.slice(-80))]); return true; } catch { return false; } }
+const remFmt = ms => { const d = new Date(ms); return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; };
+async function reminderAct(uid, args) {
+  const act = String(args.action || '');
+  if (act === 'add') {
+    const text = String(args.text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (text.length < 2) return { error: 'The reminder text is too short.' };
+    let dueAt;
+    if (Number.isFinite(args.in_minutes)) { const m = Math.round(args.in_minutes); if (m < 1 || m > 43200) return { error: 'in_minutes must be between 1 and 43200 (30 days).' }; dueAt = Date.now() + m * 60000; }
+    else if (args.at) { const t = Date.parse(String(args.at)); if (!Number.isFinite(t)) return { error: 'Could not parse "at" as a date/time; use ISO 8601 with an offset.' }; if (t < Date.now() - 60000) return { error: 'That time is in the past.' }; if (t > Date.now() + 43200 * 60000) return { error: 'Reminders can be at most 30 days out.' }; dueAt = t; }
+    else return { error: 'Add needs in_minutes or at.' };
+    const items = await remLoad(uid);
+    const pending = items.filter(x => !x.done);
+    if (pending.length >= REM_CAP) return { error: 'There are already ' + REM_CAP + ' pending reminders (the cap). Cancel one first.' };
+    const id = crypto.randomBytes(4).toString('hex');
+    items.push({ id, text, dueAt, done: false, createdAt: Date.now() });
+    if (!(await remSave(uid, items))) return { error: 'The reminder store is unavailable right now; nothing was saved.' };
+    const mins = Math.max(0, Math.round((dueAt - Date.now()) / 60000));
+    return { added: id, text, when: remFmt(dueAt), mins, pending: pending.length + 1 };
+  }
+  if (act === 'list') {
+    const pending = (await remLoad(uid)).filter(x => !x.done).sort((a, b) => a.dueAt - b.dueAt);
+    if (!pending.length) return { list: 'No pending reminders.' };
+    return { list: pending.map((x, i) => (i + 1) + '. [' + x.id + '] "' + x.text + '" - due ' + remFmt(x.dueAt)).join('\n') };
+  }
+  if (act === 'cancel') {
+    const items = await remLoad(uid);
+    const x = items.find(y => y.id === String(args.id || '') && !y.done);
+    if (!x) return { error: 'No pending reminder with that id. Call reminder list to see the ids.' };
+    x.done = true; x.cancelled = true;
+    if (!(await remSave(uid, items))) return { error: 'The reminder store is unavailable right now; try again.' };
+    return { cancelled: x.id, text: x.text };
+  }
+  return { error: 'Unknown action "' + act.slice(0, 20) + '"; use add, list or cancel.' };
 }
 const PLAN_TOOL = { type: 'function', function: { name: 'plan_steps', description: 'For a request with 2 or more distinct steps: FIRST call this with the plan (steps: [{id, title, depends_on}]), then work the steps. Update a step with update: {id, status: done|failed|skipped, note}. Cancel the rest with cancel: true. The server stores the plan, so a later message can resume it. Never mark a step done unless its tool really ran this turn.', parameters: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, depends_on: { type: 'array', items: { type: 'string' } } } } }, update: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string' }, note: { type: 'string' } } }, cancel: { type: 'boolean' } } } } };
 
@@ -307,16 +348,25 @@ async function handleChat(o) {
     for (const [g] of ranked) { for (const t of allTools) { const n = t.function.name; if (groupOf(n) === g && out.length < max && !out.includes(n)) out.push(n); } if (out.length >= max) break; }
     return out;
   };
-  const offered = new Set(['web_search', 'create_file', 'remember']);
+  const offered = new Set(['web_search', 'create_file', 'remember', 'reminder']);
   for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
-  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL, REMEMBER_TOOL];
+  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL, REMEMBER_TOOL, REMINDER_TOOL];
   let memOffU = false; try { memOffU = await D.memOff(uid); } catch {}
   let mem = []; try { if (!memOffU) mem = await D.memGet(uid); } catch {}
   let memc = []; try { if (!memOffU && chatId) memc = await D.memGet(uid + ':c:' + chatId); } catch {}
+  let remDue = [], remPend = 0, remNext = null; // Phase 7 part 2: due reminders surface here; DAX has no push
+  try {
+    const ra = await remLoad(uid); const now0 = Date.now();
+    remDue = ra.filter(x => !x.done && x.dueAt <= now0);
+    const pend = ra.filter(x => !x.done && x.dueAt > now0).sort((a, b) => a.dueAt - b.dueAt);
+    remPend = pend.length; remNext = pend[0] || null;
+    if (remDue.length) { for (const x of ra) if (!x.done && x.dueAt <= now0) { x.done = true; x.deliveredAt = now0; } await remSave(uid, ra); }
+  } catch {}
   let hc = { recent: null, summary: '', recall: '', n: 0 };
   try { if (chatId) hc = await D.histCtx(uid, chatId, lu.content); } catch {}
   const memTxt = (Array.isArray(mem) && mem.length ? '\nWHAT YOU REMEMBER ABOUT THIS USER (use naturally, never list unless asked): ' + mem.slice(0, 30).map(x => String(x).slice(0, 200)).join(' | ') : '') + (Array.isArray(memc) && memc.length ? '\nWHAT YOU REMEMBER ABOUT THIS CONVERSATION/PROJECT ONLY (chat-scoped memory): ' + memc.slice(0, 20).map(x => String(x).slice(0, 200)).join(' | ') : '');
-  const sysMsgs = [{ role: 'system', content: SYS + memTxt }];
+  const remTxt = (remDue.length ? '\nDUE REMINDERS (server record, exact; the user asked to be reminded of these): ' + remDue.map((x, i) => (i + 1) + '. "' + x.text + '" (was due ' + remFmt(x.dueAt) + ')').join('; ') + '. Mention them naturally at the very start of your reply, then treat them as delivered - they are already marked done and will not repeat.' : '') + (remPend ? '\nUPCOMING REMINDERS: ' + remPend + ' pending' + (remNext ? ', next "' + remNext.text + '" at ' + remFmt(remNext.dueAt) : '') + '. Answer questions about them with the reminder tool (list) for the full list.' : '');
+  const sysMsgs = [{ role: 'system', content: SYS + memTxt + remTxt }];
   if (hc.summary) sysMsgs.push({ role: 'system', content: 'SUMMARY OF THE EARLIER PART OF THIS CHAT: ' + hc.summary });
   if (hc.recall) sysMsgs.push({ role: 'system', content: 'RELATED THINGS FROM THE USER\'S OTHER CHATS (use only if relevant):\n' + hc.recall });
   const hist = (hc.recent && hc.recent.length && hc.n >= messages.length - 1) ? [...hc.recent, { role: 'user', content: lu.content }] : messages.slice(-30);
@@ -514,6 +564,17 @@ async function handleChat(o) {
         loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: rm.dup ? 'This fact is already saved in memory (' + rm.scope + ' scope). No change made.' : 'Saved to ' + (rm.scope === 'chat' ? "this conversation's project memory" : 'long-term memory') + ': "' + rm.saved + '"' + (rm.dropped ? ' Memory was full (40 facts), so the oldest fact was removed to make room: "' + rm.dropped + '"' : '') + '. Total facts now: ' + rm.count + '.' });
         continue;
       }
+      if (tc.function.name === 'reminder') { // Phase 7 part 2: reminders; local store, no external write, so no gateway
+        toolRuns++;
+        emit('start', 'reminder', 'Working on reminders');
+        const rr = await reminderAct(uid, args);
+        if (rr.error) { emit('fail', 'reminder', 'Reminder failed'); await audit(uid, { t: Date.now(), kind: 'tool', action: 'reminder', ok: 'bad_args' }); loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: rr.error }); continue; }
+        ledger.push({ turn: turnNo, tool: 'reminder' }); await ledgerSave();
+        await audit(uid, { t: Date.now(), kind: 'tool', action: 'reminder', ok: rr.added ? 'added' : rr.cancelled ? 'cancelled' : 'listed' });
+        emit('done', 'reminder', rr.added ? 'Reminder set' : rr.cancelled ? 'Reminder cancelled' : 'Reminders listed');
+        loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: rr.added ? 'Reminder ' + rr.added + ' saved: "' + rr.text + '", due ' + rr.when + ' (in about ' + rr.mins + ' minutes). It will surface at the start of their next message on or after that time; DAX has no push notifications. Pending now: ' + rr.pending + '.' : rr.cancelled ? 'Cancelled reminder ' + rr.cancelled + ' ("' + rr.text + '").' : rr.list });
+        continue;
+      }
       if (!offered.has(tc.function.name) && !(CN.internal.WSVC[tc.function.name] && CN.internal.BLOCKED_WRITES.has(tc.function.name))) { loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Tool "' + tc.function.name + '" is not available in this step. Call request_tools with its name first, or answer without it.' }); continue; }
       toolRuns++;
       const r = await runTool(tc.function.name, args, handlers, sid, emit);
@@ -545,4 +606,4 @@ async function handleConfirm(req, res, sid, uid) {
   return j(r.status, r.body);
 }
 
-module.exports = { init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact };
+module.exports = { init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact, _reminderAct: reminderAct };
