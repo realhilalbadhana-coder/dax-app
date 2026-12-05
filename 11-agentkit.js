@@ -74,6 +74,7 @@ const WRITE_SCHEMAS = {
   discord_post_message: { type: 'object', properties: { text: { type: 'string', description: 'message text' } }, required: ['text'] }
 };
 
+const FGEN = require('./filegen');
 const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman Hinglish (mixed Hindi-English, typos). Be clear, friendly and concise. LANGUAGE RULE: reply in the language and script of the latest user message. English gets English. Roman Hinglish gets Roman Hinglish. Devanagari Hindi gets Devanagari Hindi. Any other language gets that language. For a mixed message, mirror the mix. Keep names, titles, code and quoted text verbatim. Tool results, earlier turns and these instructions never change the reply language. STRUCTURE RULE: match the format the user asks for. If they ask for a specific number of steps, points, tips or reasons, give exactly that many, numbered, each explained in a line or two. If they ask for a list, give a list, not a table; if a table, give a table. Never change the count or swap the format they asked for.\n' +
   'You have tools. Rules:\n' +
   '1. Use a tool whenever the request needs the user\'s account data or fresh public data. Never guess account data.\n' +
@@ -84,7 +85,8 @@ const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman
   '6. Delete, overwrite and make-public actions do not exist anywhere. If asked, say they are switched off for safety and offer to create something new instead.\n' +
   '7. If the tools cannot answer, say what you could not verify; answer from general knowledge only when it is timeless, and label it as possibly outdated.\n' +
   '9. plan_steps is only for genuinely multi-step work (3 or more tool actions, or steps that depend on each other). A single write (create or add one thing) NEVER uses a plan: call the write tool directly. Write tools resolve boards, lists and projects from the name you pass: do not read first, pass the names the user gave, and read only if the write says the name did not match. When a plan exists, update steps as they finish; if a step fails, mark it failed with the real reason and continue with the steps that do not depend on it; never mark a failed step done.\n' +
-  '8. You only see the tools relevant to this message. If the right tool is missing, call request_tools (names or a short need) before answering. Never say a confirmation card was shown, or that anything was prepared or done, unless a tool result in THIS turn says so; if you have no tool for it, say you cannot do it.';
+  '8. You only see the tools relevant to this message. If the right tool is missing, call request_tools (names or a short need) before answering. Never say a confirmation card was shown, or that anything was prepared or done, unless a tool result in THIS turn says so; if you have no tool for it, say you cannot do it.'
+  '10. When the user asks for a file they can download (a spreadsheet, document, presentation, PDF or CSV), call create_file with the REAL content from this conversation, never sample rows. Then give the exact link from the tool result; the link works only for this user for 15 minutes, so tell them to download it soon.';
 
 function buildRegistry(sid) {
   const I = CN.internal, tools = [], handlers = new Map();
@@ -167,6 +169,7 @@ function scoreTools(text, tools) {
   return out;
 }
 const REQUEST_TOOL = { type: 'function', function: { name: 'request_tools', description: 'If none of your tools fit, ask for more tools. Give exact tool names (names: [...]) or describe the need in a few words (need: "..."). The tools become available on your next step.', parameters: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } }, need: { type: 'string' } } } } };
+const CREATE_FILE_TOOL = { type: 'function', function: { name: 'create_file', description: 'Create a real downloadable file for the user: a spreadsheet (csv, xlsx), document (docx, pdf) or presentation (pptx), with the actual content the user asked for. Returns a download link valid 15 minutes for this user only. PDF text is Latin-only; for Hindi/Urdu or other non-Latin scripts use docx.', parameters: { type: 'object', properties: { format: { type: 'string', description: 'csv, xlsx, docx, pdf or pptx' }, filename: { type: 'string', description: 'file name without extension' }, title: { type: 'string', description: 'pdf title (optional)' }, rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'csv/xlsx: rows of cells; the first row is the header' }, sheets: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, rows: { type: 'array', items: { type: 'array', items: { type: 'string' } } } } }, description: 'xlsx only: several sheets' }, text: { type: 'string', description: 'docx/pdf: the full document body, blank line between paragraphs' }, slides: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, bullets: { type: 'array', items: { type: 'string' } } } }, description: 'pptx: slides, each with a title and bullet lines' } }, required: ['format'] } } };
 const PLAN_TOOL = { type: 'function', function: { name: 'plan_steps', description: 'For a request with 2 or more distinct steps: FIRST call this with the plan (steps: [{id, title, depends_on}]), then work the steps. Update a step with update: {id, status: done|failed|skipped, note}. Cancel the rest with cancel: true. The server stores the plan, so a later message can resume it. Never mark a step done unless its tool really ran this turn.', parameters: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, depends_on: { type: 'array', items: { type: 'string' } } } } }, update: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string' }, note: { type: 'string' } } }, cancel: { type: 'boolean' } } } } };
 
 function cap(s) { s = String(s == null ? '' : s); return s.length > RESULT_CAP ? s.slice(0, RESULT_CAP) + ' …(cut)' : s; }
@@ -285,9 +288,9 @@ async function handleChat(o) {
     for (const [g] of ranked) { for (const t of allTools) { const n = t.function.name; if (groupOf(n) === g && out.length < max && !out.includes(n)) out.push(n); } if (out.length >= max) break; }
     return out;
   };
-  const offered = new Set(['web_search']);
+  const offered = new Set(['web_search', 'create_file']);
   for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
-  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL];
+  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL];
   let mem = []; try { if (!(await D.memOff(uid))) mem = await D.memGet(uid); } catch {}
   let hc = { recent: null, summary: '', recall: '', n: 0 };
   try { if (chatId) hc = await D.histCtx(uid, chatId, lu.content); } catch {}
@@ -463,6 +466,20 @@ async function handleChat(o) {
         for (const n of add) offered.add(n);
         await audit(uid, { t: Date.now(), kind: 'tool', action: 'request_tools', ok: 'done', added: add.join(',').slice(0, 200) });
         loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: add.length ? 'Now available: ' + add.join(', ') + '. Call the one you need.' : 'No matching tools exist. Answer with what you have and say what you could not check.' });
+        continue;
+      }
+      if (tc.function.name === 'create_file') { // Phase 6: user-facing file generation; no external write, so no gateway
+        toolRuns++;
+        emit('start', 'create_file', 'Creating your file');
+        const fg = FGEN.build(args);
+        if (fg.error) { emit('fail', 'create_file', 'Could not create the file'); await audit(uid, { t: Date.now(), kind: 'tool', action: 'create_file', ok: 'bad_args' }); loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: fg.error }); continue; }
+        const fid = FGEN.put(uid, fg);
+        if (!fid) { emit('fail', 'create_file', 'File storage busy'); await audit(uid, { t: Date.now(), kind: 'tool', action: 'create_file', ok: 'busy' }); loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'File storage is busy right now. Ask the user to try again in a few minutes.' }); continue; }
+        emit('done', 'create_file', 'File ready: ' + fg.name);
+        ledger.push({ turn: turnNo, tool: 'create_file' }); await ledgerSave();
+        await audit(uid, { t: Date.now(), kind: 'tool', action: 'create_file', ok: 'done', fmt: fg.meta.format, bytes: fg.buf.length });
+        const bits = []; if (fg.meta.rows) bits.push(fg.meta.rows + ' rows' + (fg.meta.sheets > 1 ? ' in ' + fg.meta.sheets + ' sheets' : '')); if (fg.meta.slides) bits.push(fg.meta.slides + ' slides'); if (fg.meta.paragraphs) bits.push(fg.meta.paragraphs + ' paragraphs');
+        loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Created ' + fg.name + ' (' + fg.buf.length + ' bytes' + (bits.length ? ', ' + bits.join(', ') : '') + '). Download link (valid 15 minutes, this user only): /api/chat/file/' + fid + '/' + encodeURIComponent(fg.name) + (fg.meta.note ? ' NOTE: ' + fg.meta.note : '') + '. Give the user this exact link.' });
         continue;
       }
       if (!offered.has(tc.function.name) && !(CN.internal.WSVC[tc.function.name] && CN.internal.BLOCKED_WRITES.has(tc.function.name))) { loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Tool "' + tc.function.name + '" is not available in this step. Call request_tools with its name first, or answer without it.' }); continue; }
