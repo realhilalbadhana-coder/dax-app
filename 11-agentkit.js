@@ -21,7 +21,8 @@ const BACKOFF_MS = () => +(process.env.AGENTKIT_BACKOFF_MS || 1500); // base for
 const OR_ON = () => process.env.AGENTKIT_OR_FALLBACK === '1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let D = null; // deps injected by server.js: { rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract, memGet, memOff, ident }
-function init(deps) { D = deps; }
+const GATE = require('./writegate');
+function init(deps) { D = deps; GATE.init({ rc: deps.rc, ident: deps.ident, I: () => CN.internal }); try { CN.setGate(GATE); } catch {} }
 
 const WRITE_SCHEMA = {
   type: 'object',
@@ -257,17 +258,14 @@ async function handleChat(o) {
     try { if (chatId) D.histSave(uid, chatId, messages, lu.content, t, steps); } catch {}
     try { D.memExtract(uid, lu.content).catch(() => {}); } catch {}
   };
-  const propose = async pw => { // a write pauses the turn behind a Confirm card
+  const propose = async pw => { // a write pauses the turn behind a Confirm card (central gateway: preview, ownership, single-use, audit)
     const I = CN.internal;
-    const id = 'ak_' + crypto.randomBytes(9).toString('hex');
-    const summary = summarizeWrite(I, pw.action, pw.svc, pw.args);
-    const rec = { uid, sid, action: pw.action, svc: pw.svc, args: pw.args, at: Date.now() };
-    try { await D.rc(['SET', 'agentkit:prop:' + id, JSON.stringify(rec), 'EX', String(PROP_TTL_S), 'NX']); } catch (e) { return finish('I prepared a ' + I.services[pw.svc].name + ' write, but the confirmation store is unavailable right now, so nothing was done. Please try again in a minute.', false), true; }
-    await audit(uid, { t: Date.now(), kind: 'propose', action: pw.action, args: JSON.stringify(pw.args).slice(0, 200) });
+    const g = await GATE.propose({ uid, sid, action: pw.action, args: pw.args, source: 'v2' });
+    if (!g.ok) { finish(g.message, false); return true; }
     emit('done', pw.action, 'Waiting for your confirmation');
     startSSE();
-    W('data: ' + JSON.stringify({ action: { id, kind: 'tool', title: 'Confirm ' + I.services[pw.svc].name + ' action', summary, preview: JSON.stringify(pw.args, null, 2).slice(0, 1500) } }) + '\n\n');
-    finish('I have prepared this ' + I.services[pw.svc].name + ' action: ' + summary + '. Nothing has been done yet. Review the card above and press Confirm or Cancel.', true);
+    W('data: ' + JSON.stringify({ action: g.card }) + '\n\n');
+    finish('I have prepared this ' + I.services[pw.svc].name + ' action: ' + g.summary + '. Nothing has been done yet. Review the card above and press Confirm or Cancel.', true);
     return true;
   };
 
@@ -364,28 +362,8 @@ async function handleConfirm(req, res, sid, uid) {
   const id = String(o.id || '').slice(0, 40);
   if (!/^ak_[a-f0-9]{18}$/.test(id)) return j(400, { error: 'bad id' });
   const url = req.url.split('?')[0];
-  const I = CN.internal;
-  if (url.endsWith('/cancel')) { try { await D.rc(['DEL', 'agentkit:prop:' + id]); } catch {} return j(200, { ok: true }); }
-  let raw = null;
-  try { raw = await D.rc(['GETDEL', 'agentkit:prop:' + id]); } catch (e) { return j(503, { error: 'confirmation store unavailable' }); } // GETDEL: single-use
-  if (!raw) return j(404, { error: 'This action expired or was already used. Ask DAX again to prepare a fresh one.' });
-  let p; try { p = JSON.parse(raw); } catch { return j(400, { error: 'corrupt proposal' }); }
-  if (p.uid !== uid || p.sid !== sid) return j(403, { error: 'This confirmation belongs to a different session.' });
-  if (!I.WA[p.action] || !I.services[p.svc]) return j(400, { error: 'unknown action' });
-  if (I.BLOCKED_WRITES.has(p.action)) { await audit(uid, { t: Date.now(), kind: 'confirm', action: p.action, ok: 'blocked' }); return j(403, { error: 'This write is switched off by a server safety rule. Nothing was done.' }); }
-  const t0 = I.tok(sid, p.svc);
-  if (!t0) return j(400, { error: I.services[p.svc].name + ' is not connected any more. Reconnect it in Connections and ask again.' });
-  try {
-    const t = await I.refresh(sid, p.svc, t0);
-    if (!t) return j(400, { error: I.services[p.svc].name + ' session expired. Reconnect it in Connections.' });
-    const msg = await I.WA[p.action](t, p.args || {});
-    await audit(uid, { t: Date.now(), kind: 'confirm', action: p.action, ok: 'executed' });
-    const um = String(msg).match(/https?:\/\/[^\s)"']+/);
-    return j(200, { ok: true, text: String(msg).slice(0, 500), url: um ? um[0] : '' });
-  } catch (e) {
-    await audit(uid, { t: Date.now(), kind: 'confirm', action: p.action, ok: 'failed', err: String(e.message).slice(0, 120) });
-    return j(200, { ok: false, error: I.services[p.svc].name + ' action could not be completed: ' + String(e.message).slice(0, 200) });
-  }
+  const r = url.endsWith('/cancel') ? await GATE.cancel(uid, sid, id) : await GATE.confirm(uid, sid, id);
+  return j(r.status, r.body);
 }
 
 module.exports = { init, handleChat, handleConfirm, buildRegistry };
