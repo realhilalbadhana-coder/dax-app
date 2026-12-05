@@ -83,7 +83,7 @@ const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman
   '5. If a tool needs an exact detail you do not have (exact board, list or channel name), ask ONE short question for exactly that detail instead of guessing.\n' +
   '6. Delete, overwrite and make-public actions do not exist anywhere. If asked, say they are switched off for safety and offer to create something new instead.\n' +
   '7. If the tools cannot answer, say what you could not verify; answer from general knowledge only when it is timeless, and label it as possibly outdated.\n' +
-  '9. For a request with 2 or more distinct steps, call plan_steps FIRST with the plan, then work the steps in dependency order, and update each step with plan_steps as it finishes. If a step fails, mark it failed with the real reason and continue with the steps that do not depend on it; never mark a failed step done.\n' +
+  '9. plan_steps is only for genuinely multi-step work (3 or more tool actions, or steps that depend on each other). A single write (create or add one thing) NEVER uses a plan: call the write tool directly. Write tools resolve boards, lists and projects from the name you pass: do not read first, pass the names the user gave, and read only if the write says the name did not match. When a plan exists, update steps as they finish; if a step fails, mark it failed with the real reason and continue with the steps that do not depend on it; never mark a failed step done.\n' +
   '8. You only see the tools relevant to this message. If the right tool is missing, call request_tools (names or a short need) before answering. Never say a confirmation card was shown, or that anything was prepared or done, unless a tool result in THIS turn says so; if you have no tool for it, say you cannot do it.';
 
 function buildRegistry(sid) {
@@ -310,7 +310,7 @@ async function handleChat(o) {
     sysMsgs.push({ role: 'system', content: 'TOOL HISTORY OF THIS CONVERSATION BEFORE THE LATEST MESSAGE (exact, recorded by the server; ' + ledger.length + ' tool calls in total: ' + Object.entries(tot).map(([n, c]) => n + ' x' + c).join(', ') + '). Per turn: ' + lines.join('; ') + '. If the user asks which tools you used or how many times, use exactly these numbers plus the calls you make in this turn. Never guess or round them.' });
   }
   let plan = await planLoad(uid, chatId);
-  if (planOpen(plan)) sysMsgs.push({ role: 'system', content: 'OPEN PLAN FROM EARLIER IN THIS CHAT (server record, exact): ' + planLine(plan) + '. Continue from the first pending step whose needs are all done. Steps marked done really ran; do not re-run them unless the user asks. Update the plan with plan_steps as steps finish.' });
+  if (planOpen(plan)) sysMsgs.push({ role: 'system', content: 'OPEN PLAN FROM EARLIER IN THIS CHAT (server record, exact): ' + planLine(plan) + '. Continue from the first pending step whose needs are all done ONLY when the latest message is about that plan; a new, different task means the old plan is not part of this turn (the user can cancel it with plan_steps cancel). Steps marked done really ran; do not re-run them unless the user asks. Update the plan with plan_steps as steps finish.' });
   const loopMsgs = [...sysMsgs, ...hist];
 
   // ---- SSE plumbing (same frame contract as the legacy pipeline) ----
@@ -475,6 +475,10 @@ async function handleChat(o) {
       await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: r.blocked ? 'blocked' : 'done' });
       loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: cap(r.text) });
     }
+    // Bookkeeping-only iterations (plan_steps / request_tools, no real tool) count half a model step, so planning
+    // cannot starve a simple write of the step budget (real prod finding, Dec 5: a one-card Trello write died at the
+    // 6-step limit before its Confirm card). A pure bookkeeping loop still stops (12 such iterations) and WALL caps time.
+    if (tcs.length && tcs.every(tc => tc.function.name === 'plan_steps' || tc.function.name === 'request_tools')) calls -= 0.5;
   }
 }
 
