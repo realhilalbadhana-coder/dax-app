@@ -7,6 +7,7 @@ const CN = require('./connectors');
 const WX = require('./weather');
 const LIM = require('./lim');
 const ATT = require('./attach');
+const FGEN = require('./filegen'); // Phase 6 part 2: generated-file downloads
 const EX = require('./extras');
 const AG = require('./dax-agent');
 const AGV2 = (() => { try { return require('./agentkit'); } catch { return null } })(); // AGENT_V2 agentic engine; off unless the flag is set
@@ -205,6 +206,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.url.startsWith('/api/app/') || req.url.startsWith('/api/crash') || req.url.startsWith('/api/image') || req.url.startsWith('/api/tts')) { EX.init(rc); let _iu = null; try { _iu = await AU.sessUid(AU.tokenOf(req)); } catch { } if (await EX.handle(req, res, LIM.ip(req), _iu)) return; }
   if (req.method === 'POST' && req.url.split('?')[0] === '/api/chat/title') return titleRoute(req, res);
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
+  if (req.method === 'GET' && req.url.startsWith('/api/chat/file/')) { const sidF = GH.getSid(req, res); return FGEN.route(req, res, await ident(sidF)); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res); const sidE1 = await effSid(req, res); CN.hydrate(req, sidE1); GH.hydrate(req, sidE1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sidE1); return _wh(...a); }; }
     if (LIM.hit('c-ip:'+ip,40,3600e3)) return res.writeHead(429, { 'content-type': 'application/json' }), res.end(JSON.stringify({ error: 'Too many messages. Please try again shortly.' }));
