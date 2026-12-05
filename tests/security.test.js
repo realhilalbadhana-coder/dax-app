@@ -84,10 +84,17 @@ for (const [action, svc, msg, args, host] of WRITE_CASES) {
     } finally { await S.stop(); }
   });
 }
-test('write block control: with DAX_BLOCK_WRITES empty the same Slack request DOES reach slack.com (so the tests above can detect a bypass)', LOCAL, async () => {
-  const sid = newSid(); const S = await boot({ env: { DAX_BLOCK_WRITES: '', AGENT_V2: null }, preStart: seedFile(connected(sid)) }); try {
+test('write block control: with DAX_BLOCK_WRITES empty AND the gateway rolled back (DAX_WRITE_GATE=0) the same Slack request DOES reach slack.com (so the tests above can detect a bypass)', LOCAL, async () => {
+  const sid = newSid(); const S = await boot({ env: { DAX_BLOCK_WRITES: '', AGENT_V2: null, DAX_WRITE_GATE: '0' }, preStart: seedFile(connected(sid)) }); try {
     await chat(S.base, { messages: [{ role: 'user', content: 'post to slack channel general: hello team @@plan=' + JSON.stringify({ action: 'slack_post_message', args: { channel: 'general', text: 'hello team' } }) }], model: 'groq:openai/gpt-oss-20b' }, ck(sid));
     assert.ok(callsTo(S, /slack\.com/).length >= 1, 'control must show the attempt');
+  } finally { await S.stop(); }
+});
+test('write gateway (default ON): with DAX_BLOCK_WRITES empty the same Slack request only produces a Confirm card, nothing reaches slack.com', LOCAL, async () => {
+  const sid = newSid(); const S = await boot({ env: { DAX_BLOCK_WRITES: '', AGENT_V2: null }, preStart: seedFile(connected(sid)) }); try {
+    const r = await chat(S.base, { messages: [{ role: 'user', content: 'post to slack channel general: hello team @@plan=' + JSON.stringify({ action: 'slack_post_message', args: { channel: 'general', text: 'hello team' } }) }], model: 'groq:openai/gpt-oss-20b' }, ck(sid));
+    assert.equal(callsTo(S, /slack\.com/).length, 0, 'nothing may reach slack.com before a confirm');
+    assert.ok(/Confirm Slack action/.test(JSON.stringify(r)) && /ak_[a-f0-9]{18}/.test(JSON.stringify(r)), 'a Confirm card was produced: ' + JSON.stringify(r).slice(0, 300));
   } finally { await S.stop(); }
 });
 test('write block (static): provider write endpoints exist only inside the WA table, and WA[...] runs once, after the block check', LOCAL, () => {
