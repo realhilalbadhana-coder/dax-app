@@ -45,11 +45,28 @@ function installFetch() {
     const sig = sigOf(method, url, init);
     if (st.mode === 'preview') { st.sent = sig; throw new PreviewStop(sig); }
     if (st.mode === 'execute') {
+      if (st.used) { st.mismatch = true; throw new Error('This approval covers exactly one request; a second mutating request was stopped before it was sent. Ask DAX to prepare a fresh confirmation if another one is really needed.'); }
       if (st.expect !== hashOf(sig)) { st.mismatch = true; throw new Error('The request changed since the card was shown, so nothing was done. Ask DAX to prepare it again.'); }
-      st.sent = sig;
+      st.used = true; st.sent = sig;
     }
     return base.apply(this, arguments);
   };
+  // Alternate-client guard (boss, Dec 5): inside a propose/confirm run, a mutating request through ANY other client
+  // (raw http/https, undici) is stopped before it is sent. GET/HEAD lookups stay allowed, like fetch GETs.
+  const guardRaw = (mod, fname) => {
+    if (!mod || !mod[fname]) return; const baseFn = mod[fname];
+    mod[fname] = function (url, opts) {
+      const st = als.getStore();
+      if (st) {
+        const o = (typeof url === 'object' && url) ? url : (opts || {});
+        const m = String(o.method || 'GET').toUpperCase();
+        if (m !== 'GET' && m !== 'HEAD') throw new Error('A connector write tried to send a mutating request through a raw http/https/undici client instead of the guarded fetch path. It was stopped before anything was sent.');
+      }
+      return baseFn.apply(this, arguments);
+    };
+  };
+  for (const mod of [require('http'), require('https')]) { guardRaw(mod, 'request'); guardRaw(mod, 'get'); }
+  try { guardRaw(require('undici'), 'request'); } catch {}
 }
 
 // Names of the resources the request points at: any object seen in a lookup whose id appears as a whole token in the request.
