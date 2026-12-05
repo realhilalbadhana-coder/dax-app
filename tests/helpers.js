@@ -86,7 +86,7 @@ function fakeLlm(calls) {
       const nPrior = msgs.filter(m => m && m.role === 'assistant' && Array.isArray(m.tool_calls)).length;
       const loopM = allTxt.match(/@@loop=([a-z0-9_]+)/i);
       const stepM = allTxt.match(new RegExp('@@step' + nPrior + '=(\\[.*?\\])(?=\\s*@@|\\s*$)'));
-      const sayM = allTxt.match(/@@say=([^@\n]+)/);
+      const sayAll = [...allTxt.matchAll(/@@say=([^@\n]+)/g)]; const sayM = sayAll.length ? sayAll[sayAll.length - 1] : null; // latest turn wins: earlier turns' markers survive in chat history
       const mk = (name, args, i) => ({ id: 'tc_' + nPrior + '_' + i, type: 'function', function: { name, arguments: JSON.stringify(args || {}) } });
       if (loopM) { toolCalls = [0, 1, 2].map(i => mk(loopM[1], {}, i)); out = null; } // 3 calls per reply: exercises the 10-run cap as well as the 6-call cap
       else if (stepM) { try { toolCalls = JSON.parse(stepM[1]).map((s, i) => mk(s.name, s.args, i)); } catch { toolCalls = null; } out = null; }
