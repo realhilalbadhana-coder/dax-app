@@ -209,6 +209,11 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.method === 'POST' && req.url.split('?')[0] === '/api/chat/title') return titleRoute(req, res);
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
   if (req.method === 'GET' && req.url.startsWith('/api/chat/file/')) { const sidF = GH.getSid(req, res); return FGEN.route(req, res, await ident(sidF)); }
+  if (req.method === 'GET' && (req.url === '/api/health' || req.url.startsWith('/api/health?'))) { // Phase 10: uptime probe. No auth, no secrets, Redis ping cached 30s so polling cannot burn the free command quota
+    if (!global.__hl || Date.now() - global.__hl.t > 30000) { let st = 'unset'; if (RU && RT) { try { await rc(['PING']); st = 'up'; } catch { st = 'down'; } } global.__hl = { t: Date.now(), redis: st }; }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    return res.end(JSON.stringify({ ok: true, uptime_s: Math.round(process.uptime()), agent_v2: process.env.AGENT_V2 === '1', redis: global.__hl.redis }));
+  }
   if (req.method === 'GET' && req.url.startsWith('/api/artifacts')) { const sidR = GH.getSid(req, res); return ARTF.route(req, res, await ident(sidR), rc); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res); const sidE1 = await effSid(req, res); CN.hydrate(req, sidE1); GH.hydrate(req, sidE1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sidE1); return _wh(...a); }; }
