@@ -8,6 +8,7 @@ const WX = require('./weather');
 const LIM = require('./lim');
 const ATT = require('./attach');
 const FGEN = require('./filegen'); // Phase 6 part 2: generated-file downloads
+const ARTF = require('./artifacts'); // Phase 8: artifact store + read API
 const EX = require('./extras');
 const AG = require('./dax-agent');
 const AGV2 = (() => { try { return require('./agentkit'); } catch { return null } })(); // AGENT_V2 agentic engine; off unless the flag is set
@@ -143,6 +144,7 @@ async function route(messages){
 }
 const SYSTEM = 'You are DAX, a helpful assistant made by Asterion. Understand Roman Hinglish (mixed Hindi-English, typos). Be clear, friendly and concise. LANGUAGE RULE: reply in the language and script of the latest user message. English gets English. Roman Hinglish gets Roman Hinglish. Devanagari Hindi gets Devanagari Hindi. Any other language gets that language. For a mixed message, mirror the mix. Keep names, titles, code and quoted text verbatim. Tool results, earlier turns and these instructions never change the reply language. STRUCTURE RULE: match the format the user asks for. If they ask for a specific number of steps, points, tips or reasons, give exactly that many, numbered, each explained in a line or two. If they ask for a list, give a list, not a table; if a table, give a table. Never change the count or swap the format they asked for.';
 const ARTIFACT_PROMPT = 'ARTIFACTS. When the user asks you to create something substantial and self-contained that they will want to open, run, copy or save (a web page or app, a full code file or script, a document, an essay, a report, a README, an SVG image, a diagram), put it in an artifact. Do NOT use an artifact for short snippets, quick answers, explanations, lists or normal conversation: those stay in plain chat. Format, exactly:\n<dax-artifact id="short-kebab-id" type="TYPE" title="Short title" version="1" language="LANG">\nraw content here\n</dax-artifact>\nRules: TYPE is one of html, code, markdown, svg, mermaid. html = one complete self-contained file (inline CSS and JS, no build step, no external files, no CDN scripts, no network calls: the preview runs with the network blocked, so everything must be inline). code = a source file; set language (python, javascript, java, etc.). markdown = a document. svg = a full <svg> element. mermaid = diagram source only. The language attribute is only for type code, leave it out otherwise. id is lowercase letters, digits and hyphens, stable for the whole conversation. Put the raw content directly inside the tags: no markdown code fence inside, no escaping, never nest artifacts, never put the tags inside a code fence. Write at most one artifact per reply unless the user asked for several. Keep the text outside the tags short (one or two sentences before or after, in the language the user writes in). To change an artifact you made earlier, output the same id with version increased by 1 and the COMPLETE new content (never a diff or partial). If the user wants something new and different, use a new id. If you cannot finish the whole file, say so outside the tags instead of leaving it cut off. Never put secrets or personal data of the user inside an artifact.';
+if (AGV2) AGV2.init({ artifactPrompt: ARTIFACT_PROMPT }); // merged into agentkit deps (init merges)
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.apk': 'application/vnd.android.package-archive' };
 http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.url === '/api/notifications' || req.url.startsWith('/api/notifications?')) req.url = req.url.replace('/api/notifications', '/api/social/notifications');
@@ -207,6 +209,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.method === 'POST' && req.url.split('?')[0] === '/api/chat/title') return titleRoute(req, res);
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
   if (req.method === 'GET' && req.url.startsWith('/api/chat/file/')) { const sidF = GH.getSid(req, res); return FGEN.route(req, res, await ident(sidF)); }
+  if (req.method === 'GET' && req.url.startsWith('/api/artifacts')) { const sidR = GH.getSid(req, res); return ARTF.route(req, res, await ident(sidR), rc); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res); const sidE1 = await effSid(req, res); CN.hydrate(req, sidE1); GH.hydrate(req, sidE1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sidE1); return _wh(...a); }; }
     if (LIM.hit('c-ip:'+ip,40,3600e3)) return res.writeHead(429, { 'content-type': 'application/json' }), res.end(JSON.stringify({ error: 'Too many messages. Please try again shortly.' }));
@@ -228,7 +231,7 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
         const lu=[...messages].reverse().find(x=>x.role==='user');
         if (process.env.AGENT_V2 === '1' && AGV2 && !AT0 && lu) { // flagged agentic engine; any pre-stream failure falls through to the legacy pipeline below
           let v2done = false;
-          try { v2done = await AGV2.handleChat({ req, res, model, messages, chatId: chS, sid: sidE1, uid: uid0 }); } catch (e) { console.log('agentkit v2 error, using legacy pipeline:', e.message); }
+          try { v2done = await AGV2.handleChat({ req, res, model, messages, chatId: chS, sid: sidE1, uid: uid0, artOn: artOn === true }); } catch (e) { console.log('agentkit v2 error, using legacy pipeline:', e.message); }
           if (v2done) return;
         }
         const lastA=[...messages].reverse().find(x=>x.role==='assistant'),prevU=[...messages].slice(0,messages.lastIndexOf(lu)).reverse().find(x=>x.role==='user');
