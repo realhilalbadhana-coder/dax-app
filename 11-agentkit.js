@@ -54,6 +54,7 @@ const SYS = 'You are DAX, a helpful assistant made by Asterion. Understand Roman
   '5. If a tool needs an exact detail you do not have (exact board, list or channel name), ask ONE short question for exactly that detail instead of guessing.\n' +
   '6. Delete, overwrite and make-public actions do not exist anywhere. If asked, say they are switched off for safety and offer to create something new instead.\n' +
   '7. If the tools cannot answer, say what you could not verify; answer from general knowledge only when it is timeless, and label it as possibly outdated.\n' +
+  '9. For a request with 2 or more distinct steps, call plan_steps FIRST with the plan, then work the steps in dependency order, and update each step with plan_steps as it finishes. If a step fails, mark it failed with the real reason and continue with the steps that do not depend on it; never mark a failed step done.\n' +
   '8. You only see the tools relevant to this message. If the right tool is missing, call request_tools (names or a short need) before answering. Never say a confirmation card was shown, or that anything was prepared or done, unless a tool result in THIS turn says so; if you have no tool for it, say you cannot do it.';
 
 function buildRegistry(sid) {
@@ -137,9 +138,11 @@ function scoreTools(text, tools) {
   return out;
 }
 const REQUEST_TOOL = { type: 'function', function: { name: 'request_tools', description: 'If none of your tools fit, ask for more tools. Give exact tool names (names: [...]) or describe the need in a few words (need: "..."). The tools become available on your next step.', parameters: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } }, need: { type: 'string' } } } } };
+const PLAN_TOOL = { type: 'function', function: { name: 'plan_steps', description: 'For a request with 2 or more distinct steps: FIRST call this with the plan (steps: [{id, title, depends_on}]), then work the steps. Update a step with update: {id, status: done|failed|skipped, note}. Cancel the rest with cancel: true. The server stores the plan, so a later message can resume it. Never mark a step done unless its tool really ran this turn.', parameters: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, depends_on: { type: 'array', items: { type: 'string' } } } } }, update: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string' }, note: { type: 'string' } } }, cancel: { type: 'boolean' } } } } };
 
 function cap(s) { s = String(s == null ? '' : s); return s.length > RESULT_CAP ? s.slice(0, RESULT_CAP) + ' …(cut)' : s; }
 
+const TOOL_RETRYABLE = /429|5\d\d|timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|rate.?limit/i;
 async function runTool(name, args, h, sid, emit) {
   const I = CN.internal;
   const label = n => n.replace(/^pub2?_/, '').replace(/_/g, ' ');
@@ -147,6 +150,10 @@ async function runTool(name, args, h, sid, emit) {
   if (I.WSVC[name] && I.BLOCKED_WRITES.has(name)) return { text: 'BLOCKED by a server safety rule: the ' + name + ' write is switched off for now and cannot be confirmed or executed. Tell the user it is off; nothing was done.', blocked: true };
   const spec = h.get(name);
   if (!spec) return { text: 'Unknown tool "' + name + '". Do not retry it; answer with the tools you have.' };
+  // Phase 4 retry: READ-kind tools are idempotent, so one bounded retry on a transient failure is safe. Writes are
+  // never retried (they only prepare a card here anyway). The retry is marked on the activity stream and in the audit.
+  const maxAtt = ['read', 'public', 'public2', 'search'].includes(spec.kind) ? 2 : 1;
+  for (let att = 1; att <= maxAtt; att++) {
   try {
     if (spec.kind === 'read') {
       emit('start', name, 'Reading ' + I.services[spec.svc].name);
@@ -181,8 +188,15 @@ async function runTool(name, args, h, sid, emit) {
     if (spec.kind === 'write') { emit('start', name, 'Preparing ' + I.services[spec.svc].name + ' write'); return { pendingWrite: { action: name, svc: spec.svc, args: args || {} } }; }
     return { text: 'Tool "' + name + '" is not runnable.' };
   } catch (e) {
+    if (att < maxAtt && TOOL_RETRYABLE.test(String(e && e.message))) {
+      emit('fail', name, label(name) + ' failed, retrying once');
+      await sleep(500);
+      emit('start', name, 'Retrying ' + label(name));
+      continue;
+    }
     emit('fail', name, label(name) + ' failed');
-    return { text: 'Tool ' + name + ' failed: ' + String(e.message).slice(0, 200) + '. Say so honestly; do not invent a result.' };
+    return { text: 'Tool ' + name + ' failed: ' + String(e.message).slice(0, 200) + (att > 1 ? ' (tried twice) ' : ' ') + '. Say so honestly; do not invent a result.', retried: att > 1 };
+  }
   }
 }
 
@@ -196,6 +210,29 @@ function summarizeWrite(I, action, svc, args) {
 async function audit(uid, rec) {
   try { await D.rc(['RPUSH', 'agentkit:audit:' + uid, JSON.stringify(rec)]); await D.rc(['LTRIM', 'agentkit:audit:' + uid, -50, -1]); await D.rc(['EXPIRE', 'agentkit:audit:' + uid, '86400']); } catch {}
 }
+
+
+// ---- Phase 4: plan state (server record, Redis, per user+chat). The model declares and updates steps; the server
+// stores them, shows them back on later turns (resume), and never lets a stale plan masquerade as fresh work.
+const PLAN_KEY = (uid, chatId) => 'agentkit:plan:' + uid + ':' + (chatId || 'sid');
+const PLAN_TTL = 86400;
+const planClean = s => { // validate + normalize a model-supplied plan; returns null when unusable
+  if (!s || !Array.isArray(s.steps)) return null;
+  const steps = [];
+  for (const x of s.steps.slice(0, 12)) {
+    if (!x || typeof x.id !== 'string' || !x.id || typeof x.title !== 'string' || !x.title) return null;
+    steps.push({ id: x.id.slice(0, 40), title: x.title.slice(0, 200), depends_on: Array.isArray(x.depends_on) ? x.depends_on.map(String).slice(0, 12) : [], status: 'pending', note: '' });
+  }
+  if (!steps.length) return null;
+  const ids = new Set(steps.map(x => x.id));
+  if (ids.size !== steps.length) return null;
+  for (const x of steps) x.depends_on = x.depends_on.filter(d => ids.has(d) && d !== x.id);
+  return { created: Date.now(), steps };
+};
+async function planLoad(uid, chatId) { try { const raw = await D.rc(['GET', PLAN_KEY(uid, chatId)]); const p = raw ? JSON.parse(raw) : null; return p && Array.isArray(p.steps) ? p : null; } catch { return null; } }
+async function planSave(uid, chatId, p) { try { await D.rc(['SET', PLAN_KEY(uid, chatId), JSON.stringify(p), 'EX', String(PLAN_TTL)]); } catch {} }
+const planLine = p => p.steps.map((x, i) => 'step ' + (i + 1) + ' [' + x.status + '] "' + x.title + '"' + (x.note ? ' (' + x.note + ')' : '') + (x.depends_on && x.depends_on.length ? ' needs: ' + x.depends_on.join(',') : '')).join('; ');
+const planOpen = p => p && p.steps.some(x => x.status === 'pending');
 
 // handleChat returns true when it fully answered (SSE written), false to let the legacy pipeline run (pre-stream only).
 async function handleChat(o) {
@@ -221,7 +258,7 @@ async function handleChat(o) {
   };
   const offered = new Set(['web_search']);
   for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
-  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL];
+  const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL];
   let mem = []; try { if (!(await D.memOff(uid))) mem = await D.memGet(uid); } catch {}
   let hc = { recent: null, summary: '', recall: '', n: 0 };
   try { if (chatId) hc = await D.histCtx(uid, chatId, lu.content); } catch {}
@@ -243,6 +280,8 @@ async function handleChat(o) {
     const tot = {}; for (const x of ledger) tot[x.tool] = (tot[x.tool] || 0) + 1;
     sysMsgs.push({ role: 'system', content: 'TOOL HISTORY OF THIS CONVERSATION BEFORE THE LATEST MESSAGE (exact, recorded by the server; ' + ledger.length + ' tool calls in total: ' + Object.entries(tot).map(([n, c]) => n + ' x' + c).join(', ') + '). Per turn: ' + lines.join('; ') + '. If the user asks which tools you used or how many times, use exactly these numbers plus the calls you make in this turn. Never guess or round them.' });
   }
+  let plan = await planLoad(uid, chatId);
+  if (planOpen(plan)) sysMsgs.push({ role: 'system', content: 'OPEN PLAN FROM EARLIER IN THIS CHAT (server record, exact): ' + planLine(plan) + '. Continue from the first pending step whose needs are all done. Steps marked done really ran; do not re-run them unless the user asks. Update the plan with plan_steps as steps finish.' });
   const loopMsgs = [...sysMsgs, ...hist];
 
   // ---- SSE plumbing (same frame contract as the legacy pipeline) ----
@@ -337,9 +376,53 @@ async function handleChat(o) {
     if (!tcs.length) { sawPartial = String(m.content || ''); return finish(sawPartial, true), true; }
     sawPartial = String(m.content || '') || sawPartial;
     loopMsgs.push({ role: 'assistant', content: m.content || null, tool_calls: tcs.map(tc => ({ id: String(tc.id || 'tc_' + sn), type: 'function', function: { name: tc.function.name, arguments: String(tc.function.arguments || '{}').slice(0, 4000) } })) });
+    // Safe parallelism (Phase 4): a batch of 2+ INDEPENDENT read-only calls (no writes, no meta tools) runs concurrently;
+    // each has no side effects, so concurrency cannot corrupt anything. Anything else keeps the strict sequential order.
+    const readKind = n => { const spec = handlers.get(n); return spec && ['read', 'public', 'public2', 'search'].includes(spec.kind); };
+    if (tcs.length > 1 && tcs.every(tc => readKind(tc.function.name) && offered.has(tc.function.name))) {
+      const fit = Math.max(0, MAX_TOOL_RUNS - toolRuns), runBatch = tcs.slice(0, fit), overCap = tcs.slice(fit); // the 10-run cap still holds inside a parallel batch
+      toolRuns += runBatch.length;
+      const run1 = async tc => {
+        let a2 = {}; try { a2 = JSON.parse(tc.function.arguments || '{}') || {}; } catch { a2 = {}; }
+        const emitN = (kind, n2, label) => emit(kind, n2 + '#' + String(tc.id || sn), label); // per-call activity key: same tool twice in a batch must not share one op
+        const r = await runTool(tc.function.name, a2, handlers, sid, emitN);
+        return { tc, r };
+      };
+      const rs = await Promise.all(runBatch.map(run1));
+      for (const tc of overCap) loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Tool run limit for this turn reached (' + MAX_TOOL_RUNS + '). Answer now with what you already have, or tell the user what is left.' });
+      for (const { tc, r } of rs) {
+        if (r.src) for (const s of r.src) srcs.push(s);
+        if (!r.blocked) { ledger.push({ turn: turnNo, tool: tc.function.name }); }
+        await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: r.blocked ? 'blocked' : 'done', parallel: true });
+        loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: cap(r.text) });
+      }
+      await ledgerSave();
+      if (gone) { ended = true; try { res.end(); } catch {} return true; }
+      continue;
+    }
     for (const tc of tcs) {
       let args = {}; try { args = JSON.parse(tc.function.arguments || '{}') || {}; } catch { args = {}; }
       if (toolRuns >= MAX_TOOL_RUNS) { loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Tool run limit for this turn reached (' + MAX_TOOL_RUNS + '). Answer now with what you already have, or tell the user what is left.' }); continue; }
+      if (tc.function.name === 'plan_steps') {
+        toolRuns++;
+        let out;
+        if (args.cancel) {
+          if (plan) { for (const s of plan.steps) if (s.status === 'pending') s.status = 'skipped'; await planSave(uid, chatId, plan); }
+          out = plan ? 'Plan cancelled; remaining steps marked skipped: ' + planLine(plan) : 'No open plan to cancel.';
+        } else if (args.update && typeof args.update.id === 'string') {
+          const stp = plan && plan.steps.find(x => x.id === args.update.id);
+          if (!stp) out = 'No plan step "' + String(args.update.id).slice(0, 40) + '" exists in the current plan.';
+          else if (!['done', 'failed', 'skipped', 'pending'].includes(args.update.status)) out = 'Unknown status "' + String(args.update.status).slice(0, 20) + '". Use done, failed, skipped or pending.';
+          else { stp.status = args.update.status; stp.note = String(args.update.note || '').slice(0, 200); await planSave(uid, chatId, plan); out = 'Plan updated: ' + planLine(plan); }
+        } else if (args.steps) {
+          const p2 = planClean(args);
+          if (!p2) out = 'That plan could not be used (need steps: [{id, title, depends_on}] with unique ids, max 12). Rewrite it and call plan_steps again.';
+          else { plan = p2; await planSave(uid, chatId, plan); out = 'Plan recorded (' + p2.steps.length + ' steps): ' + planLine(plan) + '. Work the steps in dependency order and update each step as it finishes.'; }
+        } else out = plan ? 'Current plan: ' + planLine(plan) : 'No plan yet. Create one with steps: [{id, title, depends_on}].';
+        await audit(uid, { t: Date.now(), kind: 'tool', action: 'plan_steps', ok: 'done' });
+        loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: cap(out) });
+        continue;
+      }
       if (tc.function.name === 'request_tools') {
         toolRuns++;
         const add = [];
@@ -380,4 +463,4 @@ async function handleConfirm(req, res, sid, uid) {
   return j(r.status, r.body);
 }
 
-module.exports = { init, handleChat, handleConfirm, buildRegistry };
+module.exports = { init, handleChat, handleConfirm, buildRegistry, runTool };
