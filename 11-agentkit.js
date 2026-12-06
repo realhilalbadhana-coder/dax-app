@@ -19,6 +19,17 @@ const OFFER_MAX = 8, REQUEST_MAX = 6, MAX_RETRIES = 2, RETRY_CAP_MS = 8000;
 const GAP_MS = () => +(process.env.AGENTKIT_GAP_MS || 350); // pacing between model calls of one turn
 const BACKOFF_MS = () => +(process.env.AGENTKIT_BACKOFF_MS || 1500); // base for 429 backoff (doubles per retry)
 const OR_ON = () => process.env.AGENTKIT_OR_FALLBACK === '1';
+// Limit handling (Dec 6, Hilal: "never just tell the user a limit was hit"): (1) a 429/5xx on one Groq model switches the turn to
+// the next free Groq model (each model has its own free-tier bucket), (2) the last model waits out a Retry-After up to LONG_WAIT_MS,
+// (3) a spent step or time budget starts another SEGMENT of the same turn while the model is still making real progress.
+const SEG_MAX = () => Math.max(1, +(process.env.AGENTKIT_SEGMENTS || 3));
+const LONG_WAIT_MS = () => +(process.env.AGENTKIT_LONG_WAIT_MS || 25000);
+const groqChain = (D0, primary) => {
+  const e = process.env.AGENTKIT_GROQ_FALLBACKS;
+  const ids = e !== undefined ? e.split(',').map(x => x.trim()).filter(Boolean)
+    : Object.values((D0 && D0.MODELS) || {}).filter(m => m && m.key === 'groq').map(m => m.id);
+  return [primary, ...ids.filter(x => x !== primary)].slice(0, 3);
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let D = null; // deps injected by server.js: { rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract, memGet, memOff, ident }
 const GATE = require('./writegate');
@@ -438,38 +449,63 @@ async function handleChat(o) {
   // One model step: Groq with bounded retry (max MAX_RETRIES, backoff or Retry-After, only if it fits in the wall cap),
   // then, only when AGENTKIT_OR_FALLBACK=1 and a key exists, OpenRouter (same bounded retry). Retries do not count as
   // model steps but are limited and always inside WALL. After a switch the turn stays on OpenRouter.
+  const chain = groqChain(D, mm.id); let gIdx = 0;
+  let seg = 1, segT0 = t0, segBase = 0;
   const modelStep = async () => {
     const tl = offerList();
-    const tryProvider = async prov => {
+    const tryProvider = async (prov, modelId, retries, capMs) => {
       let lastErr;
-      for (let a = 0; a <= MAX_RETRIES; a++) {
+      for (let a = 0; a <= retries; a++) {
         try {
-          const m = prov === 'groq' ? await groqCall(mm.id, loopMsgs, tl) : await orCall(loopMsgs, tl);
-          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, ok: true, attempt: a, offered: tl.map(x => x.function.name).join(',').slice(0, 400) });
+          const m = prov === 'groq' ? await groqCall(modelId, loopMsgs, tl) : await orCall(loopMsgs, tl);
+          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, model: prov === 'groq' ? modelId : undefined, ok: true, attempt: a, offered: tl.map(x => x.function.name).join(',').slice(0, 400) });
           return m;
         } catch (e) {
           lastErr = e;
-          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, ok: false, status: e.status || 0, attempt: a });
-          if (!retryable(e) || a === MAX_RETRIES) break;
-          const wait = Math.min(RETRY_CAP_MS, e.retryAfter ? e.retryAfter * 1000 : BACKOFF_MS() * Math.pow(2, a));
-          if (Date.now() - t0 + wait + 1000 > WALL()) break; // would not fit inside the hard cap
-          await sleep(wait);
+          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, model: prov === 'groq' ? modelId : undefined, ok: false, status: e.status || 0, attempt: a });
+          if (!retryable(e) || a === retries) break;
+          const wait = Math.min(capMs, e.retryAfter ? e.retryAfter * 1000 : BACKOFF_MS() * Math.pow(2, a));
+          if (e.retryAfter && e.retryAfter * 1000 > capMs) break; // asked to wait longer than we will: let the caller switch model
+          if (Date.now() - segT0 + wait + 1000 > WALL()) break; // would not fit inside this segment's hard cap
+          if (wait >= 3000) { emit('start', 'rate_wait', 'Rate limit, waiting ' + Math.ceil(wait / 1000) + 's'); await sleep(wait); emit('done', 'rate_wait', 'Resumed after rate limit'); }
+          else await sleep(wait);
         }
       }
       throw lastErr;
     };
     if (provider === 'groq') {
-      try { return await tryProvider('groq'); }
-      catch (e) {
-        if (!(OR_ON() && D.KEYS.openrouter && retryable(e) && (calls > 0 || sseOn))) throw e;
-        provider = 'openrouter'; // switch only mid-task; before any stream the legacy pipeline keeps its own behaviour
+      let lastE;
+      for (; gIdx < chain.length; gIdx++) {
+        const last = gIdx === chain.length - 1;
+        try { return await tryProvider('groq', chain[gIdx], last ? MAX_RETRIES : 0, last ? LONG_WAIT_MS() : RETRY_CAP_MS); }
+        catch (e) {
+          lastE = e;
+          if (!retryable(e)) throw e;
+          if (!last) { emit('start', 'model_switch', 'Model busy, switching to a backup model'); emit('done', 'model_switch', 'Using ' + chain[gIdx + 1]); }
+        }
       }
+      gIdx = chain.length - 1; // all Groq models are limited right now; keep the last one as the base for later steps
+      if (!(OR_ON() && D.KEYS.openrouter && retryable(lastE) && (calls > 0 || sseOn))) throw lastE;
+      provider = 'openrouter'; // switch only mid-task; before any stream the legacy pipeline keeps its own behaviour
     }
-    return await tryProvider('openrouter');
+    return await tryProvider('openrouter', null, MAX_RETRIES, RETRY_CAP_MS);
+  };
+  // Segments: when a step or time budget is spent but the model is still doing NEW real work (at least 2 distinct tool calls this
+  // segment; repeats and bookkeeping do not count), start the next segment with older tool output trimmed, instead of stopping.
+  const segSigs = new Set();
+  const nextSeg = reason => {
+    if (seg >= SEG_MAX() || segSigs.size < 2) return false;
+    seg++; segBase = calls; segT0 = Date.now(); toolRuns = 0; segSigs.clear();
+    const tools = loopMsgs.map((x, i) => (x.role === 'tool' ? i : -1)).filter(i => i >= 0);
+    for (const i of tools.slice(0, Math.max(0, tools.length - 4))) if (String(loopMsgs[i].content).length > 500) loopMsgs[i] = { ...loopMsgs[i], content: String(loopMsgs[i].content).slice(0, 500) + ' [older tool output trimmed to fit]' };
+    loopMsgs.push({ role: 'system', content: 'CHECKPOINT: the previous part of this turn used up its ' + reason + ' and a fresh budget (part ' + seg + ' of at most ' + SEG_MAX() + ') has started. Continue the SAME task from where you stopped. Do not repeat tool calls that already succeeded and do not restate old results. If the task is already complete, give the final answer now.' });
+    emit('start', 'continue', 'Continuing the task (part ' + seg + ')'); emit('done', 'continue', 'Continuing the task (part ' + seg + ')');
+    audit(uid, { t: Date.now(), kind: 'segment', n: seg, reason }).catch(() => {});
+    return true;
   };
   while (true) {
-    if (calls >= MAX_MODEL_CALLS) return finish((sawPartial ? sawPartial + '\n\n' : '') + 'I hit the step limit for this turn (' + MAX_MODEL_CALLS + ' model steps), so I stopped instead of guessing. Ask me to continue and I will pick up from here.', true), true;
-    if (Date.now() - t0 > WALL()) return finish((sawPartial ? sawPartial + '\n\n' : '') + 'I ran out of time for this turn (' + Math.round(WALL() / 1000) + 's limit), so I stopped instead of guessing. Ask me to continue.', true), true;
+    if (calls - segBase >= MAX_MODEL_CALLS && !nextSeg('step budget')) return finish((sawPartial ? sawPartial + '\n\n' : '') + 'I hit the step limit for this turn (' + MAX_MODEL_CALLS + ' model steps' + (seg > 1 ? ' per part, ' + seg + ' parts used' : '') + '), so I stopped instead of guessing. Say "continue" and I will pick up from here.', true), true;
+    if (Date.now() - segT0 > WALL() && !nextSeg('time budget')) return finish((sawPartial ? sawPartial + '\n\n' : '') + 'I ran out of time for this turn (' + Math.round(WALL() / 1000) + 's limit' + (seg > 1 ? ' per part, ' + seg + ' parts used' : '') + '), so I stopped instead of guessing. Say "continue" and I will pick up.', true), true;
     let m;
     try {
       if (calls > 0 && GAP_MS() > 0) await sleep(GAP_MS()); // pacing between model steps of one turn
@@ -486,6 +522,7 @@ async function handleChat(o) {
     if (!tcs.length) { sawPartial = String(m.content || ''); return finish(sawPartial, true), true; }
     sawPartial = String(m.content || '') || sawPartial;
     loopMsgs.push({ role: 'assistant', content: m.content || null, tool_calls: tcs.map(tc => ({ id: String(tc.id || 'tc_' + sn), type: 'function', function: { name: tc.function.name, arguments: String(tc.function.arguments || '{}').slice(0, 4000) } })) });
+    for (const tc of tcs) if (tc.function.name !== 'plan_steps' && tc.function.name !== 'request_tools') segSigs.add(tc.function.name + '|' + String(tc.function.arguments || '').slice(0, 300));
     // Safe parallelism (Phase 4): a batch of 2+ INDEPENDENT read-only calls (no writes, no meta tools) runs concurrently;
     // each has no side effects, so concurrency cannot corrupt anything. Anything else keeps the strict sequential order.
     const readKind = n => { const spec = handlers.get(n); return spec && ['read', 'public', 'public2', 'search'].includes(spec.kind); };
