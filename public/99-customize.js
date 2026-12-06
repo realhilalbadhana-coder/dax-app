@@ -60,13 +60,13 @@
       '@keyframes czin{from{transform:translateX(18px);opacity:0}to{transform:none;opacity:1}}',
       '#cz .czh{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:linear-gradient(var(--bg) 70%,transparent)}',
       '#cz .czh b{flex:1;text-align:center;font-size:18px;font-weight:700;letter-spacing:-.01em}',
-      '#cz .czb{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--s1);border:1px solid var(--line);color:var(--tx);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);flex:none}',
+      '#cz .czb{width:46px;height:46px;box-shadow:0 4px 14px rgba(20,20,19,.08);border-radius:50%;display:grid;place-items:center;background:var(--s1);border:1px solid var(--line);color:var(--tx);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);flex:none}',
       '#cz .czb:disabled{opacity:.35}#cz .czb.pri{background:var(--ac);border-color:var(--ac);color:#fff}',
       '#cz .czw{max-width:560px;margin:0 auto;padding:4px 14px calc(40px + env(safe-area-inset-bottom))}',
-      '#cz .czg{background:var(--s1);border:1px solid var(--line);border-radius:24px;overflow:hidden;margin:0 0 18px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}',
-      '#cz .czr{display:flex;align-items:center;gap:14px;width:100%;min-height:58px;padding:10px 16px;text-align:left;color:var(--tx);font-size:17px;background:transparent}',
-      '#cz .czr+.czr{border-top:1px solid var(--line)}#cz .czr:active{background:var(--hov)}',
-      '#cz .czr .ri{flex:none;width:28px;display:grid;place-items:center}#cz .czr .rt{flex:1;min-width:0}#cz .czr .rv{color:var(--mut);font-size:15px;white-space:nowrap}#cz .czr .rv.ac{color:var(--ac);font-weight:600}#cz .czr .rc{color:var(--mut);flex:none}',
+      '#cz .czg{background:var(--s1);border:1px solid var(--line);border-radius:26px;overflow:hidden;margin:0 0 20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 28px rgba(20,20,19,.07);-webkit-backdrop-filter:blur(22px) saturate(1.4);backdrop-filter:blur(22px) saturate(1.4);animation:czfd .35s ease both}#cz .czg:nth-child(2){animation-delay:.05s}#cz .czg:nth-child(3){animation-delay:.1s}@keyframes czfd{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}',
+      '#cz .czr{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:10px 16px;text-align:left;color:var(--tx);font-size:17px;font-weight:500;background:transparent;transition:background .12s,transform .12s}#cz .czr:active{transform:scale(.99)}',
+      '#cz .czr+.czr{border-top:1px solid var(--line);margin-left:0}#cz .czr:active{background:var(--hov)}',
+      '#cz .czr .ri{flex:none;width:36px;height:36px;border-radius:11px;display:grid;place-items:center}#cz .czr .rt{flex:1;min-width:0}#cz .czr .rv{color:var(--mut);font-size:15px;white-space:nowrap}#cz .czr .rv.ac{color:var(--ac);font-weight:600}#cz .czr .rc{color:var(--mut);flex:none}',
       '#cz .czc{padding:22px 20px}#cz .czc .big{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--s2);margin-bottom:14px}#cz .czc h2{margin:0 0 8px;font-size:26px;letter-spacing:-.02em}#cz .czc p{margin:0;color:var(--mut);font-size:16px;line-height:1.5}',
       '#cz .czt{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:58px}#cz .czt span{flex:1;font-size:17px}',
       '#cz .czs{position:relative;width:52px;height:32px;border-radius:16px;background:var(--s3);border:1px solid var(--line);flex:none;transition:background .15s}#cz .czs:after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}#cz .czs.on{background:var(--ac);border-color:var(--ac)}#cz .czs.on:after{transform:translateX(20px)}',
@@ -115,7 +115,7 @@
     cal: { title: 'Calendar', icon: 'cal', desc: 'Plan your day, schedule meetings, and manage your calendar.', opts: [{ k: 'gcal', t: 'Add Google Calendar', g: '31' }, { t: 'Add Microsoft Outlook Calendar', soon: 1 }] },
     contacts: { title: 'Contacts', icon: 'user', desc: 'Find people in your contacts and call, text, or email them.', opts: [{ k: 'gcontacts', t: 'Add Google Contacts', g: 'G' }] }
   };
-  function row(ic, label, val, cls, id) { return '<button class="czr" data-r="' + id + '"><span class="ri">' + svg(ic, 24, ({ mem: '#E8963A', pers: '#4AA3DF', mail: 'currentColor', cal: '#4D8DF0', user: '#6C95F0', wallet: '#E8873A', lock: '#8B5CF6', pin: '#E4527A' })[ic] || 'currentColor') + '</span><span class="rt">' + esc(label) + '</span><span class="rv ' + (cls || '') + '">' + esc(val) + '</span><span class="rc">' + svg('chev', 18) + '</span></button>' }
+  function row(ic, label, val, cls, id) { var col = ({ mem: '#E8963A', pers: '#3E9BDA', mail: '#7A7F8C', cal: '#4D8DF0', user: '#6C95F0', wallet: '#E8873A', lock: '#8B5CF6', pin: '#E4527A' })[ic] || '#7A7F8C'; return '<button class="czr" data-r="' + id + '"><span class="ri" style="background:' + col + '24">' + svg(ic, 20, col) + '</span><span class="rt">' + esc(label) + '</span><span class="rv ' + (cls || '') + '">' + esc(val) + '</span><span class="rc">' + svg('chev', 18) + '</span></button>' }
   function pHome() {
     ROOT.innerHTML = header('Customize') + '<div class="czw"><div class="czg" id="czg1"></div><div class="czg" id="czg2"></div><div class="czg" id="czg3"></div></div>';
     var st = { mem: '...', pers: '...', cs: null, summ: null };
