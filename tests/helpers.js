@@ -69,13 +69,15 @@ function fakeRedis(opts = {}) {
 // Anything else -> echoes the system messages so tests can see what the server injected.
 function fakeLlm(calls) {
   return listen(async (req, res) => {
-    const j = JSON.parse(await body(req) || '{}'); calls.push({ url: req.url, tools: j.tools, tool_choice: j.tool_choice, stream: !!j.stream, json: !!j.response_format, messages: j.messages });
+    const j = JSON.parse(await body(req) || '{}'); calls.push({ url: req.url, model: j.model, tools: j.tools, tool_choice: j.tool_choice, stream: !!j.stream, json: !!j.response_format, messages: j.messages });
     const slowM = (j.messages || []).map(m => typeof m.content === 'string' ? m.content : '').join('\n').match(/@@slow=(\d+)/);
     if (slowM) await new Promise(r => setTimeout(r, Math.min(+slowM[1], 15000)));
     { const tx = (j.messages || []).map(m => typeof m.content === 'string' ? m.content : '').join('\n'); const isOr = req.url.startsWith('/api/v1'); const m429 = tx.match(isOr ? /@@or429=(\d+)/ : /@@groq429=(\d+)/);
       const aft = !isOr && tx.match(/@@groq429after=(\d+)/);
       if (aft && j.tools && j.tools.length) { const prior = calls.filter(c => c.tools && !c.url.startsWith('/api/v1')).length - 1; if (prior >= +aft[1]) { res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0' }); return res.end(JSON.stringify({ error: { message: 'rate limited (fake)' } })); } }
       if (m429 && j.tools && j.tools.length) { const prior = calls.filter(c => c.tools && c.url.startsWith('/api/v1') === isOr).length - 1; if (prior < +m429[1]) { res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0' }); return res.end(JSON.stringify({ error: { message: 'rate limited (fake)' } })); } } }
+    { const tx2 = (j.messages || []).map(m => typeof m.content === 'string' ? m.content : '').join('\n'); const mb = tx2.match(/@@modelbusy=([^\s@]+)/); // that model id answers 429 (own free-tier bucket)
+      if (mb && String(j.model || '').includes(mb[1]) && j.tools && j.tools.length) { res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0' }); return res.end(JSON.stringify({ error: { message: 'model busy (fake)' } })); } }
     const msgs = j.messages || []; const last = [...msgs].reverse().find(m => m.role === 'user');
     const lastTxt = last ? (typeof last.content === 'string' ? last.content : JSON.stringify(last.content)) : '';
     const allTxt = msgs.map(m => typeof m.content === 'string' ? m.content : '').join('\n');
