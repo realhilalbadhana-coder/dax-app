@@ -8,9 +8,9 @@ const { boot } = require('./helpers');
 const LOCAL = { skip: (!!process.env.TEST_BASE_URL || !process.env.SRC) && 'local only (needs SRC)' };
 const sid = () => crypto.randomBytes(32).toString('hex');
 
-const ACTIONS_ALL = ['airtable_create_record', 'asana_create_task', 'bitbucket_create_repo', 'canva_create_design', 'clickup_create_task', 'discord_post_message', 'dropbox_upload', 'gitlab_create_issue', 'jira_create_issue', 'linear_create_issue', 'miro_create_board', 'monday_create_item', 'notion_create_page', 'raindrop_save_bookmark', 'sentry_create_project', 'slack_post_message', 'telegram_send_message', 'todoist_add_task', 'trello_create_card', 'trello_move_card', 'vercel_create_project', 'brevo_create_contact', 'toggl_start_timer', 'bitly_shorten', 'devtoaccount_create_draft'].sort();
+const ACTIONS_ALL = ['airtable_create_record', 'asana_create_task', 'bitbucket_create_repo', 'canva_create_design', 'clickup_create_task', 'discord_post_message', 'dropbox_upload', 'gitlab_create_issue', 'jira_create_issue', 'linear_create_issue', 'miro_create_board', 'monday_create_item', 'notion_create_page', 'raindrop_save_bookmark', 'sentry_create_project', 'slack_post_message', 'telegram_send_message', 'todoist_add_task', 'trello_create_card', 'trello_move_card', 'vercel_create_project', 'brevo_create_contact', 'toggl_start_timer', 'bitly_shorten', 'devtoaccount_create_draft', 'gtasks_create_task', 'hubspot_create_contact', 'ticktick_create_task', 'spotify_create_playlist'].sort();
 
-test('unit: every one of the 25 write actions has its own schema; required fields exist in properties; known mismatches fixed', LOCAL, () => {
+test('unit: every one of the 29 write actions has its own schema; required fields exist in properties; known mismatches fixed', LOCAL, () => {
   process.env.TOKEN_KEY = 'test-only-key-0123456789'; process.env.DATA_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'p3-'));
   const AG = require(path.join(process.env.SRC, 'agentkit.js'));
   const S = AG.WRITE_SCHEMAS;
