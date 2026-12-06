@@ -101,5 +101,5 @@ test('static: every writer action is classified in the gateway TIER table, and v
   const wa = Object.keys(CN.internal.WA).sort();
   const tier = Object.keys(G.TIER).filter(k => !k.startsWith('test_')).sort();
   assert.deepEqual(tier, wa, 'TIER and WA must classify exactly the same write actions');
-  assert.equal(wa.length, 21, 'the 21 known write actions');
+  assert.equal(wa.length, 25, 'the 25 known write actions');
 });
