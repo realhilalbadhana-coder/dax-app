@@ -407,7 +407,7 @@ async function handleChat(o) {
   try { if (chatId) hc = await D.histCtx(uid, chatId, lu.content); } catch {}
   const memTxt = (Array.isArray(mem) && mem.length ? '\nWHAT YOU REMEMBER ABOUT THIS USER (use naturally, never list unless asked): ' + mem.slice(0, 30).map(x => String(x).slice(0, 200)).join(' | ') : '') + (Array.isArray(memc) && memc.length ? '\nWHAT YOU REMEMBER ABOUT THIS CONVERSATION/PROJECT ONLY (chat-scoped memory): ' + memc.slice(0, 20).map(x => String(x).slice(0, 200)).join(' | ') : '');
   const remTxt = (remDue.length ? '\nDUE REMINDERS (server record, exact; the user asked to be reminded of these): ' + remDue.map((x, i) => (i + 1) + '. "' + x.text + '" (was due ' + remFmt(x.dueAt) + ')').join('; ') + '. Mention them naturally at the very start of your reply, then treat them as delivered - they are already marked done and will not repeat.' : '') + (remPend ? '\nUPCOMING REMINDERS: ' + remPend + ' pending' + (remNext ? ', next "' + remNext.text + '" at ' + remFmt(remNext.dueAt) : '') + '. Answer questions about them with the reminder tool (list) for the full list.' : '');
-  const sysMsgs = [{ role: 'system', content: SYS + memTxt + remTxt }];
+  const sysMsgs = [{ role: 'system', content: SYS + memTxt + remTxt + (o.xsys ? '\n\n' + o.xsys : '') }];
   if (artOn === true && D.artifactPrompt) sysMsgs.push({ role: 'system', content: D.artifactPrompt }); // Phase 8: artifact protocol, app asked for it
   if (hc.summary) sysMsgs.push({ role: 'system', content: 'SUMMARY OF THE EARLIER PART OF THIS CHAT: ' + hc.summary });
   if (hc.recall) sysMsgs.push({ role: 'system', content: 'RELATED THINGS FROM THE USER\'S OTHER CHATS (use only if relevant):\n' + hc.recall });
