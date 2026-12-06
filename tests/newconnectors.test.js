@@ -167,3 +167,25 @@ test('one-tap connectors: without client keys the connect start is refused (no f
     assert.ok(gl.startsWith('https://accounts.google.com/') && /tasks/.test(decodeURIComponent(gl)) && /auth%2Fgoogle%2Fcallback/.test(gl), gl);
   } finally { await S2.stop(); }
 });
+
+test('token-to-Connect (Dec 6): converted services use OAuth Connect, hidden ones refuse tokens, Discord stores the channel webhook', LOCAL, async () => {
+  const S = await boot({ env: { TEST_OK_HOSTS: '', AGENT_V2: '1' } }); try {
+    const st = await get(S, '/api/conn/status');
+    for (const k of ['todoist', 'figma', 'netlify', 'supabase', 'discord']) { assert.equal(st.j[k].configured, false, k + ' not configured without keys'); assert.ok(!st.j[k].tokenType, k + ' no longer a token connector'); }
+    for (const k of ['vercel', 'render', 'neon', 'cfapi', 'toggl', 'devtoaccount', 'stripe', 'brevo']) { assert.equal(st.j[k].hidden, true, k + ' hidden'); assert.equal(st.j[k].configured, false); }
+    for (const k of ['telegram', 'ics']) assert.equal(st.j[k].tokenType, true, k + ' stays a guided paste');
+    for (const k of ['todoist', 'figma', 'vercel', 'neon', 'render']) { const r = await post(S, '/api/conn/token', { service: k, token: 'a'.repeat(40) }); assert.equal(r.status, 400, k + ' token route refused'); }
+    const r0 = await fetch(S.base + '/auth/todoist/start', { headers: ck, redirect: 'manual' }); assert.ok(/conn=unavailable/.test(r0.headers.get('location')));
+  } finally { await S.stop(); }
+  const env = { TEST_OK_HOSTS: 'discord.com', AGENT_V2: '1', TODOIST_CLIENT_ID: 'tid', TODOIST_CLIENT_SECRET: 'tsec', FIGMA_CLIENT_ID: 'fid', FIGMA_CLIENT_SECRET: 'fsec', NETLIFY_CLIENT_ID: 'nid', NETLIFY_CLIENT_SECRET: 'nsec', SUPABASE_CLIENT_ID: 'sid1', SUPABASE_CLIENT_SECRET: 'ssec', DISCORD_CLIENT_ID: 'did', DISCORD_CLIENT_SECRET: 'dsec' };
+  env[hostEnv('discord.com')] = '{"access_token":"user-oauth-token","token_type":"Bearer","webhook":{"url":"https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz0123456789","name":"general"}}';
+  const S2 = await boot({ env }); try {
+    const want = { todoist: 'https://todoist.com/oauth/authorize?', figma: 'https://www.figma.com/oauth?', netlify: 'https://app.netlify.com/authorize?', supabase: 'https://api.supabase.com/v1/oauth/authorize?', discord: 'https://discord.com/oauth2/authorize?' };
+    let dloc = '';
+    for (const [k, u] of Object.entries(want)) { const r = await fetch(S2.base + '/auth/' + k + '/start', { headers: ck, redirect: 'manual' }); const loc = r.headers.get('location') || ''; assert.ok(loc.startsWith(u) && /state=/.test(loc) && new RegExp('redirect_uri=.*%2Fauth%2F' + k + '%2Fcallback').test(loc), k + ': ' + loc); if (k === 'discord') dloc = loc; }
+    assert.ok(/scope=webhook\.incoming/.test(dloc), dloc);
+    const stt = new URL(dloc).searchParams.get('state');
+    const cb = await fetch(S2.base + '/auth/discord/callback?code=abc&state=' + encodeURIComponent(stt), { headers: ck, redirect: 'manual' }); const txt = await cb.text(); assert.ok(/connected/i.test(txt) && !/failed/i.test(txt), txt.slice(0, 200));
+    const st2 = await get(S2, '/api/conn/status'); assert.equal(st2.j.discord.connected, true); assert.ok(/Channel general/.test(st2.j.discord.label), JSON.stringify(st2.j.discord));
+  } finally { await S2.stop(); }
+});
