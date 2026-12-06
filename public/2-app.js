@@ -85,7 +85,7 @@ function msgHtml(m){
 const els=new Map();
 function paint(m,scroll=true){const em=msgsEl.querySelector('.empty');if(em)em.remove();const stick=chatEl.scrollHeight-chatEl.scrollTop-chatEl.clientHeight<160;let e=els.get(m.id);
   if(!e){e=document.createElement('div');e.dataset.id=m.id;els.set(m.id,e);msgsEl.appendChild(e)}
-  e.className='m '+(m.role==='user'?'user':'bot')+(m.streaming?' streaming':'');e.innerHTML=msgHtml(m);if(scroll&&stick)chatEl.scrollTop=chatEl.scrollHeight}
+  e.className='m '+(m.role==='user'?'user':'bot')+(m.bb?' bb':'')+(m.streaming?' streaming':'');e.innerHTML=msgHtml(m);if(scroll&&stick)chatEl.scrollTop=chatEl.scrollHeight}
 const SUG={chat:[['Explain how UPI works in simple words','Simple explainer'],['Write an Instagram caption for a sunset reel','Caption ideas'],['Latest news about ISRO','Live web search'],['Fix my English: "me is going market"','Grammar fix']],
  agent:[['Open news.ycombinator.com and tell me the top 3 stories','Browse a site'],['Search Wikipedia for the Eiffel Tower and tell me its height','Look something up'],['Open example.com and describe the page','Quick test']]};
 function renderAll(){msgsEl.innerHTML='';els.clear();const _sg=document.getElementById('sugg');if(_sg)_sg.remove();document.body.classList.toggle('home',!cur||!cur.m.length);
@@ -98,7 +98,7 @@ function modeUI(){$('#in').placeholder='Message DAX';const s=$('#send');s.classL
 function newChat(){cur={id:uid(),title:'New chat',m:[]};chats.unshift(cur);save();renderAll()}
 function copyTxt(t){try{navigator.clipboard.writeText(t)}catch{const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();try{document.execCommand('copy')}catch{}x.remove()}}
 // ---------- events ----------
-msgsEl.addEventListener('click',e=>{const ab=e.target.closest('[data-art]');if(ab){const[mid,ix]=ab.dataset.art.split(':');const mm=cur&&cur.m.find(x=>x.id===mid);if(mm){const a=artSplit(mm.content).arts[+ix];if(a)artOpen(a)}return}const cc=e.target.closest('[data-cc]');if(cc){copyTxt(cc.closest('.codec').querySelector('code').innerText);toast('Copied');return}
+msgsEl.addEventListener('click',e=>{const q=e.target.closest('[data-qr]');if(q){const t=els.get(q.dataset.qr);if(t){t.scrollIntoView({behavior:'smooth',block:'center'});t.classList.add('qhi');setTimeout(()=>t.classList.remove('qhi'),1400)}return}const ab=e.target.closest('[data-art]');if(ab){const[mid,ix]=ab.dataset.art.split(':');const mm=cur&&cur.m.find(x=>x.id===mid);if(mm){const a=artSplit(mm.content).arts[+ix];if(a)artOpen(a)}return}const cc=e.target.closest('[data-cc]');if(cc){copyTxt(cc.closest('.codec').querySelector('code').innerText);toast('Copied');return}
   const cp=e.target.closest('[data-copy]');if(cp){const m=cur.m.find(x=>x.id===cp.closest('.m').dataset.id);if(m){copyTxt(m.content);toast('Copied')}return}
   const rt=e.target.closest('[data-retry]');if(rt&&!busy){const bm=cur.m.pop();const um=cur.m.pop();if(um&&um.role==='user'){els.delete(bm.id);els.delete(um.id);renderAll();submit(um.content)}return}
   const c=e.target.closest('.card');if(c){submit(c.dataset.q);return}
@@ -154,6 +154,7 @@ document.getElementById('ali').onclick=async()=>{const r=await jp('/api/auth/log
 document.getElementById('ars').onclick=async()=>{const r=await jp('/api/auth/register',{username:au.value,password:ap.value});if(!r.ok){am.textContent=r.j.error||'Failed';return}E.innerHTML='<p>Account created: <b>'+esc(r.j.user.name)+'</b></p><p><b>Save your recovery codes</b> (they work if you forget your password; each code can be used once):</p><pre style="user-select:all;background:#8882;padding:10px;border-radius:10px">'+r.j.recoveryCodes.join('\n')+'</pre><button class="dbtn" id="adone">Maine save kar liye</button>';document.getElementById('adone').onclick=()=>location.reload()}}
 async function runChat(bm){
   const history=cur.m.filter(x=>x!==bm).map(x=>({role:x.role,content:x.content||''})).filter(x=>x.content);
+  let curB=bm;{const lu=cur.m.filter(x=>x.role==='user').pop();if(lu)bm.re={id:lu.id,t:String(lu.content||'').replace(/\s+/g,' ').slice(0,140)}}
   bm.streaming=true;paint(bm);ctl=new AbortController();let r;try{r=await api('POST','/api/chat',{model:$('#model').value,chatId:cur.id,messages:history.slice(-40)},ctl.signal)}catch(e){bm.streaming=false;bm.content=e.name==='AbortError'?'Stopped.':'Network error: '+e.message;return}
   if(!r.ok){let j={};try{j=await r.json()}catch{}bm.content='Sorry: '+(j.error||'request failed ('+r.status+')');return}
   const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
@@ -164,9 +165,9 @@ if(A.type==='tool.started'){if(R2.status!=='run'){paint(bm);continue}R2.steps.fo
 else if(A.type==='tool.completed'||A.type==='tool.failed'){const s=R2.steps.find(x=>x.eventId===A.operationId)||R2.steps[R2.steps.length-1];if(s){s.state=A.type==='tool.failed'?'fail':'ok';if(A.message)s.title=A.message}}
 else if(A.type==='tool.progress'){const s=R2.steps.find(x=>x.eventId===A.operationId);if(s&&A.message)s.title=A.message}
 else if(A.type==='task.completed'||A.type==='task.failed'){R2.steps.forEach(s=>{if(s.state==='run')s.state=A.type==='task.failed'?'fail':'ok'});R2.status=A.type==='task.failed'?'fail':'ok';if(!R2.show&&(Date.now()-R2.t0)<200){R2.hide=true}else R2.show=true}
-paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){bm.content+=d;paint(bm)}}catch{}}}
+paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}if(j.bubble===true){if(curB.content.trim()){curB.streaming=false;curB.bb=1;paint(curB);const nb={id:uid(),role:'assistant',content:'',streaming:true,bb:1};cur.m.splice(cur.m.indexOf(curB)+1,0,nb);curB=nb;paint(nb)}continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){curB.content+=d;paint(curB)}}catch{}}}
   }catch(e){if(e.name==='AbortError'){bm.content=(bm.content?bm.content+'\n\n':'')+'(stopped)';if(bm.act){bm.act.steps.forEach(s=>{if(s.state==='run')s.state='cancel'});if(bm.act.status==='run')bm.act.status='cancel';paint(bm)}}}
-  bm.streaming=false;
+  bm.streaming=false;if(curB!==bm){curB.streaming=false;paint(curB)}paint(bm);
   if(bm.toAgent){bm.task=bm.toAgent;bm.run={status:'run',steps:[],shot:'',url:'',error:''};paint(bm);await runAgent(bm,bm.task);return}
   if(!bm.content&&!bm.action)bm.content='(no reply, try another model)'}
 function stepTitle(a,d){if(a==='goto')return 'Open '+host(d);if(a==='click')return 'Click link #'+d;if(a==='back')return 'Go back';if(a==='search')return 'Search: '+d;if(a==='done')return 'Write the answer';return a}
@@ -358,7 +359,7 @@ applySet();
 
 msgHtml=function(m){
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div><div class="uacts"><button data-copyu type="button" aria-label="Copy">${ic('copy')}</button><button data-editu type="button" aria-label="Edit message">${ic('edit')}</button></div>`;
-  let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
+  let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">'+(m.re&&m.re.id?'<div class="qr" data-qr="'+esc(m.re.id)+'"><b>You</b><span>'+esc(m.re.t||'')+'</span></div>':'');
   if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
   if(m.content)h+=artBody(m.content,m.id);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
   h+=actHtml(m.action)+srcsHtml(m);
