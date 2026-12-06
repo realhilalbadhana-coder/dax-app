@@ -55,3 +55,35 @@ test('memory delete-and-turn-off really removes facts and summary; summary page 
     const s = await B.j(S, 'GET', '/api/mem/summary'); assert.equal(s.j.enabled, false); assert.equal(s.j.summary, '');
   } finally { await S.stop(); }
 });
+async function refreshWait(B, S) { await B.j(S, 'POST', '/api/mem/summary/refresh'); for (let i = 0; i < 40; i++) { const s = await B.j(S, 'GET', '/api/mem/summary'); if (!s.j.generating) return s.j; await new Promise(r => setTimeout(r, 150)); } return null; }
+const allCallText = S => JSON.stringify(S.calls.map(c => c.messages));
+test('memory regression: delete/enable/refresh, forget one, off-then-on never bring back or learn forbidden data', LOCAL, async () => {
+  const S = await boot({ env: { AGENT_V2: '1', GROQ_API_KEY: 'test' } }); try {
+    const B = new Browser(sid());
+    // seed: a chat message and two facts
+    await B.chat(S, 'DUMMYOLDCHAT my pet is a parrot @@step0=[{"name":"remember","args":{"fact":"DUMMYFACT1 likes tea"}}] @@say=ok');
+    await B.chat(S, 'second @@step0=[{"name":"remember","args":{"fact":"DUMMYFACT2 studies physics"}}] @@say=ok');
+    assert.equal((await B.j(S, 'GET', '/api/mem')).j.facts.length, 2);
+    S.calls.length = 0; await refreshWait(B, S); assert.match(allCallText(S), /DUMMYFACT1/); assert.doesNotMatch(allCallText(S), /DUMMYOLDCHAT/); // positive control: summary uses facts only, never chat text
+    // (1) delete, enable, refresh: nothing old comes back
+    await B.j(S, 'POST', '/api/mem', { clear: true, enabled: false });
+    await B.j(S, 'POST', '/api/mem', { enabled: true });
+    S.calls.length = 0;
+    const s1 = await refreshWait(B, S);
+    assert.equal(s1.summary, ''); assert.doesNotMatch(allCallText(S), /DUMMYFACT|DUMMYOLDCHAT/);
+    assert.equal((await B.j(S, 'GET', '/api/mem')).j.facts.length, 0);
+    // (2) new fact, forget it, refresh: it does not return
+    await B.chat(S, 'third @@step0=[{"name":"remember","args":{"fact":"DUMMYFACT3 likes chess"}}] @@say=ok');
+    assert.equal((await B.j(S, 'GET', '/api/mem')).j.facts.length, 1);
+    await B.j(S, 'POST', '/api/mem', { remove: 0 });
+    S.calls.length = 0; const s2 = await refreshWait(B, S);
+    assert.equal(s2.summary, ''); assert.doesNotMatch(allCallText(S), /DUMMYFACT3/);
+    // (3) off, chat, on, refresh: messages sent while off are not learned or used
+    await B.j(S, 'POST', '/api/mem', { enabled: false });
+    await B.chat(S, 'DUMMYOFFMSG my name is Zed @@step0=[{"name":"remember","args":{"fact":"DUMMYOFFFACT"}}] @@say=ok');
+    await B.j(S, 'POST', '/api/mem', { enabled: true });
+    assert.equal((await B.j(S, 'GET', '/api/mem')).j.facts.length, 0);
+    S.calls.length = 0; const s3 = await refreshWait(B, S);
+    assert.equal(s3.summary, ''); assert.doesNotMatch(allCallText(S), /DUMMYOFF/);
+  } finally { await S.stop(); }
+});
