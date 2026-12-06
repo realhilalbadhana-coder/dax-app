@@ -18,8 +18,32 @@ const TIER = {
   todoist_add_task: 1, raindrop_save_bookmark: 1, trello_create_card: 1, trello_move_card: 1, asana_create_task: 1, linear_create_issue: 1,
   clickup_create_task: 1, monday_create_item: 1, airtable_create_record: 1, gitlab_create_issue: 1, jira_create_issue: 1,
   dropbox_upload: 2, canva_create_design: 2, miro_create_board: 2, bitbucket_create_repo: 2, sentry_create_project: 2, vercel_create_project: 2,
+  brevo_create_contact: 1, toggl_start_timer: 1, bitly_shorten: 1, devtoaccount_create_draft: 1,
   slack_post_message: 3, telegram_send_message: 3, discord_post_message: 3, notion_create_page: 3, // tier 3 is blocked by default
 };
+
+// Per-plugin write grants (Dec 6). The user switches write access on per plugin (Connections > plugin > Write access).
+// Enforcement is opt-in by env (DAX_WRITE_GRANTS=1) so deploying the code changes nothing until the owner enables it.
+// A grant never replaces the Confirm card: every write still shows its card. Redis down => fail closed.
+const GKEY = 'wgrant:';
+const grantsEnforced = () => process.env.DAX_WRITE_GRANTS === '1';
+async function getGrants(uid) { try { const r = await deps.rc(['GET', GKEY + uid]); const o = r ? JSON.parse(r) : {}; return o && typeof o === 'object' ? o : {}; } catch { return null; } }
+async function setGrant(uid, svc, on) {
+  const X = I(); const ok = Object.values(X.WSVC).includes(svc) && X.services[svc];
+  if (!ok) return { status: 400, body: { error: 'This plugin has no write actions.' } };
+  if (on && Object.entries(X.WSVC).some(([a, s]) => s === svc && !X.BLOCKED_WRITES.has(a)) === false) return { status: 403, body: { error: 'Write access for this plugin is switched off by a server safety rule.' } };
+  const g = await getGrants(uid); if (g === null) return { status: 503, body: { error: 'The settings store is unavailable. Try again in a minute.' } };
+  if (on) g[svc] = Date.now(); else delete g[svc];
+  try { await deps.rc(['SET', GKEY + uid, JSON.stringify(g)]); } catch { return { status: 503, body: { error: 'The settings store is unavailable. Try again in a minute.' } }; }
+  await audit(uid, { kind: 'grant', svc, on: !!on });
+  return { status: 200, body: { ok: true, svc, on: !!on } };
+}
+async function grantState(uid) {
+  const X = I(); const g = await getGrants(uid); const svcs = {};
+  for (const [a, s] of Object.entries(X.WSVC)) { if (!TIER[a]) continue; const e = svcs[s] || (svcs[s] = { svc: s, name: X.services[s].name, actions: [], blocked: true }); e.actions.push(a); if (!X.BLOCKED_WRITES.has(a)) e.blocked = false; }
+  return { status: g === null ? 503 : 200, body: { enforced: grantsEnforced(), grants: g ? Object.keys(g) : [], services: Object.values(svcs) } };
+}
+async function grantOk(uid, svc) { if (!grantsEnforced()) return true; const g = await getGrants(uid); return !!(g && g[svc]); }
 
 class PreviewStop extends Error { constructor(sig) { super('preview stop'); this.sig = sig; } }
 
@@ -103,6 +127,7 @@ async function propose({ uid, sid, action, args, source }) {
   const svc = X.WSVC[action]; const name = X.services[svc].name;
   if (X.BLOCKED_WRITES.has(action)) return fail('blocked', name + ' actions that post, send or create from chat are switched off by a server safety rule. Nothing was done.');
   if (!TIER[action]) return fail('unclassified', 'This write is not classified in the approval gateway, so it is refused. Nothing was done.');
+  if (!(await grantOk(uid, svc))) return fail('no_grant', 'Write access for ' + name + ' is off. Switch it on in Connections > ' + name + ' > Write access, then ask again. Nothing was done.');
   const t0 = X.tok(sid, svc); if (!t0) return fail('not_connected', name + ' is not connected. Connect it in Connections first. Nothing was done.');
   let t; try { t = await X.refresh(sid, svc, t0); } catch { t = null; } if (!t) return fail('session_expired', name + ' session expired. Reconnect it in Connections. Nothing was done.');
   const st = { mode: 'preview', reads: [], pend: [], sent: null };
@@ -133,6 +158,7 @@ async function confirm(uid, sid, id) {
   if (Date.now() - p.at > TTL_S * 1000) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'expired', id, action: p.action }); return { status: 404, body: { error: 'This action expired. Ask DAX again to prepare a fresh one.' } }; }
   if (!X.WA[p.action] || !X.services[p.svc]) return { status: 400, body: { error: 'unknown action' } };
   if (X.BLOCKED_WRITES.has(p.action) || !TIER[p.action] || TIER[p.action] === 3 && X.BLOCKED_WRITES.has(p.action)) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'blocked' }); return { status: 403, body: { error: 'This write is switched off by a server safety rule. Nothing was done.' } }; }
+  if (!(await grantOk(uid, p.svc))) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'no_grant' }); return { status: 403, body: { error: 'Write access for this plugin was switched off. Nothing was done.' } }; }
   let n = 0; try { n = Number(await deps.rc(['DEL', KEY + id])); } catch { return { status: 503, body: { error: 'confirmation store unavailable' } }; }
   if (n !== 1) { await audit(uid, { kind: 'reject', phase: 'confirm', code: 'replay', id, action: p.action }); return { status: 404, body: { error: 'This action expired or was already used. Ask DAX again to prepare a fresh one.' } }; }
   await audit(uid, { kind: 'approve', id, action: p.action });
@@ -159,4 +185,4 @@ async function cancel(uid, sid, id) {
   return { status: 200, body: { ok: true } };
 }
 
-module.exports = { init, propose, confirm, cancel, TIER, TTL_S, _internal: { als, hashOf, labelsFor, sigOf } };
+module.exports = { init, propose, confirm, cancel, grantState, setGrant, grantsEnforced, TIER, TTL_S, _internal: { als, hashOf, labelsFor, sigOf } };
