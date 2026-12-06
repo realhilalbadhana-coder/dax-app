@@ -14,7 +14,7 @@ const AG = require('./dax-agent');
 const AGV2 = (() => { try { return require('./agentkit'); } catch { return null } })(); // AGENT_V2 agentic engine; off unless the flag is set
 const hits = new Map(); // ip -> [timestamps]
 function limited(ip){ const now=Date.now(), a=(hits.get(ip)||[]).filter(t=>now-t<3600e3); a.push(now); hits.set(ip,a); return a.length>40; }
-let dayCount=0, dayStart=Date.now(); const DAILY_MAX=+(process.env.DAILY_MAX||300);
+let dayCount=0, dayStart=Date.now(); const DAILY_MAX=+(process.env.DAILY_MAX||3000);
 function dayLimited(){ if(Date.now()-dayStart>864e5){dayStart=Date.now();dayCount=0;} return ++dayCount>DAILY_MAX; }
 const KEYS = { groq: process.env.GROQ_API_KEY, openrouter: process.env.OPENROUTER_API_KEY };
 
@@ -217,7 +217,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.method === 'GET' && req.url.startsWith('/api/artifacts')) { const sidR = GH.getSid(req, res); return ARTF.route(req, res, await ident(sidR), rc); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res); const sidE1 = await effSid(req, res); CN.hydrate(req, sidE1); GH.hydrate(req, sidE1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sidE1); return _wh(...a); }; }
-    if (LIM.hit('c-ip:'+ip,40,3600e3)) return res.writeHead(429, { 'content-type': 'application/json' }), res.end(JSON.stringify({ error: 'Too many messages. Please try again shortly.' }));
+    if (LIM.hit('c-ip:'+ip,+(process.env.CHAT_PER_HOUR||120),3600e3)) return res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '60' }), res.end(JSON.stringify({ error: 'Too many messages. Please try again shortly.' }));
     if (dayLimited()) return res.writeHead(429, { 'content-type': 'application/json' }), res.end(JSON.stringify({ error: 'daily free limit reached, try tomorrow' }));
     let body = ''; let big=false; req.on('data', c => { body += c; if (body.length > 60000) { big=true; req.destroy(); } });
     req.on('end', async () => { if (big) return;
