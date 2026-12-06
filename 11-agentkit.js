@@ -80,6 +80,10 @@ const WRITE_SCHEMAS = {
   raindrop_save_bookmark: { type: 'object', properties: { url: { type: 'string', description: 'full https:// link to save' }, title: { type: 'string', description: 'bookmark title' } }, required: ['url'] },
   sentry_create_project: { type: 'object', properties: { name: { type: 'string', description: 'project name' } }, required: ['name'] },
   vercel_create_project: { type: 'object', properties: { name: { type: 'string', description: 'project name: lowercase letters, numbers and hyphens only' } }, required: ['name'] },
+  brevo_create_contact: { type: 'object', properties: { email: { type: 'string', description: 'contact email address' }, name: { type: 'string', description: 'first name (optional)' } }, required: ['email'] },
+  toggl_start_timer: { type: 'object', properties: { description: { type: 'string', description: 'what the timer is for' } }, required: ['description'] },
+  bitly_shorten: { type: 'object', properties: { url: { type: 'string', description: 'full https:// link to shorten' } }, required: ['url'] },
+  devtoaccount_create_draft: { type: 'object', properties: { title: { type: 'string', description: 'draft title' }, text: { type: 'string', description: 'markdown body (optional)' } }, required: ['title'] },
   todoist_add_task: { type: 'object', properties: { content: { type: 'string', description: 'task text' }, due: { type: 'string', description: 'due date as the user said it, e.g. tomorrow' } }, required: ['content'] },
   telegram_send_message: { type: 'object', properties: { text: { type: 'string', description: 'message text' } }, required: ['text'] },
   discord_post_message: { type: 'object', properties: { text: { type: 'string', description: 'message text' } }, required: ['text'] }
@@ -168,7 +172,10 @@ const STOP = new Set('about after again also because could would should there th
 // simple plural stemming (scoring only): "tasks" -> "task", so morphological variants still match
 function words(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').map(w => w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w).filter(w => w.length >= 3); }
 function scoreTools(text, tools) {
-  const msg = new Set(words(text)), arr = [...msg];
+  const msg = new Set(words(text));
+  { const raw = String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean); // "dev.to account" also offers a tool named devtoaccount_*
+    for (let i = 0; i + 1 < raw.length; i++) { msg.add(raw[i] + raw[i + 1]); if (i + 2 < raw.length) msg.add(raw[i] + raw[i + 1] + raw[i + 2]); } }
+  const arr = [...msg];
   const hit = w => msg.has(w) || (w.length >= 5 && arr.some(x => x.length >= 5 && (x.startsWith(w) || w.startsWith(x))));
   const out = [];
   for (const t of tools) {
@@ -643,6 +650,11 @@ async function handleConfirm(req, res, sid, uid) {
   if (!D || !D.KEYS) return j(503, { error: 'agent v2 not initialised' });
   const body = await readBody(req);
   let o = {}; try { o = JSON.parse(body || '{}') } catch {}
+  if (req.url.split('?')[0] === '/api/akit/grants') {
+    if (!uid) return j(401, { error: 'no session' });
+    if (req.method === 'POST') { const r = await GATE.setGrant(uid, String(o.service || '').slice(0, 30), !!o.on); return j(r.status, r.body); }
+    const r = await GATE.grantState(uid); return j(r.status, r.body);
+  }
   const id = String(o.id || '').slice(0, 40);
   if (!/^ak_[a-f0-9]{18}$/.test(id)) return j(400, { error: 'bad id' });
   const url = req.url.split('?')[0];
