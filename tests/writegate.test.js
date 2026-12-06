@@ -131,7 +131,7 @@ test('gateway: unknown and unclassified actions fail closed', SKIP, async () => 
   const a = ids(); assert.equal((await G.propose({ ...a, action: 'delete_everything', args: {} })).ok, false);
   const t = G.TIER; const WA = CN.internal.WA; WA.zz_new_write = async () => 'x'; CN.internal.WSVC.zz_new_write = 'todoist';
   try { const b = ids(); const r = await G.propose({ ...b, action: 'zz_new_write', args: {} }); assert.equal(r.ok, false); assert.equal(r.code, 'unclassified'); } finally { delete WA.zz_new_write; delete CN.internal.WSVC.zz_new_write; }
-  assert.equal(log.length, 0); assert.ok(Object.keys(t).length === 25);
+  assert.equal(log.length, 0); assert.ok(Object.keys(t).length === 29);
 });
 
 test('gateway: if the resolved target changes between card and confirm, nothing is sent', SKIP, async () => {

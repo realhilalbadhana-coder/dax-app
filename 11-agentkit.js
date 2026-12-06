@@ -84,6 +84,10 @@ const WRITE_SCHEMAS = {
   toggl_start_timer: { type: 'object', properties: { description: { type: 'string', description: 'what the timer is for' } }, required: ['description'] },
   bitly_shorten: { type: 'object', properties: { url: { type: 'string', description: 'full https:// link to shorten' } }, required: ['url'] },
   devtoaccount_create_draft: { type: 'object', properties: { title: { type: 'string', description: 'draft title' }, text: { type: 'string', description: 'markdown body (optional)' } }, required: ['title'] },
+  gtasks_create_task: { type: 'object', properties: { title: { type: 'string', description: 'task title' }, notes: { type: 'string', description: 'notes (optional)' } }, required: ['title'] },
+  hubspot_create_contact: { type: 'object', properties: { email: { type: 'string', description: 'contact email' }, name: { type: 'string', description: 'full name (optional)' } }, required: ['email'] },
+  ticktick_create_task: { type: 'object', properties: { title: { type: 'string', description: 'task title' }, notes: { type: 'string', description: 'notes (optional)' } }, required: ['title'] },
+  spotify_create_playlist: { type: 'object', properties: { name: { type: 'string', description: 'playlist name (created private)' }, description: { type: 'string', description: 'description (optional)' } }, required: ['name'] },
   todoist_add_task: { type: 'object', properties: { content: { type: 'string', description: 'task text' }, due: { type: 'string', description: 'due date as the user said it, e.g. tomorrow' } }, required: ['content'] },
   telegram_send_message: { type: 'object', properties: { text: { type: 'string', description: 'message text' } }, required: ['text'] },
   discord_post_message: { type: 'object', properties: { text: { type: 'string', description: 'message text' } }, required: ['text'] }

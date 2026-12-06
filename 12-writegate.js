@@ -18,7 +18,7 @@ const TIER = {
   todoist_add_task: 1, raindrop_save_bookmark: 1, trello_create_card: 1, trello_move_card: 1, asana_create_task: 1, linear_create_issue: 1,
   clickup_create_task: 1, monday_create_item: 1, airtable_create_record: 1, gitlab_create_issue: 1, jira_create_issue: 1,
   dropbox_upload: 2, canva_create_design: 2, miro_create_board: 2, bitbucket_create_repo: 2, sentry_create_project: 2, vercel_create_project: 2,
-  brevo_create_contact: 1, toggl_start_timer: 1, bitly_shorten: 1, devtoaccount_create_draft: 1,
+  brevo_create_contact: 1, toggl_start_timer: 1, bitly_shorten: 1, devtoaccount_create_draft: 1, gtasks_create_task: 1, hubspot_create_contact: 1, ticktick_create_task: 1, spotify_create_playlist: 1,
   slack_post_message: 3, telegram_send_message: 3, discord_post_message: 3, notion_create_page: 3, // tier 3 is blocked by default
 };
 
