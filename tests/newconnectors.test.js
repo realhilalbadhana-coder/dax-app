@@ -22,6 +22,22 @@ const MOCKS = {
   'dev.to': '{"username":"mockdev","id":42,"url":"https://dev.to/mockdev/draft-42"}',
   'api.supabase.com': '[{"id":"p1","name":"MockSupa","status":"ACTIVE_HEALTHY","region":"eu-west-1"}]',
   'console.neon.tech': '{"projects":[{"id":"n1","name":"MockNeon","region_id":"aws-us-east-2","pg_version":16}]}',
+  'tasks.googleapis.com': '{"items":[{"id":"l1","title":"MockList","selfLink":"https://x"}],"id":"t1","title":"MockTaskTitle"}',
+  'people.googleapis.com': '{"connections":[{"names":[{"displayName":"Mock Person"}],"emailAddresses":[{"value":"p@mock.test"}]}],"totalPeople":1}',
+  'www.googleapis.com': '{"items":[{"id":"UC1","snippet":{"title":"MockChannel"},"statistics":{"subscriberCount":"5","videoCount":"2"}}]}',
+  'api.spotify.com': '{"display_name":"MockSpot","id":"pl1","items":[{"name":"MockPlaylist","tracks":{"total":3},"artists":[{"name":"A"}]}],"external_urls":{"spotify":"https://open.spotify.com/playlist/pl1"}}',
+  'api.zoom.us': '{"email":"mock@zoom.test","meetings":[{"topic":"MockMeeting","join_url":"https://zoom.us/j/1","start_time":"2026-12-07T10:00:00Z"}]}',
+  'api.box.com': '{"login":"mock@box.test","entries":[{"type":"folder","name":"MockFolder"}]}',
+  'api.calendly.com': '{"resource":{"name":"MockCal","uri":"https://api.calendly.com/users/U1","scheduling_url":"https://calendly.com/mock"},"collection":[{"name":"MockEvent","start_time":"2026-12-07T10:00:00Z","scheduling_url":"https://calendly.com/e"}]}',
+  'api.typeform.com': '{"total_items":1,"items":[{"title":"MockForm","last_updated_at":"2026-12-01T00:00:00Z"}]}',
+  'api.webflow.com': '{"sites":[{"displayName":"MockSite","shortName":"mocksite"}]}',
+  'login.mailchimp.com': '{"api_endpoint":"https://us1.api.mailchimp.com","accountname":"MockMC"}',
+  'us1.api.mailchimp.com': '{"lists":[{"name":"MockAudience","stats":{"member_count":4}}]}',
+  'api.hubapi.com': '{"id":"c1","results":[{"properties":{"email":"h@mock.test","firstname":"Mock"}}],"properties":{"email":"new@mock.test"}}',
+  'www.strava.com': '{"firstname":"Mock","lastname":"Runner"}',
+  'api.twitch.tv': '{"data":[{"id":"1","login":"mocktw","display_name":"MockTwitch","broadcaster_name":"Streamer"}]}',
+  'api.ticktick.com': '[{"id":"p1","name":"MockProj"}]',
+  'api.fitbit.com': '{"user":{"displayName":"MockFit"},"summary":{"steps":4321,"caloriesOut":2000,"veryActiveMinutes":10}}',
   'api.cloudflare.com': '{"success":true,"result":[{"id":"z1","name":"mockzone.test","status":"active","type":"A","content":"1.2.3.4"}]}',
 };
 const READS = [
@@ -31,8 +47,24 @@ const READS = [
   ['supabase', 'show my supabase projects', 'MockSupa', 'Supabase'],
   ['neon', 'show my neon projects', 'MockNeon', 'Neon'],
   ['cfapi', 'show my cloudflare token zones', 'mockzone.test', 'Cloudflare (API token)'],
+  ['gtasks', 'show my google tasks', 'MockList', 'Google Tasks'],
+  ['gcontacts', 'show my google contacts', 'Mock Person', 'Google Contacts'],
+  ['youtube', 'show my youtube channel', 'MockChannel', 'YouTube'],
+  ['spotify', 'what is on my spotify?', 'MockPlaylist', 'Spotify'],
+  ['zoom', 'what is on my zoom?', 'MockMeeting', 'Zoom'],
+  ['box', 'show my box files', 'MockFolder', 'Box'],
+  ['calendly', 'what is on my calendly?', 'MockEvent', 'Calendly'],
+  ['typeform', 'show my typeform forms', 'MockForm', 'Typeform'],
+  ['webflow', 'show my webflow sites', 'MockSite', 'Webflow'],
+  ['mailchimp', 'show my mailchimp audiences', 'MockAudience', 'Mailchimp'],
+  ['hubspot', 'show my hubspot contacts', 'h@mock.test', 'HubSpot'],
+  ['strava', 'show my strava activities', 'Mock Runner', 'Strava'],
+  ['twitch', 'who do I follow on twitch?', 'MockTwitch', 'Twitch'],
+  ['ticktick', 'what is on my ticktick?', 'MockProj', 'TickTick'],
+  ['fitbit', 'show my fitbit steps', '4321 steps', 'Fitbit'],
 ];
-const seedAll = dir => { const o = {}; for (const svc of [...READS.map(r => r[0]), 'devtoaccount']) o[sh(sid) + ':' + svc] = { t: enc(JSON.stringify({ u: null, access: 'fake-access-token-0123456789', label: svc })), at: Date.now() }; fs.writeFileSync(path.join(dir, 'conn_tokens.json'), JSON.stringify(o)); };
+const OAUTH = ['gtasks','gcontacts','youtube','spotify','zoom','box','calendly','typeform','webflow','mailchimp','hubspot','strava','twitch','ticktick','fitbit'];
+const seedAll = dir => { const o = {}; for (const svc of [...READS.map(r => r[0]), 'devtoaccount', ...OAUTH]) o[sh(sid) + ':' + svc] = { t: enc(JSON.stringify({ u: null, access: 'fake-access-token-0123456789', label: svc })), at: Date.now() }; fs.writeFileSync(path.join(dir, 'conn_tokens.json'), JSON.stringify(o)); };
 const READS_V2 = [['devtoaccount_read', 'devtoaccount']];
 const baseEnv = () => { const env = { TEST_OK_HOSTS: Object.keys(MOCKS).join(',') }; for (const [h, m] of Object.entries(MOCKS)) env[hostEnv(h)] = m; return env; };
 
@@ -64,15 +96,19 @@ test('new connectors: token connect validates against the provider and rejects a
   } finally { await S.stop(); }
 });
 
-const svcName = { devtoaccount_create_draft: 'dev.to account draft', brevo_create_contact: 'brevo', toggl_start_timer: 'toggl', bitly_shorten: 'bitly' };
+const svcName = { devtoaccount_create_draft: 'dev.to account draft', brevo_create_contact: 'brevo', toggl_start_timer: 'toggl', bitly_shorten: 'bitly', gtasks_create_task: 'google tasks', hubspot_create_contact: 'hubspot', ticktick_create_task: 'ticktick', spotify_create_playlist: 'spotify' };
 const W = [
   ['brevo', 'brevo_create_contact', { email: 'new@mock.test', name: 'New' }, 'Brevo contact added', 'api.brevo.com'],
   ['toggl', 'toggl_start_timer', { description: 'MockTimer' }, 'Toggl timer started', 'api.track.toggl.com'],
   ['bitly', 'bitly_shorten', { url: 'https://example.com/long' }, 'https://bit.ly/mock1', 'api-ssl.bitly.com'],
   ['devtoaccount', 'devtoaccount_create_draft', { title: 'My draft', text: 'hi' }, 'DRAFT created (not published)', 'dev.to'],
+  ['gtasks', 'gtasks_create_task', { title: 'MockTaskTitle' }, 'Google Tasks task added', 'tasks.googleapis.com'],
+  ['hubspot', 'hubspot_create_contact', { email: 'new@mock.test', name: 'New Person' }, 'HubSpot contact created', 'api.hubapi.com'],
+  ['ticktick', 'ticktick_create_task', { title: 'Tick it' }, 'TickTick task added', 'api.ticktick.com'],
+  ['spotify', 'spotify_create_playlist', { name: 'Mock mix' }, 'PRIVATE playlist created', 'api.spotify.com'],
 ];
 for (const mode of ['1']) test('new connector writes (v2, grants enforced): no grant -> refused; grant -> card; confirm executes once; revoke blocks confirm', LOCAL, async (t) => {
-  const S = await boot({ env: { ...baseEnv(), AGENT_V2: mode, DAX_WRITE_GRANTS: '1', AGENTKIT_GAP_MS: '0' }, preStart: seedAll }); try {
+  const S = await boot({ env: { ...baseEnv(), [hostEnv('api.ticktick.com')]: '{"id":"tk1","title":"x"}', AGENT_V2: mode, DAX_WRITE_GRANTS: '1', AGENTKIT_GAP_MS: '0' }, preStart: seedAll }); try {
     const hits = h => S.blocked().filter(x => x === 'OK:' + h).length;
     const ask = (a, args, say) => chat(S.base, { model: 'groq:openai/gpt-oss-120b', messages: [{ role: 'user', content: 'please do it in my ' + (svcName[a] || '') + ' @@step0=' + JSON.stringify([{ name: a, args }]) + ' @@say=' + say }] }, ck);
     const st0 = await get(S, '/api/akit/grants'); assert.equal(st0.j.enforced, true); assert.ok(W.every(([svc]) => st0.j.services.some(z => z.svc === svc && !z.blocked)), 'write services listed: ' + JSON.stringify(st0.j));
@@ -115,5 +151,19 @@ test('write grants are per user and opt-in: with enforcement off nothing changes
   } finally { await S.stop(); }
   const S2 = await boot({ env: { ...baseEnv(), AGENT_V2: '1' }, preStart: seedAll }); try {
     assert.equal((await get(S2, '/api/akit/grants')).j.enforced, false);
+  } finally { await S2.stop(); }
+});
+
+test('one-tap connectors: without client keys the connect start is refused (no fake Connect); with keys it redirects to the provider with the right callback', LOCAL, async () => {
+  const S = await boot({ env: { ...baseEnv(), AGENT_V2: '1' } }); try {
+    const st = await get(S, '/api/conn/status');
+    for (const k of OAUTH) assert.equal(st.j[k] && st.j[k].configured, false, k + ' is not configured without keys');
+    const r = await fetch(S.base + '/auth/spotify/start', { headers: ck, redirect: 'manual' }); assert.equal(r.status, 302); assert.ok(/conn=unavailable/.test(r.headers.get('location')), 'refused: ' + r.headers.get('location'));
+  } finally { await S.stop(); }
+  const S2 = await boot({ env: { ...baseEnv(), AGENT_V2: '1', SPOTIFY_CLIENT_ID: 'cid123', SPOTIFY_CLIENT_SECRET: 'sec123', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsec' } }); try {
+    const r = await fetch(S2.base + '/auth/spotify/start', { headers: ck, redirect: 'manual' }); const loc = r.headers.get('location') || '';
+    assert.ok(loc.startsWith('https://accounts.spotify.com/authorize?') && /client_id=cid123/.test(loc) && /redirect_uri=.*%2Fauth%2Fspotify%2Fcallback/.test(loc) && /state=/.test(loc), loc);
+    const g = await fetch(S2.base + '/auth/gtasks/start', { headers: ck, redirect: 'manual' }); const gl = g.headers.get('location') || '';
+    assert.ok(gl.startsWith('https://accounts.google.com/') && /tasks/.test(decodeURIComponent(gl)) && /auth%2Fgoogle%2Fcallback/.test(gl), gl);
   } finally { await S2.stop(); }
 });
