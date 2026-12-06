@@ -98,7 +98,7 @@ async function notifFeed(uid, v) {
       const tp = await profOf(t); if (!tp || !tp.handle) continue; const f = await getFl(uid, t); if (f.muted) continue;
       const lid = ((await rc(['ZRANGE', 'dmz:' + ck4, '-1', '-1'])) || [])[0]; let lm = null; if (lid) { try { const lv = await rc(['HGET', 'dmh:' + ck4, lid]); lm = lv ? JSON.parse(lv) : null } catch { } }
       if (lm && f.cleared && lm.ts <= f.cleared) continue;
-      items.push({ id: 'dm:' + tp.handle + ':' + (lm ? lm.ts : 0), type: 'message', username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), count: n, ts: lm ? lm.ts : 0, text: lm ? String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : ''))).slice(0, 80) : '' }); nmsg += n;
+      items.push({ id: 'dm:' + tp.handle + ':' + (lm ? lm.ts : 0), type: 'message', username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), count: n, ts: lm ? lm.ts : 0, text: lm ? (lm.del ? (lm.from === uid ? 'You deleted this message' : 'This message was deleted') : String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : '')))).slice(0, 80) : '' }); nmsg += n;
     }
     const ment = (await rc(['LRANGE', 'snm:' + uid, '0', '19'])) || [];
     for (const raw of ment) { try { const m = JSON.parse(raw); if (!m.ts || Date.now() - m.ts > 86400000) continue; const tp = await profOf(m.f); if (!tp || !tp.handle) continue; if (!(await rc(['EXISTS', 'story:' + m.s]))) continue; items.push({ id: 'sm:' + m.s + ':' + m.f, type: 'story_mention', username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), storyId: m.s, ts: m.ts, text: (tp.name || tp.handle) + ' mentioned you in their story' }) } catch { } }
@@ -631,7 +631,7 @@ async function handle(req, res, body) {
         for (let i = 0; i < pre.length; i++) {
           const p = pre[i]; let lm = null; try { lm = s2[i] ? JSON.parse(s2[i]) : null } catch { } if (!lm) continue;
           if (p.f.cleared && lm.ts <= p.f.cleared) continue;
-          rows.push({ username: p.tp.handle, name: p.tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(p.tp.handle) + '&v=' + (p.tp.updated || 0), lastTs: lm.ts, lastMe: lm.from === uid, lastText: String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : ''))).slice(0, 80), unread: p.n > 0 ? p.n : (p.f.markedUnread ? 1 : 0), markedUnread: !!p.f.markedUnread, archived: !!p.f.archived, muted: !!p.f.muted, flagged: !!p.f.flagged });
+          rows.push({ username: p.tp.handle, name: p.tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(p.tp.handle) + '&v=' + (p.tp.updated || 0), lastTs: lm.ts, lastMe: lm.from === uid, lastText: (lm.del ? (lm.from === uid ? 'You deleted this message' : 'This message was deleted') : String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : '')))).slice(0, 80), unread: p.n > 0 ? p.n : (p.f.markedUnread ? 1 : 0), markedUnread: !!p.f.markedUnread, archived: !!p.f.archived, muted: !!p.f.muted, flagged: !!p.f.flagged });
         }
       } else {
       for (const t of cons) {
@@ -640,7 +640,7 @@ async function handle(req, res, body) {
         let lm = null; try { const lv = await rc(['HGET', 'dmh:' + ck2, lid]); lm = lv ? JSON.parse(lv) : null } catch { } if (!lm) continue;
         const f = await getFl(uid, t); if (f.cleared && lm.ts <= f.cleared) continue;
         const n = +(await rc(['GET', 'dmu:' + uid + ':' + ck2])) || 0;
-        rows.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), lastTs: lm.ts, lastMe: lm.from === uid, lastText: String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : ''))).slice(0, 80), unread: n > 0 ? n : (f.markedUnread ? 1 : 0), markedUnread: !!f.markedUnread, archived: !!f.archived, muted: !!f.muted, flagged: !!f.flagged });
+        rows.push({ username: tp.handle, name: tp.name, dp: '/api/social/dp?u=' + encodeURIComponent(tp.handle) + '&v=' + (tp.updated || 0), lastTs: lm.ts, lastMe: lm.from === uid, lastText: (lm.del ? (lm.from === uid ? 'You deleted this message' : 'This message was deleted') : String(lm.t || (lm.img ? 'Photo' : (lm.aud ? 'Voice note' : '')))).slice(0, 80), unread: n > 0 ? n : (f.markedUnread ? 1 : 0), markedUnread: !!f.markedUnread, archived: !!f.archived, muted: !!f.muted, flagged: !!f.flagged });
       }
       }
       rows.sort((a, b) => b.lastTs - a.lastTs);
@@ -669,7 +669,10 @@ async function handle(req, res, body) {
     else { if (await blockedPair(uid, tid)) return J(res, 403, { error: 'blocked' }); if (!(await isMember('scon:' + uid, tid)) || !(await isMember('scon:' + tid, uid))) return J(res, 403, { error: 'You can only message accepted friends' }) }
     const ck = dmKey(uid, tid), H = 'dmh:' + ck, Z = 'dmz:' + ck, V = 'dmv:' + ck;
     const readAll = async () => { const ids = (await rc(['ZRANGE', Z, '-200', '-1'])) || []; if (!ids.length) return []; const vals = await rc(['HMGET', H].concat(ids)); const o = []; (vals || []).forEach(v => { try { if (v) o.push(JSON.parse(v)) } catch { } }); return o };
-    const pub = m => ({ id: m.id, me: m.from === uid, t: m.t, ts: m.ts, re: m.re || null, rx: Object.keys(m.rx || {}).map(k => ({ me: k === uid, e: m.rx[k] })), pin: !!m.pin, fw: !!m.fw, img: !!m.img, aud: !!m.aud, story: m.sref || null });
+    let RC = {}; try { const rv0 = tid ? await rc(['HGET', 'dmr:' + ck, tid]) : null; RC = rv0 ? JSON.parse(rv0) : {} } catch { RC = {} } // what the OTHER person has received/seen: {d: delivered up to ts, s: seen up to ts}
+    const stOf = m => m.from === uid ? ((RC.s || 0) >= m.ts ? 'seen' : ((RC.d || 0) >= m.ts || (RC.s || 0) >= m.ts ? 'delivered' : 'sent')) : undefined;
+    const bumpRc = async (field, upto) => { const who = uid; let cur = {}; try { const x = await rc(['HGET', 'dmr:' + ck, who]); cur = x ? JSON.parse(x) : {} } catch { } if ((cur[field] || 0) >= upto) return false; const now = Date.now(); cur[field] = Math.max(now, upto); if (field === 's') cur.d = Math.max(cur.d || 0, cur.s); await rc(['HSET', 'dmr:' + ck, who, JSON.stringify(cur)]); await rc(['INCR', V]); return true };
+    const pub = m => m.del ? ({ id: m.id, me: m.from === uid, t: '', ts: m.ts, re: null, rx: [], pin: false, fw: false, img: false, aud: false, story: null, deleted: true, placeholder: m.from === uid ? 'You deleted this message' : 'This message was deleted' }) : ({ id: m.id, me: m.from === uid, t: m.t, status: stOf(m), ts: m.ts, re: m.re || null, rx: Object.keys(m.rx || {}).map(k => ({ me: k === uid, e: m.rx[k] })), pin: !!m.pin, fw: !!m.fw, img: !!m.img, aud: !!m.aud, story: m.sref || null });
     if (u === '/api/social/dm/convo' && req.method === 'POST') { // per-user conversation actions; nothing here changes what the other person sees
       const act = String(j.action || ''); const f = await getFl(uid, tid);
       if (act === 'archive') f.archived = 1; else if (act === 'unarchive') delete f.archived; else if (act === 'mute') f.muted = 1; else if (act === 'unmute') delete f.muted;
@@ -684,7 +687,7 @@ async function handle(req, res, body) {
       const wait = Math.min(25, Math.max(0, +(url.searchParams.get('wait')) || 0)); // long-poll: hold the request until the version changes (max 25s)
       if (cv && String(v) === cv && wait > 0) { const t0 = Date.now(); while (Date.now() - t0 < wait * 1000) { await new Promise(r => setTimeout(r, 1000)); v = +(await rc(['GET', V])) || 0; if (String(v) !== cv) break } }
       if (cv && String(v) === cv) return J(res, 200, { same: 1, v: v }); // unchanged: cheap version polls, no message read
-      await rc(['SET', 'dmu:' + uid + ':' + ck, '0']); await rc(['SREM', 'dmun:' + uid, tid]); const mf = await getFl(uid, tid); if (mf.markedUnread) { delete mf.markedUnread; await setFl(uid, tid, mf) } return J(res, 200, { v: v, messages: (await readAll()).filter(m => !mf.cleared || m.ts > mf.cleared).map(pub) });
+      await rc(['SET', 'dmu:' + uid + ':' + ck, '0']); await rc(['SREM', 'dmun:' + uid, tid]); const mf = await getFl(uid, tid); if (mf.markedUnread) { delete mf.markedUnread; await setFl(uid, tid, mf) } const all0 = (await readAll()).filter(m => !mf.cleared || m.ts > mf.cleared); const newestIn = all0.reduce((a, m) => m.from !== uid ? Math.max(a, m.ts) : a, 0); if (newestIn && await bumpRc('s', newestIn)) v = +(await rc(['GET', V])) || v; return J(res, 200, { v: v, messages: all0.map(pub) });
     }
     if (u === '/api/social/dm/send' && req.method === 'POST') {
       if (await limit('rl:dm:' + uid, 60, 60)) return J(res, 429, { error: 'You are sending too fast. Wait a moment.' });
@@ -713,16 +716,38 @@ async function handle(req, res, body) {
       const mm = d && /^data:(audio\/(?:mp4|m4a|aac|webm|ogg|mpeg));base64,([A-Za-z0-9+/=]+)$/.exec(d); if (!mm) { res.writeHead(404); return res.end() }
       res.writeHead(200, { 'content-type': mm[1], 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' }); return res.end(Buffer.from(mm[2], 'base64'));
     }
+    if (u === '/api/social/dm/delivered' && req.method === 'POST') { // the app tells the server a friend's messages reached this device (call on push receipt or inbox refresh)
+      const all1 = await readAll(); const newestIn = all1.reduce((a, m) => m.from !== uid ? Math.max(a, m.ts) : a, 0); const ch = newestIn ? await bumpRc('d', newestIn) : false; return J(res, 200, { ok: true, changed: !!ch });
+    }
+    if (u === '/api/social/dm/forward' && req.method === 'POST') { // {username: target friend, from: friend whose chat holds the message, id}: copies text, photo or voice note by message id
+      if (await limit('rl:dm:' + uid, 60, 60)) return J(res, 429, { error: 'You are sending too fast. Wait a moment.' });
+      const sid = await uidOfHandle(j.from); if (!sid) return J(res, 404, { error: 'Source chat not found' });
+      const sck = dmKey(uid, sid); const sv = await rc(['HGET', 'dmh:' + sck, String(j.id || '')]); let sm = null; try { sm = sv ? JSON.parse(sv) : null } catch { }
+      const sfl = await getFl(uid, sid); if (!sm || sm.del || (sfl.cleared && sm.ts <= sfl.cleared)) return J(res, 404, { error: 'Message not found' });
+      if (sm.img && (await limit('rl:dmimg:' + uid, 20, 3600))) return J(res, 429, { error: 'You can send up to 20 photos per hour' });
+      if (sm.aud && (await limit('rl:dmaud:' + uid, 20, 3600))) return J(res, 429, { error: 'You can send up to 20 voice notes per hour' });
+      const nid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); const nm = { id: nid, from: uid, t: String(sm.t || ''), ts: Date.now(), fw: 1 };
+      if (sm.img) { const d = await rc(['GET', 'dmi:' + sck + ':' + sm.id]); if (!d) return J(res, 410, { error: 'That photo is no longer available' }); nm.img = 1; await rc(['SET', 'dmi:' + ck + ':' + nid, d]); await rc(['EXPIRE', 'dmi:' + ck + ':' + nid, '2592000']) }
+      if (sm.aud) { const d = await rc(['GET', 'dma:' + sck + ':' + sm.id]); if (!d) return J(res, 410, { error: 'That voice note is no longer available' }); nm.aud = 1; await rc(['SET', 'dma:' + ck + ':' + nid, d]); await rc(['EXPIRE', 'dma:' + ck + ':' + nid, '2592000']) }
+      if (!nm.t && !nm.img && !nm.aud) return J(res, 400, { error: 'Nothing to forward' });
+      const wr2 = [['HSET', H, nid, JSON.stringify(nm)], ['ZADD', Z, String(nm.ts), nid], ['INCR', 'dmu:' + tid + ':' + ck], ['SADD', 'dmun:' + tid, uid], ['INCR', V]];
+      if (rp) await rp(wr2); else for (const c of wr2) await rc(c);
+      try { for (const [a, b] of [[tid, uid], [uid, tid]]) { const ff = await getFl(a, b); if (ff.archived && (a === uid || !ff.muted)) { delete ff.archived; await setFl(a, b, ff) } } } catch { }
+      return J(res, 200, { message: pub(nm) });
+    }
     const idv = String(j.id || ''); const rv = idv ? await rc(['HGET', H, idv]) : null; let m = null; try { m = rv ? JSON.parse(rv) : null } catch { }
     if (!m) return J(res, 404, { error: 'Message not found' });
+    if (m.del && u !== '/api/social/dm/unsend') return J(res, 409, { error: 'This message was deleted' });
     if (u === '/api/social/dm/react' && req.method === 'POST') {
       const e = String(j.emoji || '').slice(0, 8); m.rx = m.rx || {}; if (!e || m.rx[uid] === e) delete m.rx[uid]; else m.rx[uid] = e;
       await rc(['HSET', H, m.id, JSON.stringify(m)]); await rc(['INCR', V]); return J(res, 200, { message: pub(m) });
     }
     if (u === '/api/social/dm/pin' && req.method === 'POST') { m.pin = !m.pin; await rc(['HSET', H, m.id, JSON.stringify(m)]); await rc(['INCR', V]); return J(res, 200, { message: pub(m) }) }
-    if (u === '/api/social/dm/unsend' && req.method === 'POST') { // hard delete from the server, own messages only
+    if (u === '/api/social/dm/unsend' && req.method === 'POST') { // own messages only: the content and media are erased from the server, a tombstone stays so both chats show "deleted"
       if (m.from !== uid) return J(res, 403, { error: 'You can only unsend your own messages' });
-      await rc(['HDEL', H, m.id]); await rc(['ZREM', Z, m.id]); await rc(['DEL', 'dmi:' + ck + ':' + m.id]); await rc(['DEL', 'dma:' + ck + ':' + m.id]); await rc(['INCR', V]); return J(res, 200, { ok: true });
+      if (m.del) return J(res, 200, { ok: true, message: pub(m) });
+      await rc(['DEL', 'dmi:' + ck + ':' + m.id]); await rc(['DEL', 'dma:' + ck + ':' + m.id]);
+      const tomb = { id: m.id, from: m.from, ts: m.ts, del: Date.now() }; await rc(['HSET', H, m.id, JSON.stringify(tomb)]); await rc(['INCR', V]); return J(res, 200, { ok: true, message: pub(tomb) });
     }
     return J(res, 404, { error: 'not found' });
   }
