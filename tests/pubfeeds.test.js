@@ -17,8 +17,16 @@ test('pubFeedSearch: matches the query, returns publisher URLs with image, cache
  const none=await W.pubFeedSearch('quantum entanglement photosynthesis',{news:true},{fetch,pfMaxFeeds:3});assert.equal(none.list.length,0);
 });
 test('search: PUB_FEEDS off adds nothing; on adds direct news items and drops google redirects',async()=>{
- const fetch=async()=>({ok:true,status:200,text:async()=>RSS});
+ const fetch=async u=>({ok:true,status:200,text:async()=>/thehindu\.com\/news\/national/.test(String(u))?RSS:'<rss><channel></channel></rss>'});
  const fb=async()=>[{kind:'news',title:'RBI repo rate hike explained',url:'https://news.google.com/rss/articles/CBMabc',snippet:'repo rate',source:'x',rank:1}];
  const off=await W.search('RBI repo rate latest news',{env:{},read:false,fallbacks:[fb],fetch});assert.ok(off.some(x=>/news\.google/.test(x.url)));
  const on=await W.search('RBI repo rate latest news',{env:{PUB_FEEDS:'1'},read:false,fallbacks:[fb],fetch});assert.ok(on.some(x=>x.url==='https://pub.example.com/a/1'&&x.img));
+});
+
+test('matcher: rare-entity idf match, Hindi tokens, dedupe and per-source cap',async()=>{
+ const mk=(n,src,t)=>`<item><title>${t}</title><link>https://${src}.example.com/${n}</link><description>${t}</description><pubDate>Mon, 07 Dec 2026 10:00:00 GMT</pubDate></item>`;
+ const A='<rss><channel>'+[1,2,3,4,5].map(n=>mk(n,'a','Starship flight test launch '+n)).join('')+mk(9,'a','Cricket score update India')+mk(10,'a','कश्मीर में बर्फबारी')+'</channel></rss>';
+ const fetch=async u=>({ok:true,status:200,text:async()=>/thehindu\.com\/news\/national/.test(String(u))?A:'<rss><channel></channel></rss>'});
+ const r=await W.pubFeedSearch('Starship launch latest',{},{fetch,force:true});assert.ok(r.list.length>=1&&r.list.length<=3);assert.ok(r.list.every(x=>/Starship/.test(x.title)));
+ const h=await W.pubFeedSearch('कश्मीर बर्फबारी',{},{fetch,force:true});assert.ok(h.list.length===1);
 });

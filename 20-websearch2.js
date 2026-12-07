@@ -189,6 +189,14 @@ function pageMeta(html, base) {
   return { img, site: (m['og:site_name'] || '').slice(0, 60), date: dd, title: (m['og:title'] || '').slice(0, 160) };
 }
 
+// Thumbnails for results beyond the ones readTop opens: fetch the page head and read og:image (and site/date). Short budget; failures are ignored.
+async function fillImages(items, deps) {
+  deps = deps || {}; const ms = deps.imgBudgetMs || 2500;
+  const todo = items.filter(r => !r.img && !r.page && r.kind !== 'wiki' && !/(^|\.)news\.google\.com$/.test(hostOf(r.url))).slice(0, deps.imgMax || 5);
+  await Promise.race([new Promise(r => setTimeout(r, ms)), Promise.all(todo.map(async r => {
+    try { const got = await fetchHtml(r.url, Object.assign({}, deps, { pageTimeoutMs: ms })); if (!got) return; const mt = pageMeta(got.html, got.url); if (mt.img && !r.img) r.img = mt.img; if (mt.site && !r.site) r.site = mt.site; if (mt.date && !r.pubDate) r.pubDate = mt.date; if (mt.title && !r.pageTitle) r.pageTitle = mt.title; } catch {}
+  }))]);
+}
 async function readTop(items, n, deps) {
   deps = deps || {};
   const deadline = Date.now() + (deps.readBudgetMs || 3500); // total reading budget: slow pages are dropped, never block the answer
@@ -256,7 +264,14 @@ const PF = [
   ['BBC News', 'http://feeds.bbci.co.uk/news/world/rss.xml', 'world'], ['BBC Business', 'http://feeds.bbci.co.uk/news/business/rss.xml', 'world biz'], ['BBC Technology', 'http://feeds.bbci.co.uk/news/technology/rss.xml', 'tech'],
   ['Al Jazeera', 'https://www.aljazeera.com/xml/rss/all.xml', 'world'], ['NPR', 'https://feeds.npr.org/1001/rss.xml', 'world'], ['DW', 'https://rss.dw.com/rdf/rss-en-all', 'world'], ['Sky News', 'https://feeds.skynews.com/feeds/rss/world.xml', 'world'], ['CNBC', 'https://www.cnbc.com/id/100003114/device/rss/rss.html', 'world biz'],
   ['TechCrunch', 'https://techcrunch.com/feed/', 'tech'], ['The Verge', 'https://www.theverge.com/rss/index.xml', 'tech'], ['Ars Technica', 'https://feeds.arstechnica.com/arstechnica/index', 'tech'], ['Wired', 'https://www.wired.com/feed/rss', 'tech'],
-  ['Space.com', 'https://www.space.com/feeds/all', 'space tech'], ['ESPNcricinfo', 'https://www.espncricinfo.com/rss/content/story/feeds/0.xml', 'sport']
+  ['Space.com', 'https://www.space.com/feeds/all', 'space tech'], ['ESPNcricinfo', 'https://www.espncricinfo.com/rss/content/story/feeds/0.xml', 'sport'],
+  ['BBC Hindi', 'https://feeds.bbci.co.uk/hindi/rss.xml', 'hi'], ['NDTV Hindi', 'https://feeds.feedburner.com/ndtvkhabar-latest', 'hi'], ['Aaj Tak', 'https://www.aajtak.in/rssfeeds/?id=home', 'hi'], ['Dainik Bhaskar', 'https://www.bhaskar.com/rss-v1--category-1061.xml', 'hi'],
+  ['BBC Sport', 'https://feeds.bbci.co.uk/sport/rss.xml', 'sport'], ['BBC Cricket', 'https://feeds.bbci.co.uk/sport/cricket/rss.xml', 'sport'], ['HT Cricket', 'https://www.hindustantimes.com/feeds/rss/cricket/rssfeed.xml', 'sport'], ['TOI Cricket', 'https://timesofindia.indiatimes.com/rssfeeds/4719161.cms', 'sport'],
+  ['Indian Express Sports', 'https://indianexpress.com/section/sports/feed/', 'sport'], ['NDTV Sports', 'https://feeds.feedburner.com/ndtvsports-latest', 'sport'], ['The Hindu Sport', 'https://www.thehindu.com/sport/feeder/default.rss', 'sport'], ['Sky Sports', 'https://www.skysports.com/rss/12040', 'sport'],
+  ['The Hindu Sci-Tech', 'https://www.thehindu.com/sci-tech/feeder/default.rss', 'tech'], ['The Hindu World', 'https://www.thehindu.com/news/international/feeder/default.rss', 'world'], ['Engadget', 'https://www.engadget.com/rss.xml', 'tech'], ['Gadgets 360', 'https://www.gadgets360.com/rss/news', 'tech'],
+  ['SpaceNews', 'https://spacenews.com/feed/', 'space'], ['NASA', 'https://www.nasa.gov/feed/', 'space'], ['Phys.org', 'https://phys.org/rss-feed/', 'tech'], ['Wired', 'https://www.wired.com/feed/rss', 'tech'], ['Mint Technology', 'https://www.livemint.com/rss/technology', 'tech'], ['Inc42', 'https://inc42.com/feed/', 'biz'],
+  ['HT World', 'https://www.hindustantimes.com/feeds/rss/world-news/rssfeed.xml', 'world'], ['CNN', 'http://rss.cnn.com/rss/edition.rss', 'world'], ['NYT World', 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml', 'world'], ['MarketWatch', 'https://feeds.marketwatch.com/marketwatch/topstories/', 'biz'], ['ET Markets', 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms', 'biz'],
+  ['Dawn', 'https://www.dawn.com/feeds/home', 'world'], ['Greater Kashmir', 'https://www.greaterkashmir.com/feed', 'in'], ['Kashmir Observer', 'https://kashmirobserver.net/feed/', 'in']
 ];
 const PF_CACHE = new Map(); // url -> { t, items }
 const PF_TTL = 8 * 60 * 1000;
@@ -284,24 +299,26 @@ async function pfLoad(feed, deps) {
     const items = parseFeed((await r.text()).slice(0, 900000), feed[0]); PF_CACHE.set(feed[1], { t: Date.now(), items }); return { items, status: 200, ms: Date.now() - t0 };
   } catch (e) { return { items: c ? c.items : [], status: 0, err: /abort|timeout/i.test(String(e && e.name) + String(e && e.message)) ? 'timeout' : 'error', ms: Date.now() - t0 }; }
 }
-function pfPick(q, intent) {
-  const s = ' ' + q.toLowerCase() + ' '; const want = new Set(['in', 'world']);
-  if (/\b(tech|ai|gpu|chip|iphone|android|openai|google|apple|software|startup|cyber|nvidia|gemini|chatgpt)\b/.test(s)) want.add('tech');
-  if (/\b(rbi|repo|sensex|nifty|stock|stocks|market|markets|gdp|inflation|rupee|economy|budget|bank|loan|ipo|gold|bitcoin|crypto|oil)\b/.test(s)) want.add('biz');
-  if (/\b(cricket|ipl|match|score|t20|odi|test|bcci|kohli|rohit)\b/.test(s)) want.add('sport');
-  if (/\b(space|nasa|isro|spacex|starship|rocket|moon|mars|satellite|launch)\b/.test(s)) { want.add('space'); want.add('tech'); }
-  return PF.filter(f => f[2].split(' ').some(t => want.has(t)));
-}
+function pfPick() { return PF; } // all feeds: they are cached and warmed, and the idf match below decides relevance
+const pfStem = w => w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w;
 async function pubFeedSearch(q, intent, deps) {
-  deps = deps || {}; const GENP = new Set('latest news today week this best update updates live breaking about what when where who how the a an of in on to for is are was were and or with from by new now aaj abhi official announcement announced result results report reports headline headlines january february march april may june july august september october november december'.split(' '));
-  const kw = [...new Set(tokens(q).filter(w => !GENP.has(w) && w.length > 1 && !/^(19|20)\d\d$/.test(w)))]; const stats = { feeds: 0, ok: 0, cached: 0, items: 0, matched: 0 }; if (!kw.length) return { list: [], stats };
-  const feeds = pfPick(q, intent).slice(0, deps.pfMaxFeeds || 16); stats.feeds = feeds.length;
+  deps = deps || {}; const GENP = new Set('latest news today week this best update updates live breaking about what when where who how the a an of in on to for is are was were and or with from by new now aaj abhi official announcement announced result results report reports headline headlines january february march april may june july august september october november december vs versus score match watch video photos live'.split(' '));
+  const kw = [...new Set(tokens(q).filter(w => !GENP.has(w) && w.length > 1 && !/^(19|20)\d\d$/.test(w)).map(pfStem))]; const stats = { feeds: 0, ok: 0, cached: 0, items: 0, matched: 0 }; if (!kw.length) return { list: [], stats };
+  const feeds = pfPick(q, intent).slice(0, deps.pfMaxFeeds || 80); stats.feeds = feeds.length;
   const res = await Promise.all(feeds.map(f => pfLoad(f, deps)));
   const all = []; res.forEach((r, i) => { if (r.status === 200) stats.ok++; if (r.cached) stats.cached++; stats.items += r.items.length; r.items.forEach(it => all.push(Object.assign({ surl: '' }, it))); });
-  const need = kw.length <= 2 ? kw.length : Math.ceil(kw.length * 0.6); const scored = [];
-  for (const it of all) { const tt = new Set(tokens(it.title)), dd = new Set(tokens(it.snippet)); let hit = 0, w = 0; for (const k of kw) { if (tt.has(k)) { hit++; w += 2; } else if (dd.has(k)) { hit++; w += 1; } } if (hit >= need) scored.push({ it, w, ts: Date.parse(it.date) || 0 }); }
-  scored.sort((a, b) => b.w - a.w || b.ts - a.ts); stats.matched = scored.length;
-  const list = scored.slice(0, 8).map((x, i) => Object.assign({ kind: 'news', engines: ['pubfeed'], rank: i + 1, via: 'pubfeed' }, x.it));
+  const N = all.length || 1; const docs = all.map(it => ({ it, tt: new Set(tokens(it.title).map(pfStem)), dd: new Set(tokens(it.snippet).map(pfStem)) }));
+  const idf = {}; let total = 0; const rare = new Set();
+  for (const k of kw) { let df = 0; for (const d of docs) if (d.tt.has(k) || d.dd.has(k)) df++; if (df) { idf[k] = Math.log(1 + N / df); total += idf[k]; if (df <= Math.max(10, N * 0.02)) rare.add(k); } }
+  if (!total) return { list: [], stats };
+  const need = Object.keys(idf).length <= 2 ? 1 : 0.55; const now = Date.now(); const scored = [];
+  for (const d of docs) { let m = 0, w = 0, hasRare = false; for (const k in idf) { const inT = d.tt.has(k), inD = d.dd.has(k); if (inT || inD) { m += idf[k]; w += idf[k] * (inT ? 1.6 : 1); if (rare.has(k)) hasRare = true; } }
+    if (!hasRare || m / total < need) continue; const ts = Date.parse(d.it.date) || 0; const ageH = ts ? Math.max(0, (now - ts) / 3600000) : 240; const sc = w / total + 0.35 * Math.exp(-ageH / 48) + (d.it.img ? 0.05 : 0);
+    scored.push({ it: d.it, sc, ts }); }
+  scored.sort((a, b) => b.sc - a.sc); stats.matched = scored.length;
+  const per = {}, picked = [], seenT = new Set();
+  for (const x of scored) { const tk = x.it.title.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, ' ').trim().slice(0, 60); if (seenT.has(tk)) continue; per[x.it.source] = (per[x.it.source] || 0) + 1; if (per[x.it.source] > 3) continue; seenT.add(tk); picked.push(x); if (picked.length >= 8) break; }
+  const list = picked.map((x, i) => Object.assign({ kind: 'news', engines: ['pubfeed'], rank: i + 1, via: 'pubfeed' }, x.it));
   return { list, stats };
 }
 async function pubFeedProbe(deps) { const out = []; await Promise.all(PF.map(async f => { const r = await pfLoad(f, Object.assign({}, deps, { pfTimeoutMs: 6000 })); out.push({ feed: f[0], status: r.status, items: r.items.length, img: r.items.filter(x => x.img).length, ms: r.ms || 0, err: r.err || '' }); })); return out.sort((a, b) => a.feed.localeCompare(b.feed)); }
@@ -340,7 +357,7 @@ async function search(q, deps) {
   let items = fuse(lists2, q, intent);
   items = items.slice(0, +env.SEARCH_V2_MAX || 10);
   const gn = {}; if (env.GNEWS_DECODE === '1' && deps.decode !== false) items = await decodeItems(items, deps, gn);
-  if (deps.read !== false) await readTop(items, +env.SEARCH_V2_READ || 3, deps);
+  if (deps.read !== false) { const nR = +env.SEARCH_V2_READ || 3; await Promise.all([readTop(items, nR, deps), env.PUB_FEEDS === '1' && deps.images !== false ? fillImages(items.slice(nR), deps) : null]); }
   items.meta = { ms: Date.now() - t0, queries, intent, searxng: searxOk, lists: lists.length };
   module.exports.last = { at: new Date().toISOString(), ms: items.meta.ms, searxng: searxOk, lists: lists.length, results: items.length, read: items.filter(x => x.page).length, gn: gn.tried ? gn : undefined, pf: pf || undefined, pf_used: pfN, imgs: items.filter(x => x.img).length, domains: [...new Set(items.map(x => hostOf(x.url)))].slice(0, 8) };
   return items;
