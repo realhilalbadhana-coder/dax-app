@@ -550,3 +550,15 @@ a.cp.wk{outline:1px dashed var(--mut);outline-offset:-1px}
 @keyframes alsh{from{background-position:120% 0}to{background-position:-120% 0}}
 .alx{margin:6px 0 0 24px;padding:0;background:none;border:0}
 .alx .st{padding:3px 0}
+
+/* rich images (flag: IMAGES_RICH=0 on the server, or localStorage dax.imgs=0) */
+.rimgs{margin:10px 0;display:grid;gap:8px}
+.rimgs .ri{position:relative;display:block;overflow:hidden;border-radius:14px;background:#541D2B14;text-decoration:none;color:inherit}
+.rimgs img{display:block;width:100%;height:100%;object-fit:cover}
+.rimgs .rs{display:block;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+.rimgs .rs b{font-size:11.5px;font-weight:600;color:var(--mut)}
+.rimgs .rs em{display:block;font-style:normal;font-size:13.5px;color:var(--tx);margin-top:2px;line-height:1.3}
+.rimgs.gallery{grid-template-columns:1fr 1fr}.rimgs.gallery .ri{aspect-ratio:4/3}.rimgs.gallery .rs{position:absolute;left:0;right:0;bottom:0;padding:18px 8px 6px;background:linear-gradient(transparent,#541D2Bcc)}.rimgs.gallery .rs b{color:#F2EDE5}
+.rimgs.hero{grid-template-columns:1fr}.rimgs.hero .ri{aspect-ratio:16/9}.rimgs.hero .rs{position:absolute;left:0;right:0;bottom:0;padding:22px 10px 8px;background:linear-gradient(transparent,#541D2Bcc)}.rimgs.hero .rs b,.rimgs.hero .rs em{color:#F2EDE5}
+.rimgs.cards{grid-template-columns:1fr}.rimgs.cards .ri{display:flex;gap:10px;align-items:center;border-radius:14px;padding:6px;background:var(--s1)}.rimgs.cards img{width:72px;height:72px;flex:none;border-radius:10px}
+.rimgs.carousel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;padding-bottom:4px}.rimgs.carousel .ri{flex:0 0 72%;scroll-snap-align:start;aspect-ratio:4/3}.rimgs.carousel .rs{position:absolute;left:0;right:0;bottom:0;padding:18px 8px 6px;background:linear-gradient(transparent,#541D2Bcc)}.rimgs.carousel .rs b,.rimgs.carousel .rs em{color:#F2EDE5}
