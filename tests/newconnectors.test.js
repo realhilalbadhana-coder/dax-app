@@ -29,6 +29,8 @@ const MOCKS = {
   'api.zoom.us': '{"email":"mock@zoom.test","meetings":[{"topic":"MockMeeting","join_url":"https://zoom.us/j/1","start_time":"2026-12-07T10:00:00Z"}]}',
   'api.box.com': '{"login":"mock@box.test","entries":[{"type":"folder","name":"MockFolder"}]}',
   'api.calendly.com': '{"resource":{"name":"MockCal","uri":"https://api.calendly.com/users/U1","scheduling_url":"https://calendly.com/mock"},"collection":[{"name":"MockEvent","start_time":"2026-12-07T10:00:00Z","scheduling_url":"https://calendly.com/e"}]}',
+  'public-api.wordpress.com': '{"username":"mockwp","display_name":"MockWpUser","sites":[{"ID":7,"name":"MockWpSite","URL":"https://mock.wordpress.com"}],"posts":[{"title":"MockWpPost","URL":"https://mock.wordpress.com/p","status":"publish"}]}',
+  'blog.mock.test': '{"id":1,"name":"MockSelfHosted","roles":["administrator"],"title":{"rendered":"MockSelfPost"},"link":"https://blog.mock.test/p","status":"publish"}',
   'api.typeform.com': '{"total_items":1,"items":[{"title":"MockForm","last_updated_at":"2026-12-01T00:00:00Z"}]}',
   'api.webflow.com': '{"sites":[{"displayName":"MockSite","shortName":"mocksite"}]}',
   'login.mailchimp.com': '{"api_endpoint":"https://us1.api.mailchimp.com","accountname":"MockMC"}',
@@ -55,6 +57,7 @@ const READS = [
   ['box', 'show my box files', 'MockFolder', 'Box'],
   ['calendly', 'what is on my calendly?', 'MockEvent', 'Calendly'],
   ['typeform', 'show my typeform forms', 'MockForm', 'Typeform'],
+  ['wordpresscom', 'show my wordpress.com posts', 'MockWpPost', 'WordPress.com'],
   ['webflow', 'show my webflow sites', 'MockSite', 'Webflow'],
   ['mailchimp', 'show my mailchimp audiences', 'MockAudience', 'Mailchimp'],
   ['hubspot', 'show my hubspot contacts', 'h@mock.test', 'HubSpot'],
@@ -63,7 +66,7 @@ const READS = [
   ['ticktick', 'what is on my ticktick?', 'MockProj', 'TickTick'],
   ['fitbit', 'show my fitbit steps', '4321 steps', 'Fitbit'],
 ];
-const OAUTH = ['gtasks','gcontacts','youtube','spotify','zoom','box','calendly','typeform','webflow','mailchimp','hubspot','strava','twitch','ticktick','fitbit'];
+const OAUTH = ['wordpresscom','gtasks','gcontacts','youtube','spotify','zoom','box','calendly','typeform','webflow','mailchimp','hubspot','strava','twitch','ticktick','fitbit'];
 const seedAll = dir => { const o = {}; for (const svc of [...READS.map(r => r[0]), 'devtoaccount', ...OAUTH]) o[sh(sid) + ':' + svc] = { t: enc(JSON.stringify({ u: null, access: 'fake-access-token-0123456789', label: svc })), at: Date.now() }; fs.writeFileSync(path.join(dir, 'conn_tokens.json'), JSON.stringify(o)); };
 const READS_V2 = [['devtoaccount_read', 'devtoaccount']];
 const baseEnv = () => { const env = { TEST_OK_HOSTS: Object.keys(MOCKS).join(',') }; for (const [h, m] of Object.entries(MOCKS)) env[hostEnv(h)] = m; return env; };
@@ -188,4 +191,17 @@ test('token-to-Connect (Dec 6): converted services use OAuth Connect, hidden one
     const cb = await fetch(S2.base + '/auth/discord/callback?code=abc&state=' + encodeURIComponent(stt), { headers: ck, redirect: 'manual' }); const txt = await cb.text(); assert.ok(/connected/i.test(txt) && !/failed/i.test(txt), txt.slice(0, 200));
     const st2 = await get(S2, '/api/conn/status'); assert.equal(st2.j.discord.connected, true); assert.ok(/Channel general/.test(st2.j.discord.label), JSON.stringify(st2.j.discord));
   } finally { await S2.stop(); }
+});
+
+test('wordpress self-hosted: token must be an https public site, user and application password; reads work', LOCAL, async () => {
+  const S = await boot({ env: { ...baseEnv(), AGENT_V2: null } }); try {
+    for (const bad of ['http://blog.mock.test user abcd efgh ijkl mnop', 'https://localhost user abcd efgh ijkl mnop', 'https://10.0.0.5 user abcd efgh ijkl mnop', 'https://blog.mock.test user short', 'https://user:pw@blog.mock.test user abcd efgh ijkl mnop', 'not a url']) {
+      const r = await post(S, '/api/conn/token', { service: 'wordpress', token: bad });
+      assert.ok(r.status >= 400 || !r.j.ok, 'refused: ' + bad + ' ' + JSON.stringify(r));
+    }
+    const ok = await post(S, '/api/conn/token', { service: 'wordpress', token: 'https://blog.mock.test admin abcd efgh ijkl mnop qrst uvwx' });
+    assert.equal(ok.j.ok, true, JSON.stringify(ok));
+    const r = await chat(S.base, { model: 'groq:openai/gpt-oss-20b', messages: [{ role: 'user', content: 'show my wordpress site posts' }] }, ck);
+    assert.equal(r.status, 200); assert.ok(r.text.includes('MockSelfPost') || r.text.includes('MockSelfHosted'), r.text.slice(0, 300));
+  } finally { await S.stop(); }
 });
