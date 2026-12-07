@@ -44,7 +44,13 @@ const ART_T={html:'Web page',code:'Code',markdown:'Document',svg:'Image',mermaid
 function artSplit(t){const arts=[];let txt=String(t||'').replace(/<dax-artifact\s+([^>]*)>([\s\S]*?)<\/dax-artifact>/g,(x,a,c)=>{const g=n=>{const r=new RegExp('\\b'+n+'="([^"]*)"').exec(a);return r?r[1]:''};const type=g('type');if(!ART_T[type])return x;let body=c.replace(/^\n/,'').replace(/\n$/,'');arts.push({id:g('id'),type,title:g('title')||g('id')||'Artifact',lang:g('language'),v:g('version')||'1',content:body});return '\n\u0001ART'+(arts.length-1)+'\u0001\n'});
  let pend=false;const i=txt.lastIndexOf('<dax-artifact');if(i>=0){txt=txt.slice(0,i);pend=true}return{txt,arts,pend}}
 function artCard(a,mid,i){return '<button type="button" class="artc" data-art="'+esc(mid)+':'+i+'"><span class="arti">'+ic('spark')+'</span><span class="artt"><b>'+esc(a.title)+'</b><small>'+ART_T[a.type]+(a.lang?' · '+esc(a.lang):'')+' · v'+esc(a.v)+'</small></span></button>'}
-function noUrlLines(t,m){if(!(m&&m.images&&m.images.length))return t;try{if(localStorage.getItem('dax.imgs')==='0')return t}catch(e){}const L=String(t).split('\n');const isU=l=>/^\s*(?:[-*\u2022]|\d+[.)])?\s*(?:<)?(?:\[\s*)?https?:\/\/[^\s\])>]+(?:\s*\]\(\s*https?:\/\/[^\s)]+\s*\))?(?:>)?\s*$/i.test(l);const any=L.some(isU);return L.filter((l,i)=>!(any&&/^\s*(?:\*\*|#+\s*)?(?:links?|sources?|references?|read more|source links?)\s*(?:\*\*)?:?\s*$/i.test(l)&&(i+1>=L.length||isU(L[i+1])||!L[i+1].trim()&&isU(L[i+2]||'')))&&!/^\s*(?:[-*\u2022]|\d+[.)])?\s*(?:<)?(?:\[\s*)?https?:\/\/[^\s\])>]+(?:\s*\]\(\s*https?:\/\/[^\s)]+\s*\))?(?:>)?\s*$/i.test(l)).join('\n')}
+function noUrlLines(t,m){if(!(m&&m.images&&m.images.length))return t;try{if(localStorage.getItem('dax.imgs')==='0')return t}catch(e){}
+  const hs=new Set();m.images.forEach(x=>{try{hs.add(new URL(x.link).hostname.replace(/^www\./,''))}catch(e){}if(x.dom)hs.add(String(x.dom).replace(/^www\./,''))});
+  const bare=/^\s*(?:[-*\u2022]|\d+[.)])?\s*(?:<)?(?:\[\s*)?https?:\/\/[^\s\])>]+(?:\s*\]\(\s*https?:\/\/[^\s)]+\s*\))?(?:>)?\s*$/i;
+  const named=/^\s*(?:[-*\u2022]|\d+[.)])\s*\[[^\]]{1,160}\]\((https?:\/\/[^\s)]+)\)\s*$/;
+  const isU=l=>{if(bare.test(l))return true;const k=named.exec(l);if(!k)return false;try{return hs.has(new URL(k[1]).hostname.replace(/^www\./,''))}catch(e){return false}};
+  const lab=/^\s*(?:\*\*|#+\s*)?(?:links?|sources?|references?|read more|source links?|related)\s*(?:\*\*)?:?\s*$/i;
+  const L=String(t).split('\n');return L.filter((l,i)=>!(isU(l)||(lab.test(l)&&(isU(L[i+1]||'')||(!(L[i+1]||'').trim()&&isU(L[i+2]||'')))))).join('\n')}
 function artBody(t,mid){const r=artSplit(t);let h;
  if(!r.arts.length&&!r.pend)return md(t);
  const parts=r.txt.split(/\u0001ART(\d+)\u0001/);h='';parts.forEach((p,k)=>{if(k%2)h+=artCard(r.arts[+p],mid,+p);else if(p.trim())h+=md(p)});
