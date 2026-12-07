@@ -201,6 +201,43 @@ async function readTop(items, n, deps) {
   }))]);
 }
 
+// ---- Google News link decoding (flag GNEWS_DECODE=1). Turns news.google.com/rss/articles/<id> into the publisher URL so the page can be read (text, og:image, date). Plain fetch, no key, no account.
+const GN_RE = /^https:\/\/news\.google\.com\/(?:rss\/)?(?:articles|read)\/([A-Za-z0-9_-]+)/;
+const GN_CACHE = new Map(); let gnPause = 0; // id -> url (300 max); gnPause = cooldown after Google rate-limits us (429)
+async function decodeGNews(link, deps) {
+  deps = deps || {}; const m = String(link || '').match(GN_RE); if (!m) return { fail: 'not_gnews' };
+  if (GN_CACHE.has(m[1])) return { url: GN_CACHE.get(m[1]), how: 'cache' };
+  if (Date.now() < gnPause) return { fail: 'cooldown' };
+  const r0 = await decodeGNews1(link, deps); if (r0.url) { GN_CACHE.set(m[1], r0.url); if (GN_CACHE.size > 300) GN_CACHE.delete(GN_CACHE.keys().next().value); } else if (/_429$/.test(r0.fail || '')) gnPause = Date.now() + 10 * 60 * 1000; return r0;
+}
+async function decodeGNews1(link, deps) {
+  deps = deps || {}; const m = String(link || '').match(GN_RE);
+  const id = m[1], f = deps.fetch || fetch, ua = deps.ua || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', ms = deps.gnTimeoutMs || 2500;
+  try {
+    const b = Buffer.from(id.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    if (b[0] === 8 && b[1] === 0x13 && b[2] === 0x22) { let x = b.subarray(3); if (x.length >= 3 && x[x.length - 3] === 0xd2 && x[x.length - 2] === 1 && x[x.length - 1] === 0) x = x.subarray(0, x.length - 3); let len = x[0], off = 1; if (len >= 0x80) { len = (len & 0x7f) | (x[1] << 7); off = 2; } const u = x.subarray(off, off + len).toString('utf8'); if (/^https?:\/\//.test(u)) return { url: u, how: 'direct' }; }
+    const h = await f('https://news.google.com/rss/articles/' + id, { headers: { 'user-agent': ua }, signal: AbortSignal.timeout(ms) });
+    if (!h.ok) return { fail: 'page_' + h.status };
+    const html = await h.text(); const sg = (html.match(/data-n-a-sg="([^"]+)"/) || [])[1], ts = (html.match(/data-n-a-ts="([^"]+)"/) || [])[1];
+    if (!sg || !ts) return { fail: /consent|captcha|unusual traffic/i.test(html) ? 'blocked_page' : 'no_signature' };
+    const req = JSON.stringify([[['Fbv4je', JSON.stringify(['garturlreq', [['X', 'X', ['X', 'X'], null, null, 1, 1, 'US:en', null, 1, null, null, null, null, null, 0, 1], 'X', 'X', 1, [1, 1, 1], 1, 1, null, 0, 0, null, 0], id, +ts, sg]), null, 'generic']]]);
+    const r = await f('https://news.google.com/_/DotsSplashUi/data/batchexecute', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', 'user-agent': ua }, body: 'f.req=' + encodeURIComponent(req), signal: AbortSignal.timeout(ms) });
+    if (!r.ok) return { fail: 'batch_' + r.status };
+    const t = await r.text(); let u; try { u = JSON.parse(JSON.parse(t.split('\n\n')[1])[0][2])[1]; } catch { return { fail: 'batch_parse' }; }
+    return /^https?:\/\//.test(u || '') ? { url: u, how: 'batchexecute' } : { fail: 'batch_nourl' };
+  } catch (e) { return { fail: /abort|timeout/i.test(String(e && e.name) + String(e && e.message)) ? 'timeout' : 'error' }; }
+}
+async function decodeItems(items, deps, stats) {
+  const todo = items.filter(x => GN_RE.test(x.url || '')).slice(0, 6); stats.tried = todo.length; stats.ok = 0; stats.fail = {};
+  const budget = deps.gnBudgetMs || 3000;
+  await Promise.race([new Promise(r => setTimeout(r, budget)), Promise.all(todo.map(async it => {
+    const d = await decodeGNews(it.url, deps);
+    if (d.url) { const ok = deps.safeUrl ? await deps.safeUrl(d.url).catch(() => null) : true; if (ok) { it.gurl = it.url; it.url = d.url; it.decoded = true; stats.ok++; return; } d.fail = 'unsafe_url'; }
+    stats.fail[d.fail || 'unknown'] = (stats.fail[d.fail || 'unknown'] || 0) + 1;
+  }))]);
+  const seen = new Set(); const out = []; for (const it of items) { const k = normalizeUrl(it.url); if (seen.has(k)) continue; seen.add(k); out.push(it); } return out;
+}
+
 // ---- 7. main entry ----
 function enabled(env) { env = env || process.env; return env.SEARCH_V2 === '1' && !!env.SEARXNG_URL; }
 
@@ -231,10 +268,11 @@ async function search(q, deps) {
   if (!lists.length) { module.exports.last = { at: new Date().toISOString(), ms: Date.now() - t0, searxng: false, lists: 0, results: 0 }; return []; }
   let items = fuse(lists, q, intent);
   items = items.slice(0, +env.SEARCH_V2_MAX || 10);
+  const gn = {}; if (env.GNEWS_DECODE === '1' && deps.decode !== false) items = await decodeItems(items, deps, gn);
   if (deps.read !== false) await readTop(items, +env.SEARCH_V2_READ || 3, deps);
   items.meta = { ms: Date.now() - t0, queries, intent, searxng: searxOk, lists: lists.length };
-  module.exports.last = { at: new Date().toISOString(), ms: items.meta.ms, searxng: searxOk, lists: lists.length, results: items.length, read: items.filter(x => x.page).length, domains: [...new Set(items.map(x => hostOf(x.url)))].slice(0, 8) };
+  module.exports.last = { at: new Date().toISOString(), ms: items.meta.ms, searxng: searxOk, lists: lists.length, results: items.length, read: items.filter(x => x.page).length, gn: gn.tried ? gn : undefined, imgs: items.filter(x => x.img).length, domains: [...new Set(items.map(x => hostOf(x.url)))].slice(0, 8) };
   return items;
 }
 
-module.exports = { pageMeta, enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };
+module.exports = { gnState: () => ({ cached: GN_CACHE.size, paused_s: Math.max(0, Math.round((gnPause - Date.now()) / 1000)) }), decodeGNews, decodeItems, pageMeta, enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };
