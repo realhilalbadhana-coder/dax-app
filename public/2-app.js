@@ -31,12 +31,12 @@ function inline(s){return esc(s).replace(/【(\d+)】/g,(x,n)=>CITE?'['+n+']':'<
 function md(t){const out=[];const parts=String(t).replace(/【(\d{1,3})(?:†[^】\n]{0,40})?】/g,'【$1】').split(/```/);
   parts.forEach((p,k)=>{if(k%2){const lg=(p.match(/^(\w*)\n/)||[,''])[1];out.push('<div class="codec"><div class="ch"><span>'+esc(lg||'code')+'</span><button data-cc type="button">'+ic('copy')+'Copy</button></div><pre><code>'+esc(p.replace(/^\w*\n/,''))+'</code></pre></div>');return}
    let list=null,tb=[];const flush=()=>{if(list){out.push('</'+list+'>');list=null}if(tb.length){const rows=tb.filter(r=>!/^\s*\|?[\s:|-]+\|?\s*$/.test(r)).map(r=>r.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim()));if(rows.length){out.push('<div class="tw"><table><thead><tr>'+rows[0].map(c=>'<th>'+inline(c)+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(1).map(r=>'<tr>'+r.map(c=>'<td>'+inline(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>')}tb=[]}};
-   p.split('\n').forEach(l=>{let m;
+   const LN=p.split('\n');let NOJ=false;try{NOJ=localStorage.getItem('dax.mdlist')==='0'}catch(e){}LN.forEach((l,li)=>{let m;
     if(/^\s*\|.*\|\s*$/.test(l)){tb.push(l);return}else if(tb.length)flush();
     if(m=l.match(/^\s*[-*•]\s+(.*)/)){if(list!=='ul'){flush();out.push('<ul>');list='ul'}out.push(liH(m[1]))}
     else if(m=l.match(/^\s*\d+[.)]\s+(.*)/)){if(list!=='ol'){flush();out.push('<ol>');list='ol'}out.push(liH(m[1]))}
     else if(m=l.match(/^#{1,4}\s+(.*)/)){flush();out.push('<h4>'+inline(m[1])+'</h4>')}
-    else if(!l.trim()){flush()}
+    else if(!l.trim()){if(!NOJ&&list){let q=li+1;while(q<LN.length&&!LN[q].trim())q++;const nx=LN[q]||'';if((list==='ol'&&/^\s*\d+[.)]\s+/.test(nx))||(list==='ul'&&/^\s*[-*•]\s+/.test(nx)))return}flush()}
     else{flush();out.push('<p>'+inline(l)+'</p>')}});flush()});
   return out.join('')}
 // ---------- artifacts (Phase 8 part 2) ----------
