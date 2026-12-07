@@ -34,3 +34,13 @@ test('readTop reads pages as Markdown through safeUrl and skips blocked hosts',a
   await W.readTop(items,2,{safeUrl:async u=>/\/a$/.test(u)?new URL(u):null});
   assert.match(items[0].page,/## Facts/);assert.equal(items[0].pageFormat,'markdown');assert.equal(items[1].page,undefined)}finally{s.close()}});
 test('server wiring keeps legacy as fallback behind the flag',()=>{const src=fs.readFileSync(path.join(__dirname,'..','6-server.js'),'utf8');assert.match(src,/WS2\.enabled\(\)/);assert.match(src,/legacySearch\(x,true\)/);assert.match(src,/search v2 failed, using legacy/);assert.match(src,/SEARCH_V2_OFF/)});
+
+test('news queries drop britannica-type pages and undecoded Google News links when enough real results remain', async () => {
+  const W = require(process.env.SRC ? require('path').join(process.env.SRC, 'websearch2.js') : '../20-websearch2.js');
+  const mk = (h, i) => [{ kind: 'web', title: 'India Australia cricket score ' + i, url: 'https://' + h + '/a' + i, snippet: 'India Australia cricket latest score match ' + i, source: h, engines: ['x'], rank: i + 1 }];
+  const hosts = ['espncricinfo.com', 'bbc.co.uk', 'thehindu.com', 'ndtv.com', 'indianexpress.com', 'britannica.com', 'news.google.com'];
+  const fb = q => hosts.flatMap((h, i) => mk(h, i));
+  const r = await W.search('India vs Australia cricket latest score', { env: { SEARCH_V2: '1', PUB_FEEDS: '0' }, fallbacks: [fb], read: false, decode: false, pubfeeds: false });
+  const hs = r.map(x => new URL(x.url).hostname);
+  assert.ok(!hs.includes('britannica.com')); assert.ok(!hs.includes('news.google.com')); assert.ok(hs.length >= 5);
+});

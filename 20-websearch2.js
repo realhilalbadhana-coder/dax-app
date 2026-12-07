@@ -355,6 +355,10 @@ async function search(q, deps) {
   const pfN = lists.reduce((n, l) => n + l.filter(x => x.via === 'pubfeed').length, 0); // direct publisher items replace Google redirect links when there are enough of them
   const lists2 = pfN >= 3 ? lists.map(l => l.filter(x => !/(^|\.)news\.google\.com$/.test(hostOf(x.url)))).filter(l => l.length) : lists;
   let items = fuse(lists2, q, intent);
+  if (env.SEARCH_CLEAN !== '0') { // drop generic reference pages on news queries and undecoded Google News links when enough real results remain
+    if (intent.news) { const keep = items.filter(x => !/(^|\.)(britannica\.com|worldatlas\.com|countryreports\.org|infoplease\.com)$/.test(hostOf(x.url))); if (keep.length >= 4) items = keep; }
+    const noG = items.filter(x => !/(^|\.)news\.google\.com$/.test(hostOf(x.url))); if (noG.length >= 5) items = noG;
+  }
   items = items.slice(0, +env.SEARCH_V2_MAX || 10);
   const gn = {}; if (env.GNEWS_DECODE === '1' && deps.decode !== false) items = await decodeItems(items, deps, gn);
   if (deps.read !== false) { const nR = +env.SEARCH_V2_READ || 3; await Promise.all([readTop(items, nR, deps), env.PUB_FEEDS === '1' && deps.images !== false ? fillImages(items.slice(nR), deps) : null]); }
