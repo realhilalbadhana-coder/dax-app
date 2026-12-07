@@ -5,6 +5,7 @@ RUN ln -sf "$(command -v chromium || command -v chromium-browser)" /usr/local/bi
 RUN (apk add --no-cache python3 py3-pip curl \
  && mkdir -p /opt/sx/src && curl -fsSL https://github.com/searxng/searxng/archive/41017942909eb759cf3f0ed820d7b8001582ef0a.tar.gz | tar xz -C /opt/sx/src --strip-components=1 \
  && python3 -m venv /opt/sx/venv && /opt/sx/venv/bin/pip install --no-cache-dir --only-binary=:all: -r /opt/sx/src/requirements.txt \
+ && printf 'VERSION_STRING="2026.12.7"\nVERSION_TAG="2026.12.7"\nDOCKER_TAG="2026.12.7"\nGIT_URL="https://github.com/searxng/searxng"\nGIT_BRANCH="master"\n' > /opt/sx/src/searx/version_frozen.py \
  && (find /opt/sx -name '__pycache__' -prune -exec rm -rf {} + ; rm -rf /opt/sx/src/docs /opt/sx/src/tests /root/.cache; true)) \
  || (echo "searxng sidecar install failed, continuing without it"; rm -rf /opt/sx)
 WORKDIR /app
