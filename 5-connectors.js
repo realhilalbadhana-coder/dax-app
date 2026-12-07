@@ -90,6 +90,9 @@ const P = {
   box: { name: 'Box', auth: 'https://account.box.com/api/oauth2/authorize', token: 'https://api.box.com/oauth2/token', id: 'BOX_CLIENT_ID', sec: 'BOX_CLIENT_SECRET', re: /\bbox\.com\b|\bbox (files?|folders?|account)\b/i },
   calendly: { name: 'Calendly', auth: 'https://auth.calendly.com/oauth/authorize', token: 'https://auth.calendly.com/oauth/token', id: 'CALENDLY_CLIENT_ID', sec: 'CALENDLY_CLIENT_SECRET', re: /\bcalendly\b/i },
   wordpresscom: { name: 'WordPress.com', auth: 'https://public-api.wordpress.com/oauth2/authorize', token: 'https://public-api.wordpress.com/oauth2/token', id: 'WORDPRESSCOM_CLIENT_ID', sec: 'WORDPRESSCOM_CLIENT_SECRET', re: /wordpress\.com|\bwp\.com\b/i },
+  vidiq: { name: 'vidIQ', mcp: 'https://mcp.vidiq.com/mcp', pub: true, pkce: true, scope: 'api', re: /\bvidiq\b/i },
+  replit: { name: 'Replit', mcp: 'https://mcp.replit.com/server/mcp', pub: true, pkce: true, scope: 'apps:read', re: /\breplit\b/i },
+  floot: { name: 'Floot', mcp: 'https://mcp.floot.com/mcp', pub: true, pkce: true, re: /\bfloot\b/i },
   typeform: { name: 'Typeform', auth: 'https://api.typeform.com/oauth/authorize', token: 'https://api.typeform.com/oauth/token', id: 'TYPEFORM_CLIENT_ID', sec: 'TYPEFORM_CLIENT_SECRET', scope: 'accounts:read forms:read responses:read', re: /\btypeform\b/i },
   webflow: { name: 'Webflow', auth: 'https://webflow.com/oauth/authorize', token: 'https://api.webflow.com/oauth/access_token', id: 'WEBFLOW_CLIENT_ID', sec: 'WEBFLOW_CLIENT_SECRET', json: true, scope: 'sites:read', re: /\bwebflow\b/i },
   mailchimp: { name: 'Mailchimp', auth: 'https://login.mailchimp.com/oauth2/authorize', token: 'https://login.mailchimp.com/oauth2/token', id: 'MAILCHIMP_CLIENT_ID', sec: 'MAILCHIMP_CLIENT_SECRET', re: /\bmailchimp\b/i },
@@ -173,7 +176,7 @@ function applyDelCookies(req, sid) {
 function hydrate(req, sid) { applyDelCookies(req, sid); try { const cur = uidOf(sid); const c = ck(req); const names = new Set(Object.keys(c).filter(k => k.startsWith('dxt_')).map(k => k.slice(4).split('.')[0])); for (const svc of names) { if (!P[svc] || tok(sid, svc) || tomb.has(sh(sid) + ':' + svc)) continue; let v = ''; for (let i = 0; c['dxt_' + svc + '.' + i] !== undefined; i++) v += c['dxt_' + svc + '.' + i]; if (!v) continue; const t = dec(decodeURIComponent(v)); if (t) { const o = JSON.parse(t); if ((o.u || null) !== cur) continue; put(sid, svc, o); } } } catch {} }
 const clearConnCookies = res => { try { let prev = [].concat(res.getHeader('set-cookie') || []); for (const svc of Object.keys(P)) for (let i = 0; i < 8; i++) prev.push('dxt_' + svc + '.' + i + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'); res.setHeader('set-cookie', prev); } catch {} };
 const setck = (res, svc, val) => { let prev = [].concat(res.getHeader('set-cookie') || []); const enc2 = val ? encodeURIComponent(val) : ''; const chunks = []; for (let i = 0; i < enc2.length; i += 3000) chunks.push(enc2.slice(i, i + 3000)); const flags = '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='; for (let i = 0; i < 8; i++) { if (i < chunks.length) prev.push('dxt_' + svc + '.' + i + '=' + chunks[i] + flags + 31536000); else if (!val || i < 8) prev.push('dxt_' + svc + '.' + i + '=' + flags + 0); } res.setHeader('set-cookie', prev); };
-const configured = s => { const p = P[s]; return !!(p && (p.tokenType || (E(p.id) && (p.pub || E(p.sec))))); };
+const configured = s => { const p = P[s]; return !!(p && (p.tokenType || p.mcp || (E(p.id) && (p.pub || E(p.sec))))); };
 const tok = (sid, svc) => { const r = load()[sh(sid) + ':' + svc]; if (!r) return null; const t = dec(r.t); return t ? { ...JSON.parse(t), at: r.at } : null; };
 const put = (sid, svc, obj) => { const all = load(); all[sh(sid) + ':' + svc] = { t: enc(JSON.stringify(obj)), at: NOW(), v: nextV() }; save(all); };
 const base = req => process.env.PUBLIC_URL || ((req.headers['x-forwarded-proto'] || 'https') + '://' + req.headers.host);
@@ -198,11 +201,12 @@ async function handle(req, res, sid, body) {
   if (act === 'start') {
     if (p.tokenType) return page(res, P[svc].name + ' connects with a personal access token, not a browser sign-in. In DAX, open Plugins > ' + P[svc].name + ' and paste your token there.', false);
     let sid2 = sid, ext = false; { const hc = qs.get('c'); if (hc) { const hr = rd(hc); if (hr && hr.hand && hr.exp > Date.now()) { sid2 = hr.sid; ext = true; } } }
-    const rec = { sid: sid2, svc, ext, exp: Date.now() + 30 * 60 * 1000 }; if (p.pkce) rec.verifier = b64u(crypto.randomBytes(48)); const st = mk(rec);
-    const q = new URLSearchParams({ client_id: E(p.id), redirect_uri: redirect, response_type: 'code', state: st, ...(p.scope ? { scope: p.scope } : {}), ...(p.extra || {}) });
+    let mm = null, mc = null; if (p.mcp) { try { mm = await mcpMeta(svc); mc = await mcpClient(svc, redirect, mm); } catch (e) { return page(res, 'Connect failed: ' + clip(e && e.message, 120).replace(/[<>&"]/g, ''), false); } }
+    const rec = { sid: sid2, svc, ext, exp: Date.now() + 30 * 60 * 1000, ...(mc ? { cid: mc } : {}) }; if (p.pkce) rec.verifier = b64u(crypto.randomBytes(48)); const st = mk(rec);
+    const q = new URLSearchParams({ client_id: mc || E(p.id), redirect_uri: redirect, response_type: 'code', state: st, ...(mm ? { resource: p.mcp } : {}), ...(p.scope ? { scope: p.scope } : {}), ...(p.extra || {}) });
     if (p.pkce) { q.set('code_challenge', b64u(crypto.createHash('sha256').update(rec.verifier).digest())); q.set('code_challenge_method', svc === 'canva' ? 's256' : 'S256'); }
     if (p.extInstall) { res.writeHead(302, { location: p.auth + '?state=' + encodeURIComponent(st) }); return res.end(); }
-    res.writeHead(302, { location: p.auth + '?' + q }); return res.end();
+    res.writeHead(302, { location: (mm ? mm.auth : p.auth) + '?' + q }); return res.end();
   }
   if (act === 'callback') {
     if (qs.get('error')) { const r9 = state.get(qs.get('state') || ''); return page(res, 'Connect failed: ' + String(qs.get('error_description') || qs.get('error')).replace(/[<>&"]/g, '').slice(0, 220), false, r9 && r9.ext ? null : '/auth/' + svc + '/start', !!(r9 && r9.ext)); }
@@ -215,14 +219,14 @@ async function handle(req, res, sid, body) {
       const tobj3 = { u: uidOf(rec.sid), access: j3.token, refresh: j3.refreshToken || null, teamId: null, iid, exp: j3.expiresAt ? Date.parse(j3.expiresAt) : 0, label: (org || 'Sentry').slice(0, 60) }; put(rec.sid, svc, tobj3); if (rec.ext) return page(res, p.name + ' connected \u2705', true, null, true); { let full = enc(JSON.stringify(tobj3)); if (full.length > 2400 && tobj3.refresh) full = enc(JSON.stringify({ u: tobj3.u || null, access: '', refresh: tobj3.refresh, iid: tobj3.iid, exp: 1, label: tobj3.label })); setck(res, svc, full.length > 12000 ? '' : full); }
       return page(res, p.name + ' connected', true);
     }
-    const form = new URLSearchParams({ grant_type: 'authorization_code', code: qs.get('code'), redirect_uri: redirect, ...(rec.verifier ? { code_verifier: rec.verifier } : {}) });
+    const form = new URLSearchParams({ grant_type: 'authorization_code', code: qs.get('code'), redirect_uri: redirect, ...(rec.verifier ? { code_verifier: rec.verifier } : {}), ...(p.mcp ? { resource: p.mcp } : {}) });
     const headers = { accept: 'application/json', 'content-type': p.json ? 'application/json' : 'application/x-www-form-urlencoded' };
-    if (p.basic) headers.authorization = 'Basic ' + Buffer.from(E(p.id) + ':' + E(p.sec)).toString('base64'); else { form.set('client_id', E(p.id)); if (!p.pub) form.set('client_secret', E(p.sec)); }
-    const r = await fetch(p.token, { method: 'POST', headers, body: p.json ? JSON.stringify(Object.fromEntries(form)) : form.toString() });
+    if (p.basic) headers.authorization = 'Basic ' + Buffer.from(E(p.id) + ':' + E(p.sec)).toString('base64'); else { form.set('client_id', p.mcp ? (rec.cid || '') : E(p.id)); if (!p.pub) form.set('client_secret', E(p.sec)); }
+    const r = await fetch(p.mcp ? (await mcpMeta(svc)).token : p.token, { method: 'POST', headers, body: p.json ? JSON.stringify(Object.fromEntries(form)) : form.toString() });
     const j = await r.json().catch(() => ({})); if (!j.access_token) return page(res, 'Connect failed: ' + String(j.error_description || j.error || r.status).replace(/[<>&]/g, ''), false, rec.ext ? null : '/auth/' + svc + '/start', !!rec.ext);
     if (p.webhookOut) { const wu = j.webhook && j.webhook.url; if (!/^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\//i.test(wu || '')) return page(res, 'Connect failed: Discord did not return a channel webhook. Try again and pick a channel.', false, rec.ext ? null : '/auth/' + svc + '/start', !!rec.ext); j.access_token = wu; j.refresh_token = null; j.expires_in = 0; j.team_id = null; j.workspace_name = 'Channel ' + String((j.webhook && j.webhook.name) || 'webhook').slice(0, 40); }
     let lab = ''; if (p.g) { const ui = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { authorization: 'Bearer ' + j.access_token } }).then(r => r.json()).catch(() => ({})); lab = ui.email || ''; }
-    const tobj = { u: uidOf(rec.sid), access: j.access_token, refresh: j.refresh_token || null, teamId: j.team_id || null, exp: j.expires_in ? Date.now() + j.expires_in * 1000 : 0, label: (lab || (j.team && j.team.name) || j.workspace_name || j.account_id || p.name).toString().slice(0, 60) }; put(rec.sid, svc, tobj); if (rec.ext) return page(res, p.name + ' connected \u2705', true, null, true); { let full = enc(JSON.stringify(tobj)); if (full.length > 2400 && tobj.refresh) full = enc(JSON.stringify({ access: '', refresh: tobj.refresh, exp: 1, label: tobj.label })); setck(res, svc, full.length > 12000 ? '' : full); }
+    const tobj = { u: uidOf(rec.sid), access: j.access_token, refresh: j.refresh_token || null, ...(p.mcp ? { iid: rec.cid } : {}), teamId: j.team_id || null, exp: j.expires_in ? Date.now() + j.expires_in * 1000 : 0, label: (lab || (j.team && j.team.name) || j.workspace_name || j.account_id || p.name).toString().slice(0, 60) }; put(rec.sid, svc, tobj); if (rec.ext) return page(res, p.name + ' connected \u2705', true, null, true); { let full = enc(JSON.stringify(tobj)); if (full.length > 2400 && tobj.refresh) full = enc(JSON.stringify({ access: '', refresh: tobj.refresh, iid: tobj.iid, exp: 1, label: tobj.label })); setck(res, svc, full.length > 12000 ? '' : full); }
     return page(res, p.name + ' connected', true);
   }
   return json(404, { error: 'not found' });
@@ -241,13 +245,58 @@ async function refreshImpl(sid, svc, t, force) {
     lastErr[svc] = ''; const n9 = { ...t, access: j9.token, refresh: j9.refreshToken || t.refresh, exp: j9.expiresAt ? Date.parse(j9.expiresAt) : 0 }; put(sid, svc, n9); dirty.set(sid + '|' + svc, n9); return n9;
   }
   const form = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: t.refresh }); const headers = { accept: 'application/json', 'content-type': p.json ? 'application/json' : 'application/x-www-form-urlencoded' };
-  if (p.basic) headers.authorization = 'Basic ' + Buffer.from(E(p.id) + ':' + E(p.sec)).toString('base64'); else { form.set('client_id', E(p.id)); if (!p.pub) form.set('client_secret', E(p.sec)); }
-  const j = await fetch(p.refreshUrl || p.token, { method: 'POST', headers, body: p.json ? JSON.stringify(Object.fromEntries(form)) : form.toString() }).then(r => r.json()).catch(() => ({}));
+  if (p.basic) headers.authorization = 'Basic ' + Buffer.from(E(p.id) + ':' + E(p.sec)).toString('base64'); else { form.set('client_id', p.mcp ? (t.iid || '') : E(p.id)); if (!p.pub) form.set('client_secret', E(p.sec)); }
+  const j = await fetch(p.mcp ? (await mcpMeta(svc)).token : (p.refreshUrl || p.token), { method: 'POST', headers, body: p.json ? JSON.stringify(Object.fromEntries(form)) : form.toString() }).then(r => r.json()).catch(() => ({}));
   if (!j.access_token) { lastErr[svc] = String(j.error || j.code || 'no_token').slice(0, 40) + ':' + String(j.error_description || j.message || '').slice(0, 100); return null; } lastErr[svc] = ''; const n = { ...t, access: j.access_token, refresh: j.refresh_token || t.refresh, exp: j.expires_in ? Date.now() + j.expires_in * 1000 : 0 }; put(sid, svc, n); dirty.set(sid + '|' + svc, n); return n;
 }
 const dirty = new Map();
 function flush(res, sid) { try { for (const [k, n] of [...dirty]) { const [s2, svc] = k.split('|'); if (s2 !== sid) continue; dirty.delete(k); let full = enc(JSON.stringify(n)); if (full.length > 2400 && n.refresh) full = enc(JSON.stringify({ u: n.u || null, access: '', refresh: n.refresh, iid: n.iid, exp: 1, label: n.label })); setck(res, svc, full); } } catch {} }
 const get = (u, h) => fetch(u, { headers: h, signal: AbortSignal.timeout(8000) }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const MCPHOSTS = { vidiq: ['vidiq.com'], replit: ['replit.com'], floot: ['floot.com'] };
+const mcpOk = (svc, u) => { try { const x = new URL(u); return x.protocol === 'https:' && (MCPHOSTS[svc] || []).some(d => x.hostname === d || x.hostname.endsWith('.' + d)); } catch { return false; } };
+const mcpCache = new Map(), mcpClients = new Map();
+async function mcpMeta(svc) {
+  const c = mcpCache.get(svc); if (c && c.at > Date.now() - 3600000) return c.m;
+  const u = new URL(P[svc].mcp);
+  const gj = async x => { if (!mcpOk(svc, x)) throw new Error('blocked address'); const r = await fetch(x, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  let issuer = null; try { const pr = await gj(u.origin + '/.well-known/oauth-protected-resource' + u.pathname); if (pr.authorization_servers && pr.authorization_servers[0]) issuer = String(pr.authorization_servers[0]); } catch {}
+  const cands = []; if (issuer && mcpOk(svc, issuer)) { const i = new URL(issuer); const ip = i.pathname === '/' ? '' : i.pathname; cands.push(i.origin + '/.well-known/oauth-authorization-server' + ip, i.origin + ip + '/.well-known/openid-configuration'); }
+  cands.push(u.origin + '/.well-known/oauth-authorization-server' + u.pathname, u.origin + '/.well-known/oauth-authorization-server');
+  let m = null; for (const x of cands) { try { const j = await gj(x); if (j.authorization_endpoint && j.token_endpoint) { m = j; break; } } catch {} }
+  if (!m) throw new Error('sign-in details for ' + P[svc].name + ' could not be found');
+  for (const k of ['authorization_endpoint', 'token_endpoint', 'registration_endpoint']) if (m[k] && !mcpOk(svc, m[k])) throw new Error('unexpected sign-in address');
+  const out = { auth: m.authorization_endpoint, token: m.token_endpoint, reg: m.registration_endpoint || null };
+  mcpCache.set(svc, { at: Date.now(), m: out }); return out;
+}
+async function mcpClient(svc, redirect, m) {
+  const k = svc + '|' + redirect; if (mcpClients.has(k)) return mcpClients.get(k);
+  if (!m.reg) throw new Error(P[svc].name + ' does not allow automatic sign-in setup');
+  const r = await fetch(m.reg, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ client_name: 'DAX', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }), signal: AbortSignal.timeout(8000) });
+  const j = await r.json().catch(() => ({})); if (!j.client_id) throw new Error(P[svc].name + ' did not accept the sign-in setup');
+  mcpClients.set(k, String(j.client_id)); return String(j.client_id);
+}
+async function mcpRpc(svc, t, body, sess) {
+  const r = await fetch(P[svc].mcp, { method: 'POST', headers: { authorization: 'Bearer ' + t.access, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-03-26', ...(sess ? { 'mcp-session-id': sess } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error(r.status);
+  const txt = await r.text(); let j = null;
+  if ((r.headers.get('content-type') || '').includes('event-stream')) { for (const line of txt.split('\n')) if (line.startsWith('data:')) { try { const o = JSON.parse(line.slice(5)); if (o.id === body.id) j = o; } catch {} } }
+  else if (txt) { try { j = JSON.parse(txt); } catch {} }
+  return { j, sid: r.headers.get('mcp-session-id') || sess || null };
+}
+const MCP_WRITE = /create|update|delete|remove|publish|deploy|run|send|write|set|post|add|edit|fork|start|stop|move|rename|upload|invite|cancel|execute|install|push|merge|import|generate/i;
+async function mcpRead(svc, t) {
+  const name = P[svc].name;
+  const a = await mcpRpc(svc, t, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'DAX', version: '1' } } });
+  if (!a.j || a.j.error || !a.j.result) throw new Error(name + ' did not accept the connection');
+  await mcpRpc(svc, t, { jsonrpc: '2.0', method: 'notifications/initialized' }, a.sid).catch(() => {});
+  const l = await mcpRpc(svc, t, { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }, a.sid);
+  const tools = al(l.j && l.j.result && l.j.result.tools);
+  const safe = tools.filter(x => x && typeof x.name === 'string' && !MCP_WRITE.test(x.name) && !(x.annotations && x.annotations.destructiveHint) && (x.annotations && x.annotations.readOnlyHint === true || /^(get|list|search|read|whoami|find|show|me$)/i.test(x.name)) && !al(x.inputSchema && x.inputSchema.required).length).slice(0, 3);
+  const out = [{ t: name + ' connected: ' + tools.length + ' tools available (' + tools.slice(0, 8).map(x => clip(x.name, 40)).join(', ') + ')', u: '', d: '' }];
+  let n = 3; for (const x of safe) { try { const c = await mcpRpc(svc, t, { jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name: x.name, arguments: {} } }, a.sid); const txt = al(c.j && c.j.result && c.j.result.content).map(y => y && y.text ? y.text : '').join(' '); if (txt) out.push({ t: name + ' ' + x.name + ': ' + clip(txt, 500), u: '', d: '' }); } catch (e) { out.push({ t: name + ' ' + x.name + ' not available: ' + clip(e && e.message, 60), u: '', d: '' }); } }
+  return out;
+}
+
 async function clickupLists(t) {
   const h = {authorization: 'Bearer ' + t.access};
   const teams = (await get('https://api.clickup.com/api/v2/team', h)).teams || [];
@@ -458,6 +507,7 @@ Object.assign(WA, {
 // Wider reads (Dec 6): each wrapper keeps the original preview and APPENDS fuller detail. Extra calls are best-effort: a failure adds one honest note, never breaks the base read.
 const qOk = q => { q = String(q || '').trim(); return q.length >= 3 && q.length <= 60 ? q : '' };
 const kv = (o, n) => Object.entries(o || {}).filter(([, v]) => v != null && v !== '' && typeof v !== 'object').map(([k, v]) => k + ': ' + clip(v, 60)).join('; ').slice(0, n || 240);
+for (const s of ['vidiq', 'replit', 'floot']) READ[s] = t => mcpRead(s, t);
 const widen = (svc, fn) => { const base = READ[svc]; READ[svc] = async (t, q) => { const out = await base(t, q); let more = []; try { more = await fn(t, q, bh(t)) || []; } catch (e) { more = [{ t: 'More detail not available: ' + clip(e && e.message, 80), u: '', d: '' }]; } return out.concat(more); }; };
 widen('linear', async (t, q) => { const h = { authorization: 'Bearer ' + t.access }; const ql = qOk(q); const j = await jpost('https://api.linear.app/graphql', h, { query: '{ viewer { name email assignedIssues(first: 25, filter: { state: { type: { nin: ["completed","canceled"] } } }) { nodes { identifier title url priorityLabel dueDate state { name } project { name } } } } teams { nodes { name key } } projects(first: 15) { nodes { name state url progress } } ' + (ql ? 'issues(first: 20, filter: { title: { containsIgnoreCase: ' + JSON.stringify(ql) + ' } }) { nodes { identifier title url state { name } } } ' : '') + '}' }); const d = j.data || {}; const out = []; if (d.viewer) out.push({ t: 'Linear user ' + d.viewer.name + ' (' + d.viewer.email + ')', u: '', d: 'teams: ' + al(d.teams && d.teams.nodes).map(x => x.name + '/' + x.key).join(', ') }); for (const x of al(d.viewer && d.viewer.assignedIssues && d.viewer.assignedIssues.nodes)) out.push({ t: 'Assigned to me: ' + x.identifier + ' ' + x.title + ' [' + (x.state && x.state.name) + ']', u: x.url, d: [x.priorityLabel, x.dueDate ? 'due ' + x.dueDate : '', x.project && x.project.name].filter(Boolean).join('; ') }); for (const p of al(d.projects && d.projects.nodes)) out.push({ t: 'Project ' + p.name + ' [' + p.state + ', ' + Math.round((p.progress || 0) * 100) + '%]', u: p.url || '', d: '' }); for (const x of al(d.issues && d.issues.nodes)) out.push({ t: 'Match "' + ql + '": ' + x.identifier + ' ' + x.title + ' [' + (x.state && x.state.name) + ']', u: x.url, d: '' }); return out; });
 widen('notion', async (t, q) => { const h = { authorization: 'Bearer ' + t.access, 'notion-version': '2022-06-28', 'content-type': 'application/json' }; const ql = qOk(q); const body = { page_size: 25, sort: { direction: 'descending', timestamp: 'last_edited_time' } }; if (ql) body.query = ql; const j = await jpost('https://api.notion.com/v1/search', h, body); const rs = al(j.results); const out = [{ t: 'Notion search returned ' + rs.length + ' items' + (ql ? ' for "' + ql + '"' : ''), u: '', d: rs.map(x => x.object).join(',').slice(0, 120) }]; const ttl = x => { const p = x.properties && Object.values(x.properties).find(v => v.type === 'title'); return clip(al(p && p.title).map(a => a.plain_text).join('') || al(x.title).map(a => a.plain_text).join('') || 'Untitled', 80); }; for (const x of rs.filter(x => x.object === 'page').slice(0, 3)) { try { const b = await get('https://api.notion.com/v1/blocks/' + x.id + '/children?page_size=50', h); const tx = al(b.results).map(k => { const v = k[k.type]; return al(v && v.rich_text).map(a => a.plain_text).join(''); }).filter(Boolean).join(' / '); out.push({ t: 'Content of page "' + ttl(x) + '"', u: x.url || '', d: clip(tx, 900) || '(empty page)' }); } catch (e) { out.push({ t: 'Page "' + ttl(x) + '" content not readable: ' + clip(e.message, 40), u: x.url || '', d: '' }); } } for (const x of rs.filter(x => x.object === 'database').slice(0, 2)) { try { const r = await jpost('https://api.notion.com/v1/databases/' + x.id + '/query', h, { page_size: 15 }); for (const row of al(r.results)) out.push({ t: 'Row in "' + ttl(x) + '": ' + ttl(row), u: row.url || '', d: clip(Object.entries(row.properties || {}).map(([k, v]) => { const val = v.type === 'select' ? v.select && v.select.name : v.type === 'status' ? v.status && v.status.name : v.type === 'date' ? v.date && v.date.start : v.type === 'number' ? v.number : v.type === 'checkbox' ? v.checkbox : v.type === 'rich_text' ? al(v.rich_text).map(a => a.plain_text).join('') : ''; return val || val === 0 ? k + ': ' + val : ''; }).filter(Boolean).join('; '), 200) }); } catch { } } return out; });
