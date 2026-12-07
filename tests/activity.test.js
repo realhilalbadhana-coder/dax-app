@@ -59,3 +59,17 @@ test('keyless Wikipedia provider: returns a readable source with page text and t
     assert.ok(r.src.sources.findIndex(s => s.k === 'web') < r.src.sources.findIndex(s => s.k === 'wiki'), 'non-news query ranks web before wiki');
   } finally { await S.stop(); }
 });
+
+test('agent engine (AGENT_V2): web_search reads real pages, numbers sources globally across searches, sends citations', LOCAL, async () => {
+  const S = await boot({ env: { ...env, AGENT_V2: '1' } }); try {
+    const r = await ask(S, 'zebra facts @@step0=[{"name":"web_search","args":{"query":"zebra migration"}}] @@step1=[{"name":"web_search","args":{"query":"zebra migration"}}] @@say=Zebras migrate north each dry season [1]. The count is up [2]. Bad one [99].');
+    assert.equal(r.status, 200);
+    const rp = r.acts.filter(a => a.tool && /^read_pages/.test(a.tool.id) && a.detail && a.detail.pages);
+    assert.ok(rp.length >= 1, 'a read_pages step with real page states'); const lastP = rp.pop(); assert.ok(lastP.detail.pages.some(p => p.state === 'done'), JSON.stringify(rp.concat(lastP).map(a => [a.type, a.tool.id, a.detail.pages])));
+    const sw = r.acts.filter(a => a.tool && /^web_search/.test(a.tool.id) && a.detail && a.detail.results).pop();
+    assert.ok(sw.detail.query === 'zebra migration' && sw.detail.count >= 3);
+    assert.ok(r.src && r.src.sources.length >= 3 && r.src.sources[0].n === 1 && r.src.sources[0].dom, 'full source metadata');
+    const urls = r.src.sources.map(s => s.u); assert.equal(new Set(urls).size, urls.length, 'the same URL from two searches is one source');
+    assert.ok(r.cit && r.cit.invalid.includes(99) && r.cit.used.includes(1), 'citations frame reports used and invalid');
+  } finally { await S.stop(); }
+});
