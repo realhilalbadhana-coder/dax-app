@@ -88,13 +88,19 @@ function stepDetail(s){const d=s.detail;if(!d)return '';let h='';
   return h?'<div class="sd">'+h+'</div>':''}
 function stepRow(m,s,live){const has=!!(s.detail&&(s.detail.query||s.detail.queries||s.detail.results||s.detail.pages));const op=has&&(s.open!==undefined?s.open:live&&s.state==='run');const secs=s.t1&&s.t0?Math.max(0,Math.round((s.t1-s.t0)/100)/10):null;
   return `<div class="st ${s.state}${has?' hd':''}"><div class="ic">${stepIcon(s)}</div><div class="sx"${has?` data-stepog="${esc(m.id)}|${esc(s.eventId)}"`:''}><b>${esc(s.title)}</b>${secs!==null&&s.state!=='run'?`<small>${secs}s</small>`:''}${has?`<i class="chev">${op?'−':'+'}</i>`:''}${op?stepDetail(s):''}</div></div>`}
-function actRunHtml(m){const r=m.act;if(!r||r.hide)return '';const st=r.status;
+function actRunHtmlOld(m){const r=m.act;if(!r||r.hide)return '';const st=r.status;
   const n=r.steps.length,fail=st==='fail';
   if(st!=='run'&&!r.xp){return `<div class="run"><button type="button" data-acttog="${m.id}" class="rh" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;color:inherit">${ic(st==='fail'?'x':st==='cancel'?'stop':'check')}<div class="t">${fail?'Something needs attention':'Activity'} · ${n} step${n===1?'':'s'} · ${fail?'Failed':st==='cancel'?'Stopped':'Done'}</div><span class="pill ${fail?'fail':st==='cancel'?'':'ok'}">${fail?'Failed':st==='cancel'?'Stopped':'Done'}</span></button></div>`}
   const pill=st==='run'?'<span class="pill going">Working</span>':st==='ok'?'<span class="pill ok">Done</span>':st==='cancel'?'<span class="pill">Stopped</span>':'<span class="pill fail">Failed</span>';
   const more=st==='run'&&!r.steps.some(s=>s.state==='run');
   return `<div class="run"><div class="rh"${st!=='run'?` data-acttog="${m.id}" style="cursor:pointer"`:''}>${ic('spark')}<div class="t">Agent activity</div>${pill}</div>
   <div class="tl">${r.steps.map(s=>stepRow(m,s,st==='run')).join('')}${more?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>Working</b><div class="shim"></div></div></div>`:''}</div></div>`}
+function actLineOn(){try{return localStorage.getItem('dax.actline')!=='0'}catch(e){return true}}
+function actRunHtml(m){if(!actLineOn())return actRunHtmlOld(m);const r=m.act;if(!r||r.hide)return '';const st=r.status;const n=r.steps.length;
+  let txt;if(st==='run'){const cur=[...r.steps].reverse().find(s=>s.state==='run')||r.steps[n-1];txt=cur&&cur.title?cur.title:'Working';if(!/[….]$/.test(txt))txt+='…'}
+  else if(st==='fail')txt='Something needs attention';else if(st==='cancel')txt='Stopped';else txt='Done · '+n+' step'+(n===1?'':'s');
+  const open=!!r.xp;
+  return `<div class="alw"><button type="button" class="alin ${st==='run'?'live':''}" data-acttog="${m.id}" aria-expanded="${open}">${ic('globe')}<span class="alt">${esc(txt)}</span></button>${open?`<div class="alx">${r.steps.map(s=>stepRow(m,s,false)).join('')}</div>`:''}</div>`}
 function msgHtml(m){CITE=(m.role!=='user'&&m.sources&&m.sources.length)?m:null;
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
