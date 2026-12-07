@@ -293,8 +293,8 @@ function pfPick(q, intent) {
   return PF.filter(f => f[2].split(' ').some(t => want.has(t)));
 }
 async function pubFeedSearch(q, intent, deps) {
-  deps = deps || {}; const GENP = new Set('latest news today week this best update updates live breaking about what when where who how the a an of in on to for is are was were and or with from by new now aaj abhi'.split(' '));
-  const kw = [...new Set(tokens(q).filter(w => !GENP.has(w) && w.length > 1))]; const stats = { feeds: 0, ok: 0, cached: 0, items: 0, matched: 0 }; if (!kw.length) return { list: [], stats };
+  deps = deps || {}; const GENP = new Set('latest news today week this best update updates live breaking about what when where who how the a an of in on to for is are was were and or with from by new now aaj abhi official announcement announced result results report reports headline headlines january february march april may june july august september october november december'.split(' '));
+  const kw = [...new Set(tokens(q).filter(w => !GENP.has(w) && w.length > 1 && !/^(19|20)\d\d$/.test(w)))]; const stats = { feeds: 0, ok: 0, cached: 0, items: 0, matched: 0 }; if (!kw.length) return { list: [], stats };
   const feeds = pfPick(q, intent).slice(0, deps.pfMaxFeeds || 16); stats.feeds = feeds.length;
   const res = await Promise.all(feeds.map(f => pfLoad(f, deps)));
   const all = []; res.forEach((r, i) => { if (r.status === 200) stats.ok++; if (r.cached) stats.cached++; stats.items += r.items.length; r.items.forEach(it => all.push(Object.assign({ surl: '' }, it))); });
@@ -326,7 +326,7 @@ async function search(q, deps) {
   const jobs = [];
   if (base) queries.forEach((qq, i) => jobs.push(searxng(base, qq, { categories: i === 0 ? intent.categories : ['general'], time_range: intent.time_range, fetch: deps.fetch, ua: deps.ua, timeoutMs: +env.SEARXNG_TIMEOUT_MS || 5000 })));
   (deps.fallbacks || []).forEach(f => jobs.push(Promise.resolve().then(() => f(q))));
-  let pf = null; if (env.PUB_FEEDS === '1' && intent.news && deps.pubfeeds !== false) jobs.push(pubFeedSearch(q, intent, deps).then(r => { pf = r.stats; return r.list; }));
+  let pf = null; if (env.PUB_FEEDS === '1' && deps.pubfeeds !== false) jobs.push(pubFeedSearch(q, intent, deps).then(r => { pf = r.stats; return r.list; }));
   // collect as jobs finish; stop waiting at the budget so one slow engine cannot stall the answer
   const done = []; let searxOk = false; const nS = base ? queries.length : 0;
   const budget = +env.SEARCH_V2_BUDGET_MS || 4500;
