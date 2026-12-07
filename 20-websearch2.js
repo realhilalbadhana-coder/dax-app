@@ -217,11 +217,12 @@ async function search(q, deps) {
     Promise.all(jobs.map((j, i) => j.then(v => { if (Array.isArray(v) && v.length) { done.push(v); if (i < nS) searxOk = true; } }, () => {}))),
     new Promise(r => setTimeout(r, budget))]);
   const lists = done.slice();
-  if (!lists.length) return [];
+  if (!lists.length) { module.exports.last = { at: new Date().toISOString(), ms: Date.now() - t0, searxng: false, lists: 0, results: 0 }; return []; }
   let items = fuse(lists, q, intent);
   items = items.slice(0, +env.SEARCH_V2_MAX || 10);
   if (deps.read !== false) await readTop(items, +env.SEARCH_V2_READ || 3, deps);
   items.meta = { ms: Date.now() - t0, queries, intent, searxng: searxOk, lists: lists.length };
+  module.exports.last = { at: new Date().toISOString(), ms: items.meta.ms, searxng: searxOk, lists: lists.length, results: items.length, read: items.filter(x => x.page).length, domains: [...new Set(items.map(x => hostOf(x.url)))].slice(0, 8) };
   return items;
 }
 
