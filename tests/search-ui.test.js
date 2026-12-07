@@ -68,3 +68,7 @@ test('bare URL bullets are hidden only when the message has an images frame; pro
  assert.equal(f(t,{images:[1]}),'RBI up.\n- [Firstpost](https://a.com/y) says up\nDone.');assert.equal(f(t,{}),t);
  const ak=fs.readFileSync(path.join(SRC||path.join(__dirname,'..'),SRC?'agentkit.js':'11-agentkit.js'),'utf8');assert.match(ak,/who \(is\|was\|are\)\|where is\|tell me about/);
 });
+test('groq 400 keeps the error code and switches to the next model instead of ending the turn',()=>{
+ const ak=fs.readFileSync(path.join(SRC||path.join(__dirname,'..'),SRC?'agentkit.js':'11-agentkit.js'),'utf8');
+ assert.match(ak,/e\.detail = det\.trim\(\)/);assert.match(ak,/e\.status === 400 && !last && process\.env\.AGENTKIT_400_SWITCH !== '0'/);
+});
