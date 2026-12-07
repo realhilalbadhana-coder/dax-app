@@ -25,7 +25,8 @@ function sheet(title,html,o={}){sheetLock=!!o.lock;$('#sht').textContent=title;$
 function closeSheet(force){if(sheetLock&&!force)return;$('#sheet').hidden=true;sheetLock=false;clearInterval(ghTimer)}
 $('#shx').onclick=()=>closeSheet();$('.shbg').onclick=()=>closeSheet();
 // ---------- markdown ----------
-function inline(s){return esc(s).replace(/【(\d+)】/g,'<sup class="cite">$1</sup>').replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g,'$1<i>$2</i>').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/(^|\s)(https?:\/\/[^\s<]+)/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>')}
+let CITE=null;
+function inline(s){return esc(s).replace(/【(\d+)】/g,'<sup class="cite">$1</sup>').replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g,'$1<i>$2</i>').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/(^|\s)(https?:\/\/[^\s<]+)/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>').replace(/\[(\d{1,3})\](?!\()/g,(x,n)=>{if(!CITE)return x;const r=CITE.sources[+n-1];if(!r||!/^https?:/i.test(r.u||''))return '';const d=r.dom||host(r.u);return '<a class="cc" href="'+esc(r.u)+'" target="_blank" rel="noopener" data-tip="'+esc((d?d+' · ':'')+String(r.t||'').slice(0,80))+'">'+n+'</a>'})}
 function md(t){const out=[];const parts=String(t).split(/```/);
   parts.forEach((p,k)=>{if(k%2){const lg=(p.match(/^(\w*)\n/)||[,''])[1];out.push('<div class="codec"><div class="ch"><span>'+esc(lg||'code')+'</span><button data-cc type="button">'+ic('copy')+'Copy</button></div><pre><code>'+esc(p.replace(/^\w*\n/,''))+'</code></pre></div>');return}
    let list=null,tb=[];const flush=()=>{if(list){out.push('</'+list+'>');list=null}if(tb.length){const rows=tb.filter(r=>!/^\s*\|?[\s:|-]+\|?\s*$/.test(r)).map(r=>r.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim()));if(rows.length){out.push('<div class="tw"><table><thead><tr>'+rows[0].map(c=>'<th>'+inline(c)+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(1).map(r=>'<tr>'+r.map(c=>'<td>'+inline(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>')}tb=[]}};
@@ -58,7 +59,10 @@ function artOpen(a,vs){vs=vs||artVers(a);const safe=a.type==='html'||a.type==='s
 // ---------- render ----------
 const msgsEl=$('#msgs'),chatEl=$('#chat');
 function host(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch{return u||''}}
-function srcsHtml(m){return m.sources&&m.sources.length&&m.content?'<div class="srcs">'+m.sources.map((r,i)=>`<a class="src" href="${esc(r.u)}" target="_blank" rel="noopener"><b>${i+1}. ${esc((r.t||'').slice(0,90))}</b><span>${esc(r.s||host(r.u))}</span></a>`).join('')+'</div>':''}
+function favHtml(r){const d=r.dom||host(r.u)||'';const L=(d||r.s||'?').replace(/^www\./,'').charAt(0).toUpperCase();return `<span class="fav"><i>${esc(L)}</i>${d?`<img alt="" loading="lazy" referrerpolicy="no-referrer" src="https://${esc(d)}/favicon.ico" onload="this.style.opacity=1" onerror="this.remove()">`:''}</span>`}
+function srcsHtml(m){if(!(m.sources&&m.sources.length&&m.content))return '';const used=m.cites&&m.cites.used?new Set(m.cites.used):null;const cl=(m.cites&&m.cites.claims)||[];
+  const card=(r,i)=>{const d=r.dom||host(r.u);const sup=cl.filter(c=>c.n===i+1);const weak=sup.length&&sup.every(c=>c.match==='weak');return `<a class="src${used&&!used.has(i+1)?' unused':''}" href="${esc(r.u)}" target="_blank" rel="noopener" id="${esc(m.id)}-s${i+1}">${favHtml(r)}<div class="sb"><b><em>${i+1}</em>${esc((r.t||'').slice(0,100))}</b><span>${esc(d||r.s||'')}${r.rd?' · read':' · snippet only'}${weak?' · weak match':''}</span><small>${esc(r.u)}</small>${sup.length?`<q>${esc(sup[0].claim.slice(0,110))}</q>`:''}</div></a>`};
+  const open=m.srcOpen;const arr=m.sources;return `<div class="srch" data-srctog="${esc(m.id)}"><b>Sources</b><span>${arr.length}${used?' · '+used.size+' cited':''}</span><i>${open?'−':'+'}</i></div>`+(open||arr.length<=3?'<div class="srcl">'+arr.map(card).join('')+'</div>':'<div class="srcl">'+arr.slice(0,3).map(card).join('')+'</div>')}
 function actHtml(a){if(!a)return'';const done=a.done;return `<div class="act" data-id="${esc(a.id)}"><div class="h">${ic('github')} ${esc(a.title||'Confirm GitHub action')}</div><div>${esc(a.summary)}</div>${a.preview?`<pre>${esc(a.preview)}</pre>`:''}${done?'':`<div class="btns"><button class="btn primary ok" style="flex:1">${ic('check')} Confirm</button><button class="btn no">Cancel</button></div>`}${a.result?`<div class="res${a.err?' err':''}">${a.resultHtml||esc(a.result)}</div>`:''}</div>`}
 function stepIcon(s){return s.state==='run'?'<div class="spin"></div>':s.state==='ok'?ic('check'):s.state==='fail'?ic('x'):s.state==='cancel'?ic('stop'):ic('cursor')}
 function runHtml(m){const r=m.run;const st=r.status;
@@ -67,14 +71,22 @@ function runHtml(m){const r=m.run;const st=r.status;
   return `<div class="run"><div class="rh">${ic('globe')}<div class="t">${esc(m.task)}</div>${pill}</div>
   <div class="frame"><div class="fbar"><i class="dot"></i><span>${esc(r.url||'about:blank')}</span></div>${r.shot?`<img alt="Live browser view" src="data:image/jpeg;base64,${r.shot}">`:`<div class="ph">${st==='run'?'Starting browser…':'No screenshot'}</div>`}</div>
   <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b>${s.sub?`<small>${esc(s.sub)}</small>`:''}</div></div>`).join('')}${thinking?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>${r.steps.length?'Thinking about next step':'Starting up'}</b><div class="shim"></div></div></div>`:''}${st==='fail'&&r.error?`<div class="res err">${esc(r.error)}</div>`:''}</div></div>`}
+function stepDetail(s){const d=s.detail;if(!d)return '';let h='';
+  if(d.queries&&d.queries.length)h+='<div class="dq">'+d.queries.map(q=>'<span>'+ic('search')+esc(q)+'</span>').join('')+'</div>';else if(d.query)h+='<div class="dq"><span>'+ic('search')+esc(d.query)+'</span></div>';
+  if(typeof d.count==='number'&&s.tool==='web_search')h+='<div class="dn">'+d.count+' result'+(d.count===1?'':'s')+' found</div>';
+  if(d.results&&d.results.length)h+='<div class="dr">'+d.results.map(r=>`<a href="${esc(r.url)}" target="_blank" rel="noopener">${favHtml({dom:r.domain,u:r.url,s:r.source})}<span>${esc(String(r.title||'').slice(0,90))}</span><small>${esc(r.domain||r.source||'')}</small></a>`).join('')+'</div>';
+  if(d.pages&&d.pages.length)h+='<div class="dr">'+d.pages.map(p=>`<div class="pg ${p.state}">${favHtml({dom:p.domain,u:p.url})}<span>${esc(p.domain||host(p.url))}</span><small>${p.state==='done'?'read '+(p.chars||0)+' chars':p.state==='failed'?esc(p.error||'failed'):p.state==='running'?'opening…':'queued'}</small></div>`).join('')+'</div>';
+  return h?'<div class="sd">'+h+'</div>':''}
+function stepRow(m,s,live){const has=!!(s.detail&&(s.detail.query||s.detail.queries||s.detail.results||s.detail.pages));const op=has&&(s.open!==undefined?s.open:live&&s.state==='run');const secs=s.t1&&s.t0?Math.max(0,Math.round((s.t1-s.t0)/100)/10):null;
+  return `<div class="st ${s.state}${has?' hd':''}"><div class="ic">${stepIcon(s)}</div><div class="sx"${has?` data-stepog="${esc(m.id)}|${esc(s.eventId)}"`:''}><b>${esc(s.title)}</b>${secs!==null&&s.state!=='run'?`<small>${secs}s</small>`:''}${has?`<i class="chev">${op?'−':'+'}</i>`:''}${op?stepDetail(s):''}</div></div>`}
 function actRunHtml(m){const r=m.act;if(!r||r.hide)return '';const st=r.status;
   const n=r.steps.length,fail=st==='fail';
   if(st!=='run'&&!r.xp){return `<div class="run"><button type="button" data-acttog="${m.id}" class="rh" style="width:100%;text-align:left;background:none;border:0;cursor:pointer;color:inherit">${ic(st==='fail'?'x':st==='cancel'?'stop':'check')}<div class="t">${fail?'Something needs attention':'Activity'} · ${n} step${n===1?'':'s'} · ${fail?'Failed':st==='cancel'?'Stopped':'Done'}</div><span class="pill ${fail?'fail':st==='cancel'?'':'ok'}">${fail?'Failed':st==='cancel'?'Stopped':'Done'}</span></button></div>`}
   const pill=st==='run'?'<span class="pill going">Working</span>':st==='ok'?'<span class="pill ok">Done</span>':st==='cancel'?'<span class="pill">Stopped</span>':'<span class="pill fail">Failed</span>';
   const more=st==='run'&&!r.steps.some(s=>s.state==='run');
   return `<div class="run"><div class="rh"${st!=='run'?` data-acttog="${m.id}" style="cursor:pointer"`:''}>${ic('spark')}<div class="t">Agent activity</div>${pill}</div>
-  <div class="tl">${r.steps.map(s=>`<div class="st ${s.state}"><div class="ic">${stepIcon(s)}</div><div class="sx"><b>${esc(s.title)}</b></div></div>`).join('')}${more?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>Working</b><div class="shim"></div></div></div>`:''}</div></div>`}
-function msgHtml(m){
+  <div class="tl">${r.steps.map(s=>stepRow(m,s,st==='run')).join('')}${more?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>Working</b><div class="shim"></div></div></div>`:''}</div></div>`}
+function msgHtml(m){CITE=(m.role!=='user'&&m.sources&&m.sources.length)?m:null;
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
   if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
@@ -161,11 +173,11 @@ async function runChat(bm){
   try{for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+1);if(!line.startsWith('data:')||line.includes('[DONE]'))continue;
     try{const j=JSON.parse(line.slice(5));if(j.route==='agent'){bm.toAgent=j.task;continue}if(j.fallback){toast('Selected model busy, answered by '+j.fallback);continue}if(j.action){bm.action=j.action;paint(bm);continue}if(j.activity){const A=j.activity;if(!bm.act||bm.act.taskId!==A.taskId){if(bm.act&&bm.act.status==='run')bm.act.status='ok';bm.act={taskId:A.taskId,status:'run',steps:[],seen:{},t0:Date.now(),show:false,hide:false,xp:false};setTimeout(()=>{const R3=bm.act;if(R3&&!R3.show&&!R3.hide){R3.show=true;paint(bm)}},200)}const R2=bm.act;if(R2.seen[A.eventId]){paint(bm);continue}R2.seen[A.eventId]=1;
-if(A.type==='tool.started'){if(R2.status!=='run'){paint(bm);continue}R2.steps.forEach(s=>{if(s.state==='run')s.state='ok'});R2.steps.push({eventId:A.eventId,state:'run',title:A.message||(A.tool&&A.tool.label)||'Working'})}
-else if(A.type==='tool.completed'||A.type==='tool.failed'){const s=R2.steps.find(x=>x.eventId===A.operationId)||R2.steps[R2.steps.length-1];if(s){s.state=A.type==='tool.failed'?'fail':'ok';if(A.message)s.title=A.message}}
-else if(A.type==='tool.progress'){const s=R2.steps.find(x=>x.eventId===A.operationId);if(s&&A.message)s.title=A.message}
+if(A.type==='tool.started'){if(R2.status!=='run'){paint(bm);continue}R2.steps.forEach(s=>{if(s.state==='run')s.state='ok'});R2.steps.push({eventId:A.eventId,state:'run',tool:A.tool&&A.tool.id,label:A.tool&&A.tool.label,t0:Date.now(),title:A.message||(A.tool&&A.tool.label)||'Working'})}
+else if(A.type==='tool.completed'||A.type==='tool.failed'){const s=R2.steps.find(x=>x.eventId===A.operationId)||R2.steps[R2.steps.length-1];if(s){s.state=A.type==='tool.failed'?'fail':'ok';if(A.message)s.title=A.message;if(A.detail)s.detail=A.detail;s.t1=Date.now()}}
+else if(A.type==='tool.progress'){const s=R2.steps.find(x=>x.eventId===A.operationId);if(s){if(A.message)s.title=A.message;if(A.detail)s.detail=Object.assign({},s.detail||{},A.detail)}}
 else if(A.type==='task.completed'||A.type==='task.failed'){R2.steps.forEach(s=>{if(s.state==='run')s.state=A.type==='task.failed'?'fail':'ok'});R2.status=A.type==='task.failed'?'fail':'ok';if(!R2.show&&(Date.now()-R2.t0)<200){R2.hide=true}else R2.show=true}
-paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}if(j.bubble===true){if(curB.content.trim()){curB.streaming=false;curB.bb=1;paint(curB);const nb={id:uid(),role:'assistant',content:'',streaming:true,bb:1};cur.m.splice(cur.m.indexOf(curB)+1,0,nb);curB=nb;paint(nb)}continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){curB.content+=d;paint(curB)}}catch{}}}
+paint(bm);continue}if(j.citations){bm.cites=j.citations;paint(bm);continue}if(j.searched){bm.sources=j.sources;paint(bm);continue}if(j.bubble===true){if(curB.content.trim()){curB.streaming=false;curB.bb=1;paint(curB);const nb={id:uid(),role:'assistant',content:'',streaming:true,bb:1};cur.m.splice(cur.m.indexOf(curB)+1,0,nb);curB=nb;paint(nb)}continue}const d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(d){curB.content+=d;paint(curB)}}catch{}}}
   }catch(e){if(e.name==='AbortError'){bm.content=(bm.content?bm.content+'\n\n':'')+'(stopped)';if(bm.act){bm.act.steps.forEach(s=>{if(s.state==='run')s.state='cancel'});if(bm.act.status==='run')bm.act.status='cancel';paint(bm)}}}
   bm.streaming=false;if(curB!==bm){curB.streaming=false;paint(curB)}paint(bm);
   if(bm.toAgent){bm.task=bm.toAgent;bm.run={status:'run',steps:[],shot:'',url:'',error:''};paint(bm);await runAgent(bm,bm.task);return}
@@ -360,7 +372,7 @@ const sv=o=>{localStorage['dax.set']=JSON.stringify(Object.assign(S(),o))};
 function applySet(){const s=S();const t=s.theme||'light';const dark=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.body.classList.toggle('dark',dark);document.documentElement.style.fontSize=({s:'14px',m:'16px',l:'18px'})[s.size||'m']}
 applySet();
 
-msgHtml=function(m){
+msgHtml=function(m){CITE=(m.role!=='user'&&m.sources&&m.sources.length)?m:null;
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div><div class="uacts"><button data-copyu type="button" aria-label="Copy">${ic('copy')}</button><button data-editu type="button" aria-label="Edit message">${ic('edit')}</button></div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">'+(m.re&&m.re.id?'<div class="qr" data-qr="'+esc(m.re.id)+'"><b>You</b><span>'+esc(m.re.t||'')+'</span></div>':'');
   if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
@@ -369,6 +381,7 @@ msgHtml=function(m){
   if(m.content&&!m.streaming)h+='<div class="macts"><button data-copy type="button" aria-label="Copy">'+ic('copy')+'</button><button data-fb="up" class="'+(m.fb==='up'?'on':'')+'" type="button" aria-label="Good response">'+ic('up')+'</button><button data-fb="down" class="'+(m.fb==='down'?'on':'')+'" type="button" aria-label="Bad response">'+ic('down')+'</button><button data-share type="button" aria-label="Share">'+ic('share')+'</button><button data-say type="button" aria-label="Read aloud">'+ic('vol')+'</button>'+(cur&&cur.m[cur.m.length-1]===m?'<button data-retry type="button" aria-label="Regenerate">'+ic('retry')+'</button>':'')+'</div>';
   return h+'</div>'};
 document.addEventListener('click',e=>{
+  {const so=e.target.closest('[data-srctog]');if(so){const m1=cur&&cur.m.find(x=>x.id===so.dataset.srctog);if(m1){m1.srcOpen=!m1.srcOpen;save();paint(m1,false)}return}const sg=e.target.closest('[data-stepog]');if(sg&&!e.target.closest('a')){const [mid,eid]=sg.dataset.stepog.split('|');const m2=cur&&cur.m.find(x=>x.id===mid);const st2=m2&&m2.act&&m2.act.steps.find(x=>x.eventId===eid);if(st2){const live=m2.act.status==='run';st2.open=st2.open!==undefined?!st2.open:!(live&&st2.state==='run');save();paint(m2,false)}return}}
   const tg=e.target.closest('[data-acttog]');if(tg){const g0=tg.closest('.m');const m0=cur&&cur.m.find(x=>x.id===g0.dataset.id);if(m0&&m0.act){m0.act.xp=!m0.act.xp;save();paint(m0,false)}return}
   const g=e.target.closest('.m');if(!g)return;
   const m=cur&&cur.m.find(x=>x.id===g.dataset.id);if(!m)return;
