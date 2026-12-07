@@ -61,3 +61,10 @@ test('wikimedia images: licensed, https, big enough, title must match the query,
  assert.deepEqual(await wikiImgs('a b',f),[]);
  const ak=fs.readFileSync(path.join(__dirname,'..','11-agentkit.js'),'utf8');assert.match(ak,/D\.wikiImgs\(lu\.content\)/);assert.match(srv,/imgFrame, wikiImgs,/);
 });
+test('bare URL bullets are hidden only when the message has an images frame; prose links stay',()=>{
+ const i=app.indexOf('function noUrlLines'),e=app.indexOf('function artBody');global.localStorage={getItem:()=>null};
+ const f=new Function('localStorage',app.slice(i,e)+';return noUrlLines')(global.localStorage);
+ const t='RBI up.\n- https://a.com/x.html\n* [https://a.com/y](https://a.com/y)\n- [Firstpost](https://a.com/y) says up\nDone.';
+ assert.equal(f(t,{images:[1]}),'RBI up.\n- [Firstpost](https://a.com/y) says up\nDone.');assert.equal(f(t,{}),t);
+ const ak=fs.readFileSync(path.join(SRC||path.join(__dirname,'..'),SRC?'agentkit.js':'11-agentkit.js'),'utf8');assert.match(ak,/who \(is\|was\|are\)\|where is\|tell me about/);
+});
