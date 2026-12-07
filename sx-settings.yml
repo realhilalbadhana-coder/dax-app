@@ -1,0 +1,21 @@
+# SearXNG settings used by the DAX sidecar (127.0.0.1 only). Secret key comes from SEARXNG_SECRET at spawn time.
+use_default_settings: true
+general:
+  debug: false
+  instance_name: "dax-sidecar"
+  enable_metrics: false
+server:
+  limiter: false
+  image_proxy: false
+  bind_address: "127.0.0.1"
+  port: 8888
+  secret_key: "replaced-at-runtime-by-SEARXNG_SECRET"
+search:
+  formats: [html, json]
+  safe_search: 1
+  autocomplete: ""
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 6.0
+  pool_connections: 20
+  pool_maxsize: 10
