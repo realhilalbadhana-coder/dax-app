@@ -159,7 +159,7 @@ async function groqCall(modelId, messages, tools) {
   const body = { model: modelId, messages, temperature: 0.2, max_tokens: 1200 };
   if (tools && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
   const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + D.KEYS.groq }, signal: AbortSignal.timeout(CALL_MS), body: JSON.stringify(body) });
-  if (!r.ok) { const e = new Error('groq ' + r.status); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0; throw e; }
+  if (!r.ok) { let det = ''; try { const bj = JSON.parse(await r.text()); const er = bj && bj.error || {}; det = String(er.code || er.type || '') + ' ' + String(er.message || '').slice(0, 160); } catch {} const e = new Error('groq ' + r.status + (det.trim() && r.status === 400 ? ' (' + det.trim().replace(/\s+/g, ' ') + ')' : '')); e.detail = det.trim(); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0; throw e; }
   const j = await r.json();
   const m = j.choices && j.choices[0] && j.choices[0].message;
   if (!m) throw new Error('groq: empty response');
@@ -509,7 +509,7 @@ async function handleChat(o) {
           return m;
         } catch (e) {
           lastErr = e;
-          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, model: prov === 'groq' ? modelId : undefined, ok: false, status: e.status || 0, attempt: a });
+          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, model: prov === 'groq' ? modelId : undefined, ok: false, status: e.status || 0, attempt: a, detail: e.detail || undefined });
           if (!retryable(e) || a === retries) break;
           const wait = Math.min(capMs, e.retryAfter ? e.retryAfter * 1000 : BACKOFF_MS() * Math.pow(2, a));
           if (e.retryAfter && e.retryAfter * 1000 > capMs) break; // asked to wait longer than we will: let the caller switch model
@@ -527,7 +527,7 @@ async function handleChat(o) {
         try { return await tryProvider('groq', chain[gIdx], last ? MAX_RETRIES : 0, last ? LONG_WAIT_MS() : RETRY_CAP_MS); }
         catch (e) {
           lastE = e;
-          if (!retryable(e)) throw e;
+          if (!retryable(e) && !(e && e.status === 400 && !last && process.env.AGENTKIT_400_SWITCH !== '0')) throw e;
           if (!last) { emit('start', 'model_switch', 'Model busy, switching to a backup model'); emit('done', 'model_switch', 'Using ' + chain[gIdx + 1]); }
         }
       }
