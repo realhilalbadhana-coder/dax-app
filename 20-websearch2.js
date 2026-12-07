@@ -276,7 +276,7 @@ function parseFeed(xml, feedName) {
   return out;
 }
 async function pfLoad(feed, deps) {
-  const c = PF_CACHE.get(feed[1]); if (c && Date.now() - c.t < PF_TTL) return { items: c.items, cached: true, status: 200 };
+  const c = PF_CACHE.get(feed[1]); if (c && !deps.force && Date.now() - c.t < PF_TTL) return { items: c.items, cached: true, status: 200 };
   const t0 = Date.now();
   try {
     const r = await (deps.fetch || fetch)(feed[1], { headers: { 'user-agent': deps.ua || 'Mozilla/5.0 (compatible; DAX/1.0)', accept: 'application/rss+xml,application/xml,text/xml' }, signal: AbortSignal.timeout(deps.pfTimeoutMs || 3500), redirect: 'follow' });
@@ -346,4 +346,11 @@ async function search(q, deps) {
   return items;
 }
 
-module.exports = { pubFeedSearch, pubFeedProbe, parseFeed, gnState: () => ({ cached: GN_CACHE.size, paused_s: Math.max(0, Math.round((gnPause - Date.now()) / 1000)) }), decodeGNews, decodeItems, pageMeta, enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };
+let pfWarmT = null;
+// Keeps the publisher feed cache warm (feeds are cached 8 min) so a search never waits for cold feed fetches. Only runs when PUB_FEEDS=1.
+function pfWarm(deps) {
+  deps = deps || {}; if ((deps.env || process.env).PUB_FEEDS !== '1' || pfWarmT) return;
+  const run = () => Promise.all(PF.map(f => pfLoad(f, Object.assign({}, deps, { pfTimeoutMs: 8000, force: true })).catch(() => {}))).catch(() => {});
+  run(); pfWarmT = setInterval(run, 6 * 60 * 1000); if (pfWarmT.unref) pfWarmT.unref();
+}
+module.exports = { pfWarm, pubFeedSearch, pubFeedProbe, parseFeed, gnState: () => ({ cached: GN_CACHE.size, paused_s: Math.max(0, Math.round((gnPause - Date.now()) / 1000)) }), decodeGNews, decodeItems, pageMeta, enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };
