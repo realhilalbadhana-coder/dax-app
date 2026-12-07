@@ -27,3 +27,5 @@ test('snippets are stripped of HTML on server and client; d falls back to the pa
 test('escaped HTML in snippets is decoded then stripped',()=>{assert.match(srv,/replace\(\/&lt;\/g/);assert.match(app,/replace\(\/&lt;\/g/)});
 
 test('model citation marks in the 【n】 form also become source pills',()=>{assert.match(app,/CITE\?'\['\+n\+'\]'/)});
+
+test('reply quote (You + question) is hidden on search and agent replies',()=>{assert.match(app,/m\.re&&m\.re\.id&&!\(m\.run\|\|m\.act/)});
