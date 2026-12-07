@@ -509,3 +509,5 @@ a.cc:hover{transform:translateY(-1px)}a.cc[data-tip]:hover::after{content:attr(d
 @media(min-width:760px){.srcl{display:grid;grid-template-columns:1fr 1fr}}
 
 .srcnote{font-size:12px;color:var(--mut,#7a5a5a);background:rgba(84,29,43,.07);border-radius:10px;padding:8px 10px;margin:6px 0}
+
+html body:has(#sheet:not([hidden])) #sxbar{opacity:0!important;pointer-events:none!important;transform:translateX(-50%) translateY(90px)!important}
