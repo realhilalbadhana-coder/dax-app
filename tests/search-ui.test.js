@@ -21,3 +21,5 @@ test('pageMeta: og fields, https only, no private hosts, no fetching',()=>{
  for(const bad of ['http://a.example.com/x.jpg','https://127.0.0.1/x.jpg','https://localhost/x.jpg','https://192.168.1.5/x.jpg','https://10.0.0.1/x.png','javascript:alert(1)','data:image/png;base64,AAA'])assert.equal(W.pageMeta('<meta property="og:image" content="'+bad+'">','https://e.com/').img,'','blocked '+bad);
  assert.equal(W.pageMeta('<html></html>','https://e.com/').img,'');
 });
+
+test('snippets are stripped of HTML on server and client; d falls back to the page date',()=>{assert.match(srv,/d:r\.date\|\|r\.pubDate/);assert.match(srv,/replace\(\/<\[\^>\]\*>\/g/);assert.match(app,/replace\(\/<\[\^>\]\*>\/g,' '\)/)});
