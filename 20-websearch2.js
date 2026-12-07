@@ -106,6 +106,7 @@ function fuse(lists, q, intent, now) {
       e.dupes++;
       if (!e.snippet && r.snippet) e.snippet = r.snippet;
       if (!e.date && r.date) e.date = r.date;
+      if (!e.img && r.img) e.img = r.img;
       if (!e.page && r.page) { e.page = r.page; e.pageTitle = r.pageTitle; }
     }
     e._rrf += rr; e._hits++;
@@ -197,7 +198,7 @@ async function readTop(items, n, deps) {
     if (!got || late()) return;
     const md = toMarkdown(got.html, got.url, 1800);
     if (md.markdown.length >= 120) { r.page = md.markdown; r.pageTitle = md.title; r.pageFormat = 'markdown'; }
-    try { const mt = pageMeta(got.html, got.url); if (mt.img) r.img = mt.img; if (mt.site) r.site = mt.site; if (mt.date) r.pubDate = mt.date; if (mt.title && !r.pageTitle) r.pageTitle = mt.title; } catch {}
+    try { const mt = pageMeta(got.html, got.url); if (mt.img && !r.img) r.img = mt.img; if (mt.site) r.site = mt.site; if (mt.date) r.pubDate = mt.date; if (mt.title && !r.pageTitle) r.pageTitle = mt.title; } catch {}
   }))]);
 }
 
@@ -207,8 +208,8 @@ const GN_CACHE = new Map(); let gnPause = 0; // id -> url (300 max); gnPause = c
 async function decodeGNews(link, deps) {
   deps = deps || {}; const m = String(link || '').match(GN_RE); if (!m) return { fail: 'not_gnews' };
   if (GN_CACHE.has(m[1])) return { url: GN_CACHE.get(m[1]), how: 'cache' };
-  if (Date.now() < gnPause) return { fail: 'cooldown' };
-  const r0 = await decodeGNews1(link, deps); if (r0.url) { GN_CACHE.set(m[1], r0.url); if (GN_CACHE.size > 300) GN_CACHE.delete(GN_CACHE.keys().next().value); } else if (/_429$/.test(r0.fail || '')) gnPause = Date.now() + 10 * 60 * 1000; return r0;
+  if (!deps.noPause && Date.now() < gnPause) return { fail: 'cooldown' };
+  const r0 = await decodeGNews1(link, deps); if (deps.noPause) return r0; if (r0.url) { GN_CACHE.set(m[1], r0.url); if (GN_CACHE.size > 300) GN_CACHE.delete(GN_CACHE.keys().next().value); } else if (/_429$/.test(r0.fail || '')) gnPause = Date.now() + 10 * 60 * 1000; return r0;
 }
 async function decodeGNews1(link, deps) {
   deps = deps || {}; const m = String(link || '').match(GN_RE);
@@ -216,12 +217,19 @@ async function decodeGNews1(link, deps) {
   try {
     const b = Buffer.from(id.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
     if (b[0] === 8 && b[1] === 0x13 && b[2] === 0x22) { let x = b.subarray(3); if (x.length >= 3 && x[x.length - 3] === 0xd2 && x[x.length - 2] === 1 && x[x.length - 1] === 0) x = x.subarray(0, x.length - 3); let len = x[0], off = 1; if (len >= 0x80) { len = (len & 0x7f) | (x[1] << 7); off = 2; } const u = x.subarray(off, off + len).toString('utf8'); if (/^https?:\/\//.test(u)) return { url: u, how: 'direct' }; }
-    const h = await f('https://news.google.com/rss/articles/' + id, { headers: { 'user-agent': ua }, signal: AbortSignal.timeout(ms) });
+    const v = deps.variant || 'v0'; const browser = v !== 'v0';
+    const BH = browser ? { 'accept-language': 'en-US,en;q=0.9', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'none', 'upgrade-insecure-requests': '1' } : {};
+    const consent = v === 'v3' ? 'CONSENT=YES+cb.20240101-00-p0.en+FX+100; SOCS=CAI' : '';
+    const h = await f((v === 'v4' ? 'https://news.google.com/read/' : 'https://news.google.com/rss/articles/') + id + (browser ? '?hl=en-US&gl=US&ceid=US%3Aen' : ''), { headers: Object.assign({ 'user-agent': ua }, BH, consent ? { cookie: consent } : {}), signal: AbortSignal.timeout(ms) });
     if (!h.ok) return { fail: 'page_' + h.status };
     const html = await h.text(); const sg = (html.match(/data-n-a-sg="([^"]+)"/) || [])[1], ts = (html.match(/data-n-a-ts="([^"]+)"/) || [])[1];
     if (!sg || !ts) return { fail: /consent|captcha|unusual traffic/i.test(html) ? 'blocked_page' : 'no_signature' };
-    const req = JSON.stringify([[['Fbv4je', JSON.stringify(['garturlreq', [['X', 'X', ['X', 'X'], null, null, 1, 1, 'US:en', null, 1, null, null, null, null, null, 0, 1], 'X', 'X', 1, [1, 1, 1], 1, 1, null, 0, 0, null, 0], id, +ts, sg]), null, 'generic']]]);
-    const r = await f('https://news.google.com/_/DotsSplashUi/data/batchexecute', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', 'user-agent': ua }, body: 'f.req=' + encodeURIComponent(req), signal: AbortSignal.timeout(ms) });
+    const loc = v === 'v2' ? 'IN:en' : 'US:en';
+    const req = JSON.stringify([[['Fbv4je', JSON.stringify(['garturlreq', [['X', 'X', ['X', 'X'], null, null, 1, 1, loc, null, 1, null, null, null, null, null, 0, 1], 'X', 'X', 1, [1, 1, 1], 1, 1, null, 0, 0, null, 0], id, +ts, sg]), null, 'generic']]]);
+    let cookie = consent; try { const sc = h.headers.getSetCookie ? h.headers.getSetCookie() : []; const cj = sc.map(c => c.split(';')[0]).filter(Boolean).join('; '); if (cj && (v === 'v1' || v === 'v2' || v === 'v4')) cookie = (cookie ? cookie + '; ' : '') + cj; } catch {}
+    const url = 'https://news.google.com/_/DotsSplashUi/data/batchexecute' + (browser ? '?rpcids=Fbv4je&source-path=' + encodeURIComponent('/read/' + id) + '&hl=' + (v === 'v2' ? 'en-IN' : 'en-US') + '&gl=' + (v === 'v2' ? 'IN' : 'US') : '');
+    const hd = Object.assign({ 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', 'user-agent': ua }, browser ? { origin: 'https://news.google.com', referer: 'https://news.google.com/', 'x-same-domain': '1', 'accept-language': 'en-US,en;q=0.9', accept: '*/*' } : {}, cookie ? { cookie } : {});
+    const r = await f(url, { method: 'POST', headers: hd, body: 'f.req=' + encodeURIComponent(req), signal: AbortSignal.timeout(ms) });
     if (!r.ok) return { fail: 'batch_' + r.status };
     const t = await r.text(); let u; try { u = JSON.parse(JSON.parse(t.split('\n\n')[1])[0][2])[1]; } catch { return { fail: 'batch_parse' }; }
     return /^https?:\/\//.test(u || '') ? { url: u, how: 'batchexecute' } : { fail: 'batch_nourl' };
@@ -237,6 +245,66 @@ async function decodeItems(items, deps, stats) {
   }))]);
   const seen = new Set(); const out = []; for (const it of items) { const k = normalizeUrl(it.url); if (seen.has(k)) continue; seen.add(k); out.push(it); } return out;
 }
+
+// ---- Publisher RSS feeds (flag PUB_FEEDS=1): free public feeds read directly. Results carry the publisher's own URL, summary, date and image, so no Google redirect and real thumbnails. Cached; only matching items are used.
+const PF = [
+  ['The Hindu', 'https://www.thehindu.com/news/national/feeder/default.rss', 'in'], ['The Hindu Business', 'https://www.thehindu.com/business/feeder/default.rss', 'in biz'],
+  ['NDTV', 'https://feeds.feedburner.com/ndtvnews-top-stories', 'in'], ['Indian Express', 'https://indianexpress.com/feed/', 'in'], ['Hindustan Times', 'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml', 'in'],
+  ['Times of India', 'https://timesofindia.indiatimes.com/rssfeedstopstories.cms', 'in'], ['Livemint', 'https://www.livemint.com/rss/news', 'in biz'], ['Business Standard', 'https://www.business-standard.com/rss/latest.rss', 'in biz'],
+  ['Economic Times', 'https://economictimes.indiatimes.com/rssfeedstopstories.cms', 'in biz'], ['Moneycontrol', 'https://www.moneycontrol.com/rss/latestnews.xml', 'in biz'], ['India Today', 'https://www.indiatoday.in/rss/1206514', 'in'],
+  ['Firstpost', 'https://www.firstpost.com/commonfeeds/v1/mfp/rss/india.xml', 'in'], ['Scroll', 'https://feeds.feedburner.com/ScrollinArticles.rss', 'in'],
+  ['BBC News', 'http://feeds.bbci.co.uk/news/world/rss.xml', 'world'], ['BBC Business', 'http://feeds.bbci.co.uk/news/business/rss.xml', 'world biz'], ['BBC Technology', 'http://feeds.bbci.co.uk/news/technology/rss.xml', 'tech'],
+  ['Al Jazeera', 'https://www.aljazeera.com/xml/rss/all.xml', 'world'], ['NPR', 'https://feeds.npr.org/1001/rss.xml', 'world'], ['DW', 'https://rss.dw.com/rdf/rss-en-all', 'world'], ['Sky News', 'https://feeds.skynews.com/feeds/rss/world.xml', 'world'], ['CNBC', 'https://www.cnbc.com/id/100003114/device/rss/rss.html', 'world biz'],
+  ['TechCrunch', 'https://techcrunch.com/feed/', 'tech'], ['The Verge', 'https://www.theverge.com/rss/index.xml', 'tech'], ['Ars Technica', 'https://feeds.arstechnica.com/arstechnica/index', 'tech'], ['Wired', 'https://www.wired.com/feed/rss', 'tech'],
+  ['Space.com', 'https://www.space.com/feeds/all', 'space tech'], ['ESPNcricinfo', 'https://www.espncricinfo.com/rss/content/story/feeds/0.xml', 'sport']
+];
+const PF_CACHE = new Map(); // url -> { t, items }
+const PF_TTL = 8 * 60 * 1000;
+function xmlText(s) { return unent(String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); }
+function parseFeed(xml, feedName) {
+  const out = []; const blocks = String(xml || '').match(/<item[ >][\s\S]*?<\/item>|<entry[ >][\s\S]*?<\/entry>/g) || [];
+  for (const b of blocks.slice(0, 60)) {
+    const g = tag => { const m = b.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>', 'i')); return m ? m[1] : ''; };
+    let link = xmlText(g('link')) || (b.match(/<link[^>]+href="([^"]+)"/i) || [])[1] || xmlText(g('guid')); link = String(link || '').trim();
+    const title = xmlText(g('title')); if (!title || !/^https?:\/\//i.test(link)) continue;
+    const raw = g('description') || g('summary') || g('content:encoded') || g('content');
+    const desc = xmlText(raw).slice(0, 260); const d = xmlText(g('pubDate') || g('published') || g('updated') || g('dc:date'));
+    let img = (b.match(/<media:(?:content|thumbnail)[^>]+url="([^"]+)"/i) || [])[1] || (b.match(/<enclosure[^>]+url="([^"]+)"[^>]*type="image/i) || b.match(/<enclosure[^>]+type="image[^>]*url="([^"]+)"/i) || [])[1] || (unent(raw).match(/<img[^>]+src=["']([^"']+)["']/i) || [])[1] || (g('content:encoded') ? (unent(g('content:encoded')).match(/<img[^>]+src=["']([^"']+)["']/i) || [])[1] : '') || '';
+    try { if (img) { const u = new URL(unent(img), link); const h = u.hostname; img = (u.protocol === 'https:' && h.includes('.') && !/^\d+\.\d+\.\d+\.\d+$/.test(h) && !/^(localhost|127\.|10\.|192\.168\.|169\.254\.)/.test(h) && u.href.length < 500) ? u.href : ''; } } catch { img = ''; }
+    const ts = Date.parse(d); out.push({ title: title.slice(0, 200), url: link, snippet: desc, date: isNaN(ts) ? '' : new Date(ts).toISOString(), img, source: feedName });
+  }
+  return out;
+}
+async function pfLoad(feed, deps) {
+  const c = PF_CACHE.get(feed[1]); if (c && Date.now() - c.t < PF_TTL) return { items: c.items, cached: true, status: 200 };
+  const t0 = Date.now();
+  try {
+    const r = await (deps.fetch || fetch)(feed[1], { headers: { 'user-agent': deps.ua || 'Mozilla/5.0 (compatible; DAX/1.0)', accept: 'application/rss+xml,application/xml,text/xml' }, signal: AbortSignal.timeout(deps.pfTimeoutMs || 3500), redirect: 'follow' });
+    if (!r.ok) return { items: c ? c.items : [], status: r.status, ms: Date.now() - t0 };
+    const items = parseFeed((await r.text()).slice(0, 900000), feed[0]); PF_CACHE.set(feed[1], { t: Date.now(), items }); return { items, status: 200, ms: Date.now() - t0 };
+  } catch (e) { return { items: c ? c.items : [], status: 0, err: /abort|timeout/i.test(String(e && e.name) + String(e && e.message)) ? 'timeout' : 'error', ms: Date.now() - t0 }; }
+}
+function pfPick(q, intent) {
+  const s = ' ' + q.toLowerCase() + ' '; const want = new Set(['in', 'world']);
+  if (/\b(tech|ai|gpu|chip|iphone|android|openai|google|apple|software|startup|cyber|nvidia|gemini|chatgpt)\b/.test(s)) want.add('tech');
+  if (/\b(rbi|repo|sensex|nifty|stock|stocks|market|markets|gdp|inflation|rupee|economy|budget|bank|loan|ipo|gold|bitcoin|crypto|oil)\b/.test(s)) want.add('biz');
+  if (/\b(cricket|ipl|match|score|t20|odi|test|bcci|kohli|rohit)\b/.test(s)) want.add('sport');
+  if (/\b(space|nasa|isro|spacex|starship|rocket|moon|mars|satellite|launch)\b/.test(s)) { want.add('space'); want.add('tech'); }
+  return PF.filter(f => f[2].split(' ').some(t => want.has(t)));
+}
+async function pubFeedSearch(q, intent, deps) {
+  deps = deps || {}; const GENP = new Set('latest news today week this best update updates live breaking about what when where who how the a an of in on to for is are was were and or with from by new now aaj abhi'.split(' '));
+  const kw = [...new Set(tokens(q).filter(w => !GENP.has(w) && w.length > 1))]; const stats = { feeds: 0, ok: 0, cached: 0, items: 0, matched: 0 }; if (!kw.length) return { list: [], stats };
+  const feeds = pfPick(q, intent).slice(0, deps.pfMaxFeeds || 16); stats.feeds = feeds.length;
+  const res = await Promise.all(feeds.map(f => pfLoad(f, deps)));
+  const all = []; res.forEach((r, i) => { if (r.status === 200) stats.ok++; if (r.cached) stats.cached++; stats.items += r.items.length; r.items.forEach(it => all.push(Object.assign({ surl: '' }, it))); });
+  const need = kw.length <= 2 ? kw.length : Math.ceil(kw.length * 0.6); const scored = [];
+  for (const it of all) { const tt = new Set(tokens(it.title)), dd = new Set(tokens(it.snippet)); let hit = 0, w = 0; for (const k of kw) { if (tt.has(k)) { hit++; w += 2; } else if (dd.has(k)) { hit++; w += 1; } } if (hit >= need) scored.push({ it, w, ts: Date.parse(it.date) || 0 }); }
+  scored.sort((a, b) => b.w - a.w || b.ts - a.ts); stats.matched = scored.length;
+  const list = scored.slice(0, 8).map((x, i) => Object.assign({ kind: 'news', engines: ['pubfeed'], rank: i + 1, via: 'pubfeed' }, x.it));
+  return { list, stats };
+}
+async function pubFeedProbe(deps) { const out = []; await Promise.all(PF.map(async f => { const r = await pfLoad(f, Object.assign({}, deps, { pfTimeoutMs: 6000 })); out.push({ feed: f[0], status: r.status, items: r.items.length, img: r.items.filter(x => x.img).length, ms: r.ms || 0, err: r.err || '' }); })); return out.sort((a, b) => a.feed.localeCompare(b.feed)); }
 
 // ---- 7. main entry ----
 function enabled(env) { env = env || process.env; return env.SEARCH_V2 === '1' && !!env.SEARXNG_URL; }
@@ -258,6 +326,7 @@ async function search(q, deps) {
   const jobs = [];
   if (base) queries.forEach((qq, i) => jobs.push(searxng(base, qq, { categories: i === 0 ? intent.categories : ['general'], time_range: intent.time_range, fetch: deps.fetch, ua: deps.ua, timeoutMs: +env.SEARXNG_TIMEOUT_MS || 5000 })));
   (deps.fallbacks || []).forEach(f => jobs.push(Promise.resolve().then(() => f(q))));
+  let pf = null; if (env.PUB_FEEDS === '1' && intent.news && deps.pubfeeds !== false) jobs.push(pubFeedSearch(q, intent, deps).then(r => { pf = r.stats; return r.list; }));
   // collect as jobs finish; stop waiting at the budget so one slow engine cannot stall the answer
   const done = []; let searxOk = false; const nS = base ? queries.length : 0;
   const budget = +env.SEARCH_V2_BUDGET_MS || 4500;
@@ -266,13 +335,15 @@ async function search(q, deps) {
     new Promise(r => setTimeout(r, budget))]);
   const lists = done.slice();
   if (!lists.length) { module.exports.last = { at: new Date().toISOString(), ms: Date.now() - t0, searxng: false, lists: 0, results: 0 }; return []; }
-  let items = fuse(lists, q, intent);
+  const pfN = lists.reduce((n, l) => n + l.filter(x => x.via === 'pubfeed').length, 0); // direct publisher items replace Google redirect links when there are enough of them
+  const lists2 = pfN >= 3 ? lists.map(l => l.filter(x => !/(^|\.)news\.google\.com$/.test(hostOf(x.url)))).filter(l => l.length) : lists;
+  let items = fuse(lists2, q, intent);
   items = items.slice(0, +env.SEARCH_V2_MAX || 10);
   const gn = {}; if (env.GNEWS_DECODE === '1' && deps.decode !== false) items = await decodeItems(items, deps, gn);
   if (deps.read !== false) await readTop(items, +env.SEARCH_V2_READ || 3, deps);
   items.meta = { ms: Date.now() - t0, queries, intent, searxng: searxOk, lists: lists.length };
-  module.exports.last = { at: new Date().toISOString(), ms: items.meta.ms, searxng: searxOk, lists: lists.length, results: items.length, read: items.filter(x => x.page).length, gn: gn.tried ? gn : undefined, imgs: items.filter(x => x.img).length, domains: [...new Set(items.map(x => hostOf(x.url)))].slice(0, 8) };
+  module.exports.last = { at: new Date().toISOString(), ms: items.meta.ms, searxng: searxOk, lists: lists.length, results: items.length, read: items.filter(x => x.page).length, gn: gn.tried ? gn : undefined, pf: pf || undefined, pf_used: pfN, imgs: items.filter(x => x.img).length, domains: [...new Set(items.map(x => hostOf(x.url)))].slice(0, 8) };
   return items;
 }
 
-module.exports = { gnState: () => ({ cached: GN_CACHE.size, paused_s: Math.max(0, Math.round((gnPause - Date.now()) / 1000)) }), decodeGNews, decodeItems, pageMeta, enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };
+module.exports = { pubFeedSearch, pubFeedProbe, parseFeed, gnState: () => ({ cached: GN_CACHE.size, paused_s: Math.max(0, Math.round((gnPause - Date.now()) / 1000)) }), decodeGNews, decodeItems, pageMeta, enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };
