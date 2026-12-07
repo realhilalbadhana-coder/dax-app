@@ -283,7 +283,13 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.method === 'POST' && req.url.split('?')[0] === '/api/chat/title') return titleRoute(req, res);
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
   if (req.method === 'GET' && req.url.startsWith('/api/chat/file/')) { const sidF = GH.getSid(req, res); return FGEN.route(req, res, await ident(sidF)); }
-  if (req.method === 'GET' && req.url.split('?')[0] === '/api/health/search') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(SXS ? SXS.status() : { sidecar: 'unavailable' })); } // numbers and states only, no secrets
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/health/search') {
+    const out = SXS ? SXS.status() : { sidecar: 'unavailable' }; if (WS2 && WS2.last) out.last_search = WS2.last;
+    if (/[?&]probe=1\b/.test(req.url) && process.env.SEARXNG_URL) { // one cached live probe (60s) so the sidecar can be checked from outside; fixed query, numbers only
+      if (!global.__sxp || Date.now() - global.__sxp.t > 60000) { const t0 = Date.now(); let pr; try { const r = await fetch(process.env.SEARXNG_URL + '/search?q=nasa+mars+rover&format=json', { signal: AbortSignal.timeout(8000) }); const j = await r.json(); const eng = {}; (j.results || []).forEach(x => (x.engines || []).forEach(e => { eng[e] = (eng[e] || 0) + 1 })); pr = { results: (j.results || []).length, engines: eng, unresponsive: j.unresponsive_engines || [], ms: Date.now() - t0 }; } catch (e) { pr = { error: String(e && e.message).slice(0, 80), ms: Date.now() - t0 } } global.__sxp = { t: Date.now(), pr }; }
+      out.probe = global.__sxp.pr;
+    }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(out)); } // numbers and states only, no secrets
   if (req.method === 'GET' && (req.url === '/api/health' || req.url.startsWith('/api/health?'))) { // Phase 10: uptime probe. No auth, no secrets, Redis ping cached 30s so polling cannot burn the free command quota
     if (!global.__hl || Date.now() - global.__hl.t > 30000) { let st = 'unset'; if (RU && RT) { try { await rc(['PING']); st = 'up'; } catch { st = 'down'; } } global.__hl = { t: Date.now(), redis: st }; }
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
