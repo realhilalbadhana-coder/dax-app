@@ -97,7 +97,7 @@ function actRunHtmlOld(m){const r=m.act;if(!r||r.hide)return '';const st=r.statu
   <div class="tl">${r.steps.map(s=>stepRow(m,s,st==='run')).join('')}${more?`<div class="st run"><div class="ic"><div class="spin"></div></div><div class="sx"><b>Working</b><div class="shim"></div></div></div>`:''}</div></div>`}
 function actLineOn(){try{return localStorage.getItem('dax.actline')!=='0'}catch(e){return true}}
 function actRunHtml(m){if(!actLineOn())return actRunHtmlOld(m);const r=m.act;if(!r||r.hide)return '';const st=r.status;const n=r.steps.length;
-  let txt;if(st==='run'){const cur=[...r.steps].reverse().find(s=>s.state==='run')||r.steps[n-1];txt=cur&&cur.title?cur.title:'Working';if(!/[….]$/.test(txt))txt+='…'}
+  let txt;if(st==='run'){const cur=[...r.steps].reverse().find(s=>s.state==='run')||r.steps[n-1];txt=cur&&cur.title?cur.title:'Working';const pg=cur&&cur.detail&&cur.detail.pages&&cur.detail.pages.find(x=>x.state==='running');if(pg&&(pg.domain||pg.url)){try{txt='Reading '+(pg.domain||host(pg.url))}catch(e){}}if(!/[….]$/.test(txt))txt+='…'}
   else if(st==='fail')txt='Something needs attention';else if(st==='cancel')txt='Stopped';else txt='Done · '+n+' step'+(n===1?'':'s');
   const open=!!r.xp;
   return `<div class="alw"><button type="button" class="alin ${st==='run'?'live':''}" data-acttog="${m.id}" aria-expanded="${open}">${ic('globe')}<span class="alt">${esc(txt)}</span></button>${open?`<div class="alx">${r.steps.map(s=>stepRow(m,s,false)).join('')}</div>`:''}</div>`}
