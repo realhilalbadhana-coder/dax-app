@@ -29,3 +29,5 @@ test('escaped HTML in snippets is decoded then stripped',()=>{assert.match(srv,/
 test('model citation marks in the 【n】 form also become source pills',()=>{assert.match(app,/CITE\?'\['\+n\+'\]'/)});
 
 test('reply quote (You + question) is hidden on search and agent replies',()=>{assert.match(app,/m\.re&&m\.re\.id&&!\(m\.run\|\|m\.act/)});
+test('【n†Lx-Ly】 marks are normalized to pills and counted as cited',()=>{assert.match(app,/replace\(\/【\(\\d\{1,3\}\)\(\?:†/);assert.match(srv,/function buildCitations\(acc,list\)\{[^\n]{0,160}†/);const re=/【(\d{1,3})(?:†[^】\n]{0,40})?】/g;assert.strictEqual('a【1†L1-L3】b【5†L2-L9】【7】'.replace(re,'【$1】'),'a【1】b【5】【7】')});
+test('https source thumbnails survive the chat save strip',()=>{assert.match(app,/const strip=.*https/)});

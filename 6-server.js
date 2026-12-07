@@ -161,7 +161,7 @@ const metaSrc=l=>l.map((r,i)=>({t:r.title,u:r.url,d:r.date||r.pubDate||'',s:r.so
 
 const _stop=new Set('the a an and or of to in on for with at by from is are was were be been this that these those it its as not but have has had will would can could than then also into about over after before more most some any such only very just their there which who what when where how'.split(' '));
 const _kw=t=>new Set(String(t||'').toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter(w=>w.length>=4&&!_stop.has(w)));
-function buildCitations(acc,list){const n=list.length;if(!n||!acc)return null;const used=new Set(),invalid=new Set(),claims=[];const re=/\[(\d{1,3})\](?!\()/g;let m;while((m=re.exec(acc))){const k=+m[1];if(k<1||k>n){invalid.add(k);continue}used.add(k);if(claims.length>=24)continue;
+function buildCitations(acc,list){const n=list.length;if(!n||!acc)return null;acc=String(acc).replace(/【(\d{1,3})(?:†[^】\n]{0,40})?】/g,'[$1]');const used=new Set(),invalid=new Set(),claims=[];const re=/\[(\d{1,3})\](?!\()/g;let m;while((m=re.exec(acc))){const k=+m[1];if(k<1||k>n){invalid.add(k);continue}used.add(k);if(claims.length>=24)continue;
   let a=acc.lastIndexOf('\n',m.index),b0=Math.max(acc.lastIndexOf('. ',m.index),acc.lastIndexOf('! ',m.index),acc.lastIndexOf('? ',m.index));a=Math.max(a,b0);let e=acc.length;for(const sep of ['\n','. ','! ','? ']){const q=acc.indexOf(sep,m.index+m[0].length);if(q>=0&&q<e)e=q+(sep==='\n'?0:1)}const claim=acc.slice(a+1,e).replace(/\[\d{1,3}\]/g,'').replace(/\s+/g,' ').replace(/\s+([.,;!?])/g,'$1').trim().slice(0,220);
   const r=list[k-1],st=_kw((r.title||'')+' '+(r.snippet||'')+' '+(r.page||''));let ov=0;for(const w of _kw(claim))if(st.has(w))ov++;
   if(!claims.some(c=>c.n===k&&c.claim===claim))claims.push({n:k,claim,match:ov>=3?'strong':ov>=1?'partial':'weak',read:!!r.page})}
@@ -177,9 +177,12 @@ async function extractAction(messages){
 // New search layer (20-websearch2.js): SearXNG + query expansion + fusion + Markdown reading. Active only when SEARCH_V2=1 and SEARXNG_URL is set; any failure or empty result falls back to legacySearch below.
 const WS2=(()=>{try{return require('./websearch2')}catch{return null}})();
 const SXS=(()=>{try{return require('./sxside')}catch{return null}})(); // SearXNG sidecar (SEARXNG_SIDECAR=1); inert otherwise
-async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];
-  if(WS2&&WS2.enabled()&&process.env.SEARCH_V2_OFF!=='1'){try{const r=await WS2.search(q,{fallbacks:[x=>legacySearch(x,true)],safeUrl,ua:UA});if(r&&r.length){console.log('search v2:',q,JSON.stringify(r.meta||{}));return r.filter(x=>x.title&&x.url)}}catch(e){console.log('search v2 failed, using legacy:',e&&e.message)}}
-  return legacySearch(q,true)}
+const WSD={calls:0,v2:0,legacy:0,enabled:null,err:'',last_n:0};
+if(WS2&&WS2.pfWarm)setTimeout(()=>{try{WS2.pfWarm({ua:UA})}catch{}},3000);
+async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];WSD.calls++;
+  WSD.enabled=!!(WS2&&WS2.enabled()&&process.env.SEARCH_V2_OFF!=='1');
+  if(WSD.enabled){try{const r=await WS2.search(q,{fallbacks:[x=>legacySearch(x,true)],safeUrl,ua:UA});if(r&&r.length){WSD.v2++;WSD.last_n=r.length;console.log('search v2:',q,JSON.stringify(r.meta||{}));return r.filter(x=>x.title&&x.url)}WSD.err='v2 empty'}catch(e){WSD.err=String(e&&e.message||e).slice(0,80);console.log('search v2 failed, using legacy:',e&&e.message)}}
+  WSD.legacy++;return legacySearch(q,true)}
 async function legacySearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];console.log('search q:',q);
   q=q.replace(/\s+/g,' ').slice(0,160);const e=encodeURIComponent(q);
   const [news,web,wiki]=await Promise.all([
@@ -284,7 +287,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
   if (req.method === 'GET' && req.url.startsWith('/api/chat/file/')) { const sidF = GH.getSid(req, res); return FGEN.route(req, res, await ident(sidF)); }
   if (req.method === 'GET' && req.url.split('?')[0] === '/api/health/search') {
-    const out = SXS ? SXS.status() : { sidecar: 'unavailable' }; if (WS2 && WS2.last) out.last_search = WS2.last;
+    const out = SXS ? SXS.status() : { sidecar: 'unavailable' }; if (WS2 && WS2.last) out.last_search = WS2.last; out.ws = WSD;
     if (/[?&]probe=1\b/.test(req.url) && process.env.SEARXNG_URL) { // one cached live probe (60s) so the sidecar can be checked from outside; fixed query, numbers only
       if (!global.__sxp || Date.now() - global.__sxp.t > 60000) { const t0 = Date.now(); let pr; try { const r = await fetch(process.env.SEARXNG_URL + '/search?q=nasa+mars+rover&format=json', { signal: AbortSignal.timeout(8000) }); const j = await r.json(); const eng = {}; (j.results || []).forEach(x => (x.engines || []).forEach(e => { eng[e] = (eng[e] || 0) + 1 })); pr = { results: (j.results || []).length, engines: eng, unresponsive: j.unresponsive_engines || [], ms: Date.now() - t0 }; } catch (e) { pr = { error: String(e && e.message).slice(0, 80), ms: Date.now() - t0 } } global.__sxp = { t: Date.now(), pr }; }
       out.probe = global.__sxp.pr;
