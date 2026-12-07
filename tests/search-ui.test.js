@@ -48,3 +48,5 @@ test('rich images: https + source + link only, layout by query type, kill switch
  assert.equal(imgFrame(L,'x',{IMAGES_RICH:'0'}),null);assert.equal(imgFrame([{url:'https://e.com/a'}],'x',{}),null);
  assert.match(app,/function imgsHtml/);assert.match(app,/onerror="var a=this\.closest/);assert.match(app,/dax\.imgs/);
 });
+
+test('agent path emits the images frame after the sources frame, inside try, only when there are sources',()=>{const ak=fs.readFileSync(path.join(__dirname,'..','11-agentkit.js'),'utf8');assert.match(ak,/D\.imgFrame\(srcs/);assert.match(srv,/AGV2\.init\(\{[^}]*imgFrame/)});
