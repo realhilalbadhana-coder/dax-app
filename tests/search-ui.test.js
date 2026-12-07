@@ -72,3 +72,10 @@ test('groq 400 keeps the error code and switches to the next model instead of en
  const ak=fs.readFileSync(path.join(SRC||path.join(__dirname,'..'),SRC?'agentkit.js':'11-agentkit.js'),'utf8');
  assert.match(ak,/e\.detail = det\.trim\(\)/);assert.match(ak,/e\.status === 400 && !last && process\.env\.AGENTKIT_400_SWITCH !== '0'/);
 });
+test('label-only "Links:" line before hidden URL bullets is dropped; friendly busy text on 429',()=>{
+ const i=app.indexOf('function noUrlLines'),e=app.indexOf('function artBody');
+ const f=new Function('localStorage',app.slice(i,e)+';return noUrlLines')({getItem:()=>null});
+ assert.equal(f('Up.\nLinks:\n- https://a.com/x\n- https://b.com/y\nEnd.',{images:[1]}),'Up.\nEnd.');
+ assert.equal(f('Links: are useful\nbye',{images:[1]}),'Links: are useful\nbye');
+ const ak=fs.readFileSync(path.join(SRC||path.join(__dirname,'..'),SRC?'agentkit.js':'11-agentkit.js'),'utf8');assert.match(ak,/DAX is busy right now/);
+});
