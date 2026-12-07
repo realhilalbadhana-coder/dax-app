@@ -176,6 +176,7 @@ async function extractAction(messages){
 }
 // New search layer (20-websearch2.js): SearXNG + query expansion + fusion + Markdown reading. Active only when SEARCH_V2=1 and SEARXNG_URL is set; any failure or empty result falls back to legacySearch below.
 const WS2=(()=>{try{return require('./websearch2')}catch{return null}})();
+const SXS=(()=>{try{return require('./sxside')}catch{return null}})(); // SearXNG sidecar (SEARXNG_SIDECAR=1); inert otherwise
 async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];
   if(WS2&&WS2.enabled()&&process.env.SEARCH_V2_OFF!=='1'){try{const r=await WS2.search(q,{fallbacks:[x=>legacySearch(x,true)],safeUrl,ua:UA});if(r&&r.length){console.log('search v2:',q,JSON.stringify(r.meta||{}));return r.filter(x=>x.title&&x.url)}}catch(e){console.log('search v2 failed, using legacy:',e&&e.message)}}
   return legacySearch(q,true)}
@@ -282,6 +283,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (req.method === 'POST' && req.url.split('?')[0] === '/api/chat/title') return titleRoute(req, res);
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
   if (req.method === 'GET' && req.url.startsWith('/api/chat/file/')) { const sidF = GH.getSid(req, res); return FGEN.route(req, res, await ident(sidF)); }
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/health/search') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(SXS ? SXS.status() : { sidecar: 'unavailable' })); } // numbers and states only, no secrets
   if (req.method === 'GET' && (req.url === '/api/health' || req.url.startsWith('/api/health?'))) { // Phase 10: uptime probe. No auth, no secrets, Redis ping cached 30s so polling cannot burn the free command quota
     if (!global.__hl || Date.now() - global.__hl.t > 30000) { let st = 'unset'; if (RU && RT) { try { await rc(['PING']); st = 'up'; } catch { st = 'down'; } } global.__hl = { t: Date.now(), redis: st }; }
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -392,4 +394,4 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
   }
   const f = path.join(__dirname, 'public', req.url.split('?')[0] === '/' ? 'index.html' : req.url.split('?')[0].replace(/\.\./g, ''));
   fs.readFile(f, (e, d) => e ? (res.writeHead(404), res.end('not found')) : (res.writeHead(200, Object.assign({ 'content-type': types[path.extname(f)] || 'application/octet-stream' }, /\.(html|js|css)$/.test(f) ? { 'cache-control': 'no-cache' } : {})), res.end(d)));
-}).listen(PORT, () => console.log('DAX on :' + PORT));
+}).listen(PORT, () => { console.log('DAX on :' + PORT); try { if (SXS) SXS.start() } catch (e) { console.log('sx start failed', e.message) } });
