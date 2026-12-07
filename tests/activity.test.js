@@ -73,3 +73,12 @@ test('agent engine (AGENT_V2): web_search reads real pages, numbers sources glob
     assert.ok(r.cit && r.cit.invalid.includes(99) && r.cit.used.includes(1), 'citations frame reports used and invalid');
   } finally { await S.stop(); }
 });
+
+test('UI sweep fixes: bottom nav hides while a sheet is open (it covered sheet buttons), active settings tab is scrolled into view, first send leaves home layout', LOCAL, async () => {
+  const S = await boot({ env }); try {
+    const css = await (await fetch(S.base + '/style.css')).text(); const js = await (await fetch(S.base + '/app.js')).text();
+    assert.ok(/body:has\(#sheet:not\(\[hidden\]\)\) #sxbar\{opacity:0!important/.test(css), 'nav hidden under an open sheet');
+    assert.ok(/#setnav \.sn\.on'\);if\(_on&&_on\.scrollIntoView\)/.test(js), 'active settings tab scrolled into view');
+    assert.ok(/cur\.m\.push\(um\);document\.body\.classList\.remove\('home'\)/.test(js), 'home layout removed on first send');
+  } finally { await S.stop(); }
+});

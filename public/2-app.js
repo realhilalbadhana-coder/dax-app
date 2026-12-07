@@ -436,6 +436,7 @@ window.openSettings=async function(sec){sec=sec||'General';history.replaceState(
     B.querySelector('#s-del').onclick=()=>{if(!confirm('Delete ALL chats on this device?'))return;chats=[];cur=null;save();newChat();renderHist();toast('All chats deleted')}}
   if(sec==='Archived chats'){const L=chats.filter(c=>c.arch);B.innerHTML=L.length?L.map(c=>`<div class="acr"><span>${esc(c.title)}</span><button class="sbtn" data-un="${c.id}">Restore</button><button class="sbtn red" data-rm="${c.id}">Delete</button></div>`).join(''):'<p class="hint" style="padding:14px 0">No archived chats.</p>';
     B.onclick=e=>{const u=e.target.closest('[data-un]'),r=e.target.closest('[data-rm]');if(u){chats.find(c=>c.id===u.dataset.un).arch=false;save();renderHist();openSettings(sec)}if(r){if(!confirm('Delete this chat?'))return;chats=chats.filter(c=>c.id!==r.dataset.rm);save();renderHist();openSettings(sec)}}}
+  {const _on=sp.querySelector('#setnav .sn.on');if(_on&&_on.scrollIntoView)_on.scrollIntoView({inline:'center',block:'nearest'})}
   sp.querySelector('#sclose').onclick=()=>{sp.hidden=true};sp.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>openSettings(b.dataset.s))};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sp.hidden)sp.hidden=true});
 const oldGreet=greet;greet=function(){if(S().gname===false){const h=new Date().getHours();return h<5?'Still up?':h<12?'Good morning. What is on your mind?':h<18?'Good afternoon. What is on your mind?':'Good evening. What is on your mind?'}return oldGreet()};
