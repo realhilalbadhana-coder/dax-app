@@ -138,6 +138,10 @@ async function feed(url,kind,max){
     const x=await r.text();return (x.match(/<item>[\s\S]*?<\/item>/g)||[]).slice(0,max).map(i=>({kind,title:tag(i,'title'),url:tag(i,'link'),snippet:tag(i,'description').slice(0,220),date:tag(i,'pubDate'),source:tag(i,'source'),surl:((i.match(/<source[^>]*url="([^"]+)"/)||[])[1]||'')}));}catch{return[]}
 }
 
+async function wikiFeed(q,max){
+  try{const r=await fetch('https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent(q)+'&gsrlimit='+max+'&prop=extracts%7Cinfo&inprop=url&exintro=1&explaintext=1&exchars=1800&format=json&formatversion=2',{headers:{'user-agent':'DAX/1.0 (https://dax-hilal.onrender.com)'},signal:AbortSignal.timeout(8000)});if(!r.ok)return[];
+    const j=await r.json();return ((j.query&&j.query.pages)||[]).sort((x,y)=>x.index-y.index).filter(x=>x.extract&&x.fullurl).map(x=>({kind:'wiki',title:x.title+' - Wikipedia',url:x.fullurl,snippet:x.extract.replace(/\s+/g,' ').slice(0,220),date:'',source:'Wikipedia',surl:'',page:x.extract.replace(/\s+/g,' ').slice(0,1800),pageTitle:x.title}))}catch{return[]}
+}
 // ---- activity helpers: real page reading with SSRF guard, source metadata ----
 const _dnsP=require('dns').promises,_netM=require('net');
 function privIp(ip){ip=String(ip||'').toLowerCase();const m=ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);if(m)ip=m[1];if(_netM.isIPv4(ip)){const [a,b]=ip.split('.').map(Number);return a===0||a===10||a===127||a>=224||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127)}if(_netM.isIPv6(ip))return ip==='::1'||ip==='::'||/^f[cd]/.test(ip)||/^fe[89ab]/.test(ip);return true}
@@ -151,7 +155,7 @@ async function fetchPage(u,gone){let cur=u;for(let hop=0;hop<4;hop++){if(gone&&g
   if(!r.ok)return {ok:false,error:'HTTP '+r.status};const ct=r.headers.get('content-type')||'';if(!/html|text\/plain/i.test(ct))return {ok:false,error:'not a web page'};
   let buf='';try{const rd=r.body.getReader();let n=0;for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;buf+=Buffer.from(value).toString('utf8');if(n>300000){try{await rd.cancel()}catch{}break}}}catch{return {ok:false,error:'read failed'}}
   const pt=pageText(buf);if(pt.text.length<80)return {ok:false,error:'no readable text'};return {ok:true,title:pt.title,text:pt.text,chars:pt.text.length}}return {ok:false,error:'too many redirects'}}
-async function readPages(list,onState,gone){const out=[];await Promise.all(list.map(async(r,i)=>{onState(i,'running',null);const g=await fetchPage(r.url,gone);if(g.ok){r.page=g.text;r.pageTitle=g.title}onState(i,g.ok?'done':'failed',g);out[i]=g}));return out}
+async function readPages(list,onState,gone){const out=[];await Promise.all(list.map(async(r,i)=>{onState(i,'running',null);const g=r.page?{ok:true,title:r.pageTitle||'',text:r.page,chars:r.page.length}:await fetchPage(r.url,gone);if(g.ok){r.page=g.text;r.pageTitle=g.title}onState(i,g.ok?'done':'failed',g);out[i]=g}));return out}
 const briefSrc=l=>l.slice(0,8).map((r,i)=>({n:i+1,title:String(r.title||'').slice(0,140),url:r.url,domain:srcDom(r),source:r.source||'',date:r.date||''}));
 const metaSrc=l=>l.map((r,i)=>({t:r.title,u:r.url,d:r.date,s:r.source,k:r.kind,n:i+1,dom:srcDom(r),sn:String(r.snippet||'').slice(0,240),rd:!!r.page}));
 
@@ -172,13 +176,17 @@ async function extractAction(messages){
 }
 async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];console.log('search q:',q);
   q=q.replace(/\s+/g,' ').slice(0,160);const e=encodeURIComponent(q);
-  const [news,web]=await Promise.all([
+  const [news,web,wiki]=await Promise.all([
     feed('https://news.google.com/rss/search?q='+e+'+when:7d&hl=en-IN&gl=IN&ceid=IN:en','news',5),
-    feed('https://www.bing.com/search?q='+e+'&format=rss&count=6','web',4)]);
+    feed('https://www.bing.com/search?q='+e+'&format=rss&count=6','web',4),
+    wikiFeed(q,3)]);
   news.sort((a,b)=>new Date(b.date)-new Date(a.date));
   const kw=q.toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter(w=>w.length>=4&&!/^(latest|news|today|about|what|with|from|this|that|have|live|update|updates)$/.test(w));
   const rel=r=>!kw.length||kw.some(w=>(r.title+' '+r.snippet).toLowerCase().includes(w));
-  return [...news.filter(rel),...web.filter(rel)].filter(r=>r.title&&r.url);
+  const wk=wiki.filter(r=>kw.some(w=>(r.title+' '+r.page).toLowerCase().includes(w)));
+  const newsy=/\b(news|latest|today|breaking|update|updates|score|scores|live|aaj|abhi)\b/i.test(q);
+  const all=newsy?[...news.filter(rel),...web.filter(rel),...wk]:[...web.filter(rel),...wk,...news.filter(rel)];
+  return all.filter(r=>r.title&&r.url);
 }
 
 async function route(messages){

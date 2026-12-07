@@ -50,3 +50,12 @@ test('citations frame: valid [n] mapped to its claim and source, out-of-range [n
     assert.deepEqual(r.cit.invalid.filter(n => n <= r.src.sources.length), []);
   } finally { await S.stop(); }
 });
+
+test('keyless Wikipedia provider: returns a readable source with page text and the real article URL', LOCAL, async () => {
+  const S = await boot({ env }); try {
+    const r = await ask(S, 'zebra migration facts @@plan={"route":"search","query":"zebra migration"}');
+    const w = r.src.sources.find(s => s.k === 'wiki');
+    assert.ok(w, 'wikipedia source present'); assert.equal(w.u, 'https://en.wikipedia.org/wiki/Zebra_migration'); assert.equal(w.dom, 'en.wikipedia.org'); assert.equal(w.rd, true);
+    assert.ok(r.src.sources.findIndex(s => s.k === 'web') < r.src.sources.findIndex(s => s.k === 'wiki'), 'non-news query ranks web before wiki');
+  } finally { await S.stop(); }
+});
