@@ -25,3 +25,5 @@ test('pageMeta: og fields, https only, no private hosts, no fetching',()=>{
 test('snippets are stripped of HTML on server and client; d falls back to the page date',()=>{assert.match(srv,/d:r\.date\|\|r\.pubDate/);assert.match(srv,/replace\(\/<\[\^>\]\*>\/g/);assert.match(app,/replace\(\/<\[\^>\]\*>\/g,' '\)/)});
 
 test('escaped HTML in snippets is decoded then stripped',()=>{assert.match(srv,/replace\(\/&lt;\/g/);assert.match(app,/replace\(\/&lt;\/g/)});
+
+test('model citation marks in the 【n】 form also become source pills',()=>{assert.match(app,/CITE\?'\['\+n\+'\]'/)});
