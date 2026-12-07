@@ -88,3 +88,13 @@ test('named-link bullets that point at the same sites as the cards are hidden wi
  assert.equal(f('Links:\n- [Sat](https://toi.com/x)\nEnd.',m),'End.');
  assert.equal(f('- [Sat](https://toi.com/x)',{}),'- [Sat](https://toi.com/x)');
 });
+
+test('ordered and bullet items separated by blank lines render as one continuous list; kill switch restores old behaviour',()=>{
+ const i=app.indexOf('function md('),e=app.indexOf('// ---------- artifacts');
+ const mk=ls=>new Function('localStorage','esc','inline','liH','ic',app.slice(i,e)+';return md')({getItem:()=>ls},x=>x,x=>x,x=>'<li>'+x+'</li>',()=>'');
+ const t='1. a\n\n2. b\n\n3. c\n\nafter';
+ assert.equal((mk(null)(t).match(/<ol>/g)||[]).length,1);assert.match(mk(null)(t),/<\/ol><p>after<\/p>/);
+ assert.equal((mk('0')(t).match(/<ol>/g)||[]).length,3);
+ assert.equal((mk(null)('- a\n\n- b').match(/<ul>/g)||[]).length,1);
+ assert.equal((mk(null)('1. a\n\n- b').match(/<ol>/g)||[]).length,1);
+});
