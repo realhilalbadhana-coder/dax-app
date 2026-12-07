@@ -50,3 +50,14 @@ test('rich images: https + source + link only, layout by query type, kill switch
 });
 
 test('agent path emits the images frame after the sources frame, inside try, only when there are sources',()=>{const ak=fs.readFileSync(path.join(__dirname,'..','11-agentkit.js'),'utf8');assert.match(ak,/D\.imgFrame\(srcs/);assert.match(srv,/AGV2\.init\(\{[^}]*imgFrame/)});
+
+test('wikimedia images: licensed, https, big enough, title must match the query, attribution link to the file page, kill switch IMAGES_WIKI=0',async()=>{
+ const a=srv.indexOf('const IMG_STOP'),b=srv.indexOf('const metaSrc=');const wikiImgs=new Function(srv.slice(a,b)+';return wikiImgs')();
+ const mk=(title,o)=>Object.assign({title:'File:'+title+'.jpg',index:1,imageinfo:[{mime:'image/jpeg',width:1200,thumburl:'https://upload.wikimedia.org/x/'+encodeURIComponent(title)+'.jpg',descriptionurl:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(title)+'.jpg',extmetadata:{LicenseShortName:{value:'CC BY-SA 4.0'}}}]},o||{});
+ const pages=[mk('Snow leopard portrait'),mk('Snow leopard logo'),mk('Random city street'),mk('Snow leopard cub',{imageinfo:[{mime:'image/jpeg',width:1200,thumburl:'https://upload.wikimedia.org/y.jpg',descriptionurl:'https://commons.wikimedia.org/wiki/File:y.jpg',extmetadata:{}}]}),mk('Snow leopard small',{imageinfo:[{mime:'image/jpeg',width:200,thumburl:'https://upload.wikimedia.org/z.jpg',descriptionurl:'https://commons.wikimedia.org/wiki/File:z.jpg',extmetadata:{LicenseShortName:{value:'CC0'}}}]}),mk('Snow leopard http',{imageinfo:[{mime:'image/jpeg',width:900,thumburl:'http://upload.wikimedia.org/h.jpg',descriptionurl:'https://commons.wikimedia.org/wiki/File:h.jpg',extmetadata:{LicenseShortName:{value:'CC0'}}}]})];
+ const f=async()=>({ok:true,json:async()=>({query:{pages}})});
+ const r=await wikiImgs('snow leopard',f);assert.equal(r.length,1);assert.equal(r[0].site,'Wikimedia Commons');assert.match(r[0].url,/commons\.wikimedia\.org\/wiki\/File:/);
+ process.env.IMAGES_WIKI='0';try{assert.deepEqual(await wikiImgs('snow leopard',f),[])}finally{delete process.env.IMAGES_WIKI}
+ assert.deepEqual(await wikiImgs('a b',f),[]);
+ const ak=fs.readFileSync(path.join(__dirname,'..','11-agentkit.js'),'utf8');assert.match(ak,/D\.wikiImgs\(lu\.content\)/);assert.match(srv,/imgFrame, wikiImgs,/);
+});

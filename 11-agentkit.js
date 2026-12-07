@@ -386,6 +386,7 @@ async function handleChat(o) {
   const mm = D.MODELS[model];
   if (!mm || mm.key !== 'groq' || !D.KEYS.groq) return false; // tool calling is verified only on the Groq models; others keep the legacy path
   const lu = [...messages].reverse().find(x => x.role === 'user');
+  let wimg = null; if (D.wikiImgs && lu && typeof lu.content === 'string') D.wikiImgs(lu.content).then(r => { wimg = r; }).catch(() => {});
   if (!lu) return false;
   const { tools: allTools, handlers } = buildRegistry(sid);
   const byName = new Map(allTools.map(t => [t.function.name, t]));
@@ -465,7 +466,7 @@ async function handleChat(o) {
   const finish = (text, ok) => { // stream the final answer in OpenAI-chunk shape, close, then persist
     startSSE();
     if (srcs.length) W('data: ' + JSON.stringify({ sources: D.metaSrc ? D.metaSrc(srcs) : srcs.map(r => ({ t: r.title, u: r.url, d: r.date, s: r.source, k: r.kind })), searched: true }) + '\n\n');
-    if (srcs.length && D.imgFrame) { try { const _if = D.imgFrame(srcs, String(lu && lu.content || '').slice(0, 200)); if (_if) W('data: ' + JSON.stringify(_if) + '\n\n'); } catch {} }
+    if (D.imgFrame) { try { let _l = srcs; let _if = srcs.length ? D.imgFrame(srcs, String(lu && lu.content || '').slice(0, 200)) : null; if ((!_if || _if.images.length < 3) && wimg && wimg.length >= 2) _if = D.imgFrame([...(_if ? srcs : []), ...wimg], String(lu && lu.content || '').slice(0, 200)); if (_if) W('data: ' + JSON.stringify(_if) + '\n\n'); } catch {} }
     const parts = splitBubbles(String(text || ''), artOn === true); const t = parts.join('\n\n'); // history keeps plain paragraphs; the stream marks each break with a {bubble:true} frame
     parts.forEach((p, bi) => { if (bi > 0) W('data: ' + JSON.stringify({ bubble: true }) + '\n\n'); const pp = bi > 0 ? '\n\n' + p : p; for (let i = 0; i < pp.length; i += 400) W('data: ' + JSON.stringify({ choices: [{ delta: { content: pp.slice(i, i + 400) } }] }) + '\n\n'); });
     if (!t) W('data: ' + JSON.stringify({ choices: [{ delta: { content: '(no reply, try another model)' } }] }) + '\n\n');
