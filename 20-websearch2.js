@@ -178,6 +178,16 @@ async function fetchHtml(url, deps) {
   return null;
 }
 
+// og:image / site name / published date from the page head. The image URL is only returned (https, public host syntax); this server never fetches it.
+function pageMeta(html, base) {
+  const head = String(html || '').slice(0, 120000); const tags = head.match(/<meta\b[^>]*>/gi) || []; const m = {};
+  for (const t of tags) { const k = ((t.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i) || [])[1] || '').toLowerCase(); const v = (t.match(/\bcontent\s*=\s*"([^"]*)"/i) || t.match(/\bcontent\s*=\s*'([^']*)'/i) || [])[1]; if (k && v && !(k in m)) m[k] = unent(v).trim(); }
+  let img = m['og:image:secure_url'] || m['og:image'] || m['twitter:image'] || m['twitter:image:src'] || '';
+  try { if (img) { const u = new URL(img, base); const h = u.hostname; img = (u.protocol === 'https:' && h.includes('.') && !/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(h) && !/^\d+\.\d+\.\d+\.\d+$/.test(h) && u.href.length < 500) ? u.href : ''; } } catch { img = ''; }
+  const d = m['article:published_time'] || m['og:article:published_time'] || m['date'] || m['pubdate'] || m['og:updated_time'] || ''; const dd = d && !isNaN(Date.parse(d)) ? new Date(d).toISOString().slice(0, 10) : '';
+  return { img, site: (m['og:site_name'] || '').slice(0, 60), date: dd, title: (m['og:title'] || '').slice(0, 160) };
+}
+
 async function readTop(items, n, deps) {
   deps = deps || {};
   const deadline = Date.now() + (deps.readBudgetMs || 3500); // total reading budget: slow pages are dropped, never block the answer
@@ -187,6 +197,7 @@ async function readTop(items, n, deps) {
     if (!got || late()) return;
     const md = toMarkdown(got.html, got.url, 1800);
     if (md.markdown.length >= 120) { r.page = md.markdown; r.pageTitle = md.title; r.pageFormat = 'markdown'; }
+    try { const mt = pageMeta(got.html, got.url); if (mt.img) r.img = mt.img; if (mt.site) r.site = mt.site; if (mt.date) r.pubDate = mt.date; if (mt.title && !r.pageTitle) r.pageTitle = mt.title; } catch {}
   }))]);
 }
 
@@ -226,4 +237,4 @@ async function search(q, deps) {
   return items;
 }
 
-module.exports = { enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };
+module.exports = { pageMeta, enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };
