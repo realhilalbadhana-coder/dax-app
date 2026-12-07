@@ -44,6 +44,7 @@ const ART_T={html:'Web page',code:'Code',markdown:'Document',svg:'Image',mermaid
 function artSplit(t){const arts=[];let txt=String(t||'').replace(/<dax-artifact\s+([^>]*)>([\s\S]*?)<\/dax-artifact>/g,(x,a,c)=>{const g=n=>{const r=new RegExp('\\b'+n+'="([^"]*)"').exec(a);return r?r[1]:''};const type=g('type');if(!ART_T[type])return x;let body=c.replace(/^\n/,'').replace(/\n$/,'');arts.push({id:g('id'),type,title:g('title')||g('id')||'Artifact',lang:g('language'),v:g('version')||'1',content:body});return '\n\u0001ART'+(arts.length-1)+'\u0001\n'});
  let pend=false;const i=txt.lastIndexOf('<dax-artifact');if(i>=0){txt=txt.slice(0,i);pend=true}return{txt,arts,pend}}
 function artCard(a,mid,i){return '<button type="button" class="artc" data-art="'+esc(mid)+':'+i+'"><span class="arti">'+ic('spark')+'</span><span class="artt"><b>'+esc(a.title)+'</b><small>'+ART_T[a.type]+(a.lang?' · '+esc(a.lang):'')+' · v'+esc(a.v)+'</small></span></button>'}
+function noUrlLines(t,m){if(!(m&&m.images&&m.images.length))return t;try{if(localStorage.getItem('dax.imgs')==='0')return t}catch(e){}return String(t).split('\n').filter(l=>!/^\s*(?:[-*\u2022]|\d+[.)])?\s*(?:<)?(?:\[\s*)?https?:\/\/[^\s\])>]+(?:\s*\]\(\s*https?:\/\/[^\s)]+\s*\))?(?:>)?\s*$/i.test(l)).join('\n')}
 function artBody(t,mid){const r=artSplit(t);let h;
  if(!r.arts.length&&!r.pend)return md(t);
  const parts=r.txt.split(/\u0001ART(\d+)\u0001/);h='';parts.forEach((p,k)=>{if(k%2)h+=artCard(r.arts[+p],mid,+p);else if(p.trim())h+=md(p)});
@@ -108,7 +109,7 @@ function msgHtml(m){CITE=(m.role!=='user'&&m.sources&&m.sources.length)?m:null;
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">';
   if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
-  if(m.content)h+=artBody(m.content,m.id);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
+  if(m.content)h+=artBody(noUrlLines(m.content,m),m.id);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
   h+=actHtml(m.action)+imgsHtml(m)+srcsHtml(m);
   if(m.content&&!m.streaming)h+='<div class="macts"><button data-copy type="button" aria-label="Copy">'+ic('copy')+'</button>'+(cur&&cur.m[cur.m.length-1]===m?'<button data-retry type="button" aria-label="Regenerate">'+ic('retry')+'</button>':'')+'</div>';
   return h+'</div>'}
@@ -394,7 +395,7 @@ msgHtml=function(m){CITE=(m.role!=='user'&&m.sources&&m.sources.length)?m:null;
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div><div class="uacts"><button data-copyu type="button" aria-label="Copy">${ic('copy')}</button><button data-editu type="button" aria-label="Edit message">${ic('edit')}</button></div>`;
   let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">'+(m.re&&m.re.id&&!(m.run||m.act||m.steps||(m.sources&&m.sources.length)||m.searched)?'<div class="qr" data-qr="'+esc(m.re.id)+'"><b>You</b><span>'+esc(m.re.t||'')+'</span></div>':'');
   if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
-  if(m.content)h+=artBody(m.content,m.id);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
+  if(m.content)h+=artBody(noUrlLines(m.content,m),m.id);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
   h+=actHtml(m.action)+imgsHtml(m)+srcsHtml(m);
   if(m.content&&!m.streaming)h+='<div class="macts"><button data-copy type="button" aria-label="Copy">'+ic('copy')+'</button><button data-fb="up" class="'+(m.fb==='up'?'on':'')+'" type="button" aria-label="Good response">'+ic('up')+'</button><button data-fb="down" class="'+(m.fb==='down'?'on':'')+'" type="button" aria-label="Bad response">'+ic('down')+'</button><button data-share type="button" aria-label="Share">'+ic('share')+'</button><button data-say type="button" aria-label="Read aloud">'+ic('vol')+'</button>'+(cur&&cur.m[cur.m.length-1]===m?'<button data-retry type="button" aria-label="Regenerate">'+ic('retry')+'</button>':'')+'</div>';
   return h+'</div>'};
