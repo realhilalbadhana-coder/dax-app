@@ -383,7 +383,7 @@ applySet();
 
 msgHtml=function(m){CITE=(m.role!=='user'&&m.sources&&m.sources.length)?m:null;
   if(m.role==='user')return `<div class="bub">${esc(m.content)}</div><div class="uacts"><button data-copyu type="button" aria-label="Copy">${ic('copy')}</button><button data-editu type="button" aria-label="Edit message">${ic('edit')}</button></div>`;
-  let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">'+(m.re&&m.re.id?'<div class="qr" data-qr="'+esc(m.re.id)+'"><b>You</b><span>'+esc(m.re.t||'')+'</span></div>':'');
+  let h='<img class="av lg" src="logo.png" alt="DAX"><div class="body">'+(m.re&&m.re.id&&!(m.run||m.act||m.steps||(m.sources&&m.sources.length)||m.searched)?'<div class="qr" data-qr="'+esc(m.re.id)+'"><b>You</b><span>'+esc(m.re.t||'')+'</span></div>':'');
   if(m.run)h+=runHtml(m);else if(m.act)h+=actRunHtml(m);
   if(m.content)h+=artBody(m.content,m.id);else if(!m.run&&!m.act&&!m.action)h+='<span class="dots"><i></i><i></i><i></i></span>';
   h+=actHtml(m.action)+srcsHtml(m);
