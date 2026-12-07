@@ -511,3 +511,15 @@ a.cc:hover{transform:translateY(-1px)}a.cc[data-tip]:hover::after{content:attr(d
 .srcnote{font-size:12px;color:var(--mut,#7a5a5a);background:rgba(84,29,43,.07);border-radius:10px;padding:8px 10px;margin:6px 0}
 
 html body:has(#sheet:not([hidden])) #sxbar{opacity:0!important;pointer-events:none!important;transform:translateX(-50%) translateY(90px)!important}
+
+/* liquid glass for the Settings search pill, same recipe as the bottom nav and the plugins search, in DAX colours (F2EDE5 / 541D2B) */
+@media(prefers-reduced-transparency:no-preference){
+html body #sx-mn .cz-sb,html body .pg-q{isolation:isolate;border:1px solid rgba(255,255,255,.6);background:linear-gradient(110deg,rgba(255,255,255,.34),rgba(242,237,229,.2) 48%,rgba(255,255,255,.3)),rgba(242,237,229,.38);-webkit-backdrop-filter:blur(24px) saturate(165%);backdrop-filter:blur(24px) saturate(165%);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -1px 0 rgba(255,255,255,.16),0 14px 40px rgba(84,29,43,.16),0 2px 8px rgba(84,29,43,.08)}
+html.lgx body #sx-mn .cz-sb{-webkit-backdrop-filter:url(#sx-lens) blur(5px) saturate(170%) brightness(1.04);backdrop-filter:url(#sx-lens) blur(5px) saturate(170%) brightness(1.04)}
+html body #sx-mn .cz-sb:before{content:"";position:absolute;left:12px;right:12px;top:2px;height:46%;border-radius:26px 26px 60% 60%/26px 26px 20px 20px;background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0));pointer-events:none;z-index:0}
+html body #sx-mn .cz-sb:after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;background:linear-gradient(140deg,rgba(255,255,255,.98),rgba(255,255,255,0) 36%,rgba(255,255,255,0) 64%,rgba(255,255,255,.85));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask-composite:exclude}
+html body #sx-mn .cz-sb>*{position:relative;z-index:1}
+html body.dark #sx-mn .cz-sb,html body.dark .pg-q{border-color:rgba(255,255,255,.18);background:linear-gradient(110deg,rgba(255,255,255,.14),rgba(255,255,255,.05)),rgba(84,29,43,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 14px 40px rgba(0,0,0,.4),0 2px 8px rgba(0,0,0,.2)}
+html body.dark #sx-mn .cz-sb:before{background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,0))}
+html body.dark #sx-mn .cz-sb:after{background:linear-gradient(140deg,rgba(255,255,255,.7),rgba(255,255,255,0) 36%,rgba(255,255,255,0) 64%,rgba(255,255,255,.5))}
+}
