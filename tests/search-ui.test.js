@@ -79,3 +79,12 @@ test('label-only "Links:" line before hidden URL bullets is dropped; friendly bu
  assert.equal(f('Links: are useful\nbye',{images:[1]}),'Links: are useful\nbye');
  const ak=fs.readFileSync(path.join(SRC||path.join(__dirname,'..'),SRC?'agentkit.js':'11-agentkit.js'),'utf8');assert.match(ak,/DAX is busy right now/);
 });
+
+test('named-link bullets that point at the same sites as the cards are hidden with their label; other links stay',()=>{
+ const i=app.indexOf('function noUrlLines'),e=app.indexOf('function artBody');
+ const f=new Function('localStorage','URL',app.slice(i,e)+';return noUrlLines')({getItem:()=>null},URL);
+ const m={images:[{link:'https://www.toi.com/a'},{link:'https://gk.com/b',dom:'gk.com'}]};
+ assert.equal(f('Up.\nLinks:\n\n- [Sat](https://toi.com/x)\n- [Cold](https://gk.com/y)\n- [Other](https://zzz.org/q)\nEnd.',m),'Up.\n\n- [Other](https://zzz.org/q)\nEnd.');
+ assert.equal(f('Links:\n- [Sat](https://toi.com/x)\nEnd.',m),'End.');
+ assert.equal(f('- [Sat](https://toi.com/x)',{}),'- [Sat](https://toi.com/x)');
+});
