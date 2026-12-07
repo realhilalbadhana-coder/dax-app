@@ -37,3 +37,14 @@ test('activity is a plain line (no card, pill or chevron), text from the live st
  assert.match(f,/class="alin/);assert.ok(!/class="run"|class="pill|chev/.test(f));assert.match(f,/cur\.title/);assert.match(app,/dax\.actline/);assert.match(app,/function actRunHtmlOld/);
  const c=css.slice(css.indexOf('.alin{'),css.indexOf('.alin{')+330);assert.match(c,/background:none/);assert.match(c,/border:0/);
 });
+
+test('rich images: https + source + link only, layout by query type, kill switch IMAGES_RICH=0, client hides broken images',()=>{
+ const src=srv.slice(srv.indexOf('const imgFrame='),srv.indexOf('const metaSrc=')>srv.indexOf('const imgFrame=')?srv.indexOf('const metaSrc='):srv.indexOf('const imgFrame=')+3000);
+ const hostOf=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return ''}};const srcDom=r=>hostOf(r.url);
+ const imgFrame=new Function('hostOf','srcDom','return '+src.replace(/^const imgFrame=/,'').replace(/;\s*$/,''))(hostOf,srcDom);
+ const L=[{img:'https://a.example.com/1.jpg',url:'https://a.example.com/x',site:'A News',title:'One'},{img:'http://a.example.com/2.jpg',url:'https://a.example.com/y',title:'Two'},{img:'https://127.0.0.1/3.jpg',url:'https://b.example.com/z',title:'Three'},{img:'https://c.example.com/4.jpg',url:'https://c.example.com/w',title:'Four'},{img:'https://d.example.com/5.jpg',url:'https://d.example.com/v',title:'Five'}];
+ const f=imgFrame(L,'rbi latest news',{});assert.equal(f.layout,'cards');assert.deepEqual(f.images.map(x=>x.u),['https://a.example.com/1.jpg','https://c.example.com/4.jpg','https://d.example.com/5.jpg']);assert.ok(f.images.every(x=>x.src&&x.dom&&/^https?:/.test(x.link)));
+ assert.equal(imgFrame(L,'tallest mountains',{}).layout,'gallery');assert.equal(imgFrame(L.slice(0,1),'taj mahal',{}).layout,'hero');assert.equal(imgFrame(L,'iphone vs pixel',{}).layout,'carousel');
+ assert.equal(imgFrame(L,'x',{IMAGES_RICH:'0'}),null);assert.equal(imgFrame([{url:'https://e.com/a'}],'x',{}),null);
+ assert.match(app,/function imgsHtml/);assert.match(app,/onerror="var a=this\.closest/);assert.match(app,/dax\.imgs/);
+});
