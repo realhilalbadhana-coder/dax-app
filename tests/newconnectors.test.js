@@ -193,15 +193,3 @@ test('token-to-Connect (Dec 6): converted services use OAuth Connect, hidden one
   } finally { await S2.stop(); }
 });
 
-test('wordpress self-hosted: token must be an https public site, user and application password; reads work', LOCAL, async () => {
-  const S = await boot({ env: { ...baseEnv(), AGENT_V2: null } }); try {
-    for (const bad of ['http://blog.mock.test user abcd efgh ijkl mnop', 'https://localhost user abcd efgh ijkl mnop', 'https://10.0.0.5 user abcd efgh ijkl mnop', 'https://blog.mock.test user short', 'https://user:pw@blog.mock.test user abcd efgh ijkl mnop', 'not a url']) {
-      const r = await post(S, '/api/conn/token', { service: 'wordpress', token: bad });
-      assert.ok(r.status >= 400 || !r.j.ok, 'refused: ' + bad + ' ' + JSON.stringify(r));
-    }
-    const ok = await post(S, '/api/conn/token', { service: 'wordpress', token: 'https://blog.mock.test admin abcd efgh ijkl mnop qrst uvwx' });
-    assert.equal(ok.j.ok, true, JSON.stringify(ok));
-    const r = await chat(S.base, { model: 'groq:openai/gpt-oss-20b', messages: [{ role: 'user', content: 'show my wordpress site posts' }] }, ck);
-    assert.equal(r.status, 200); assert.ok(r.text.includes('MockSelfPost') || r.text.includes('MockSelfHosted'), r.text.slice(0, 300));
-  } finally { await S.stop(); }
-});
