@@ -1,0 +1,228 @@
+'use strict';
+// DAX web search v2. Off unless SEARCH_V2=1. It never replaces the agent engine: server.js webSearch() asks this module first and
+// falls back to the existing providers (Google News RSS, Bing RSS, Wikipedia) when the flag is off, SEARXNG_URL is unset, or nothing comes back.
+// Pipeline: classify -> expand queries -> parallel SearXNG (+ fallback providers) -> dedupe URLs -> rank fusion + credibility + freshness
+// -> read the best pages as clean Markdown -> hand back results in the shape the citation code already expects ([n] chips).
+// Pure Node, no dependencies.
+
+const TRACK = /^(utm_|fbclid$|gclid$|mc_cid$|mc_eid$|igshid$|ref$|ref_src$|spm$|cmpid$|ocid$|_hsenc$|_hsmi$|yclid$)/i;
+
+function normalizeUrl(u) {
+  try {
+    const x = new URL(u);
+    if (!/^https?:$/.test(x.protocol)) return '';
+    x.hash = '';
+    for (const k of [...x.searchParams.keys()]) if (TRACK.test(k)) x.searchParams.delete(k);
+    x.searchParams.sort();
+    let h = x.hostname.toLowerCase().replace(/^(www|m|mobile|amp)\./, '');
+    let p = x.pathname.replace(/\/amp\/?$/, '').replace(/\/+$/, '') || '';
+    return h + p + (x.search || '');
+  } catch { return ''; }
+}
+const hostOf = u => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
+
+// ---- 1. intent: which SearXNG categories and time range ----
+function classify(q) {
+  const s = String(q || '').toLowerCase();
+  const news = /\b(news|latest|today|breaking|update|updates|score|scores|live|yesterday|this week|aaj|abhi|election|results?)\b/.test(s);
+  const academic = /\b(paper|papers|study|studies|research|arxiv|journal|doi|citation|peer.reviewed|clinical trial|meta.analysis|thesis)\b/.test(s);
+  const tech = /\b(api|sdk|npm|pip|github|stack ?overflow|error|exception|docs?|documentation|library|framework|bug|compile|typescript|javascript|python|node(\.js)?|docker|kubernetes|linux|regex|sql)\b/.test(s);
+  const categories = [];
+  if (news) categories.push('news');
+  if (academic) categories.push('science');
+  if (tech) categories.push('it');
+  if (!categories.length || (!news && !academic)) categories.unshift('general');
+  const time_range = news ? (/\b(today|breaking|live|aaj|abhi|yesterday)\b/.test(s) ? 'day' : 'week') : '';
+  return { news, academic, tech, categories: [...new Set(categories)], time_range };
+}
+
+// ---- 2. query expansion (deterministic; an optional llm(q)->string[] can add more) ----
+const STOP = new Set('the a an and or of to in on for with at by from is are was were be been this that these those it its as not but have has had will would can could than then also into about over after before what who how why when where which does did do'.split(' '));
+const tokens = t => String(t || '').toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter(w => w.length >= 3 && !STOP.has(w));
+async function expandQueries(q, intent, opts) {
+  opts = opts || {};
+  q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const out = [q];
+  const kw = tokens(q);
+  if (kw.length >= 3) out.push(kw.slice(0, 6).join(' '));
+  if (intent.news) out.push(q + ' latest news');
+  else if (intent.academic) out.push(q + ' study OR paper OR review');
+  else if (intent.tech) out.push(q + ' documentation OR example');
+  else if (kw.length >= 2) out.push(q + ' explained');
+  if (typeof opts.llm === 'function') {
+    try { const more = await Promise.race([opts.llm(q), new Promise((_, r) => setTimeout(() => r(new Error('llm timeout')), 4000))]); if (Array.isArray(more)) for (const m of more.slice(0, 3)) if (typeof m === 'string' && m.trim()) out.push(m.trim().slice(0, 160)); } catch {}
+  }
+  const seen = new Set();
+  return out.filter(x => { const k = x.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, opts.maxQueries || 4);
+}
+
+// ---- 3. SearXNG client ----
+async function searxng(base, q, o) {
+  o = o || {};
+  const u = new URL(String(base).replace(/\/+$/, '') + '/search');
+  u.searchParams.set('q', q);
+  u.searchParams.set('format', 'json');
+  if (o.categories && o.categories.length) u.searchParams.set('categories', o.categories.join(','));
+  if (o.time_range) u.searchParams.set('time_range', o.time_range);
+  u.searchParams.set('language', o.language || 'en');
+  u.searchParams.set('safesearch', '1');
+  const r = await (o.fetch || fetch)(u.href, { headers: { accept: 'application/json', 'user-agent': o.ua || 'DAX/1.0 (+https://dax-hilal.onrender.com)' }, signal: AbortSignal.timeout(o.timeoutMs || 9000) });
+  if (!r.ok) throw new Error('searxng HTTP ' + r.status);
+  const j = await r.json();
+  return (j.results || []).filter(x => x && x.url && x.title).map((x, i) => ({
+    kind: /news/.test(x.category || '') ? 'news' : 'web', title: String(x.title).replace(/\s+/g, ' ').slice(0, 200), url: x.url,
+    snippet: String(x.content || '').replace(/\s+/g, ' ').slice(0, 240), date: x.publishedDate || x.pubdate || '',
+    source: hostOf(x.url), surl: '', engines: Array.isArray(x.engines) ? x.engines : (x.engine ? [x.engine] : []), rank: i + 1, via: 'searxng'
+  }));
+}
+
+// ---- 4. credibility (a heuristic, not a fact check; the tier and reason are shown so it can be audited) ----
+const HIGH = /(^|\.)(reuters\.com|apnews\.com|bbc\.(com|co\.uk)|nature\.com|science\.org|who\.int|nih\.gov|ncbi\.nlm\.nih\.gov|arxiv\.org|wikipedia\.org|britannica\.com|thehindu\.com|indianexpress\.com|timesofindia\.indiatimes\.com|ndtv\.com|hindustantimes\.com|pib\.gov\.in|developer\.mozilla\.org|docs\.python\.org|nodejs\.org|github\.com|stackoverflow\.com|w3\.org|ieee\.org|acm\.org|springer\.com|sciencedirect\.com|nytimes\.com|theguardian\.com|bloomberg\.com|ft\.com|wsj\.com|aljazeera\.com)$/;
+const LOW = /(^|\.)(blogspot\.|wordpress\.com$|medium\.com$|quora\.com$|pinterest\.|facebook\.com$|tiktok\.com$|reddit\.com$|x\.com$|twitter\.com$|substack\.com$|tumblr\.com$|wattpad\.com$|answers\.com$)/;
+function credibility(url) {
+  const h = hostOf(url);
+  if (!h) return { score: 0.3, tier: 'unknown', reason: 'no host' };
+  let s = 0.5, tier = 'general', reason = 'unrated site';
+  if (/\.(gov|mil)(\.[a-z]{2})?$/.test(h) || /\.gov\.in$|\.nic\.in$/.test(h)) { s = 0.92; tier = 'official'; reason = 'government domain'; }
+  else if (/\.(edu)(\.[a-z]{2})?$|\.ac\.[a-z]{2}$/.test(h)) { s = 0.85; tier = 'academic'; reason = 'academic domain'; }
+  else if (HIGH.test(h)) { s = 0.85; tier = 'established'; reason = 'established reference or outlet'; }
+  else if (LOW.test(h)) { s = 0.3; tier = 'user-generated'; reason = 'user-generated or open platform'; }
+  if (/^https:/.test(url)) s += 0.03; else s -= 0.1;
+  return { score: Math.max(0, Math.min(1, s)), tier, reason };
+}
+
+// ---- 5. fusion: dedupe + reciprocal rank fusion + relevance + freshness + credibility + corroboration ----
+function ageDays(d) { const t = Date.parse(d); return isNaN(t) ? null : (Date.now() - t) / 86400000; }
+function fuse(lists, q, intent, now) {
+  const byKey = new Map();
+  const GEN = new Set('latest news today week this best works work result results update updates explained example documentation guide'.split(' '));
+  const kw = new Set(tokens(q).filter(w => !GEN.has(w)));
+  lists.forEach(list => list.forEach((r, i) => {
+    const key = normalizeUrl(r.url);
+    if (!key) return;
+    const rr = 1 / (60 + (r.rank || i + 1));
+    let e = byKey.get(key);
+    if (!e) { e = Object.assign({}, r, { _rrf: 0, _hits: 0, _engines: new Set(), dupes: 0 }); byKey.set(key, e); } else {
+      e.dupes++;
+      if (!e.snippet && r.snippet) e.snippet = r.snippet;
+      if (!e.date && r.date) e.date = r.date;
+      if (!e.page && r.page) { e.page = r.page; e.pageTitle = r.pageTitle; }
+    }
+    e._rrf += rr; e._hits++;
+    (r.engines || []).forEach(x => e._engines.add(x));
+  }));
+  const items = [...byKey.values()];
+  // corroboration: how many distinct domains carry a near-identical headline
+  const toks = items.map(x => new Set(tokens(x.title)));
+  items.forEach((x, i) => {
+    const doms = new Set([hostOf(x.url)]);
+    items.forEach((y, j) => { if (i === j) return; const a = toks[i], b = toks[j]; if (a.size < 3 || b.size < 3) return; let n = 0; for (const w of a) if (b.has(w)) n++; if (n / (a.size + b.size - n) >= 0.6) doms.add(hostOf(y.url)); });
+    x.corroboration = doms.size;
+  });
+  const maxRrf = Math.max(...items.map(x => x._rrf), 1e-9);
+  items.forEach(x => {
+    const text = tokens(x.title + ' ' + x.snippet);
+    const tl = new Set(tokens(x.title));
+    const rel = kw.size ? (0.6 * [...kw].filter(w => tl.has(w)).length + 0.4 * [...kw].filter(w => text.includes(w)).length) / kw.size : 0.5;
+    const cred = credibility(x.url); x.cred = cred;
+    const ad = ageDays(x.date);
+    let fresh = 0.5;
+    if (ad !== null) fresh = ad <= 1 ? 1 : ad <= 7 ? 0.85 : ad <= 30 ? 0.65 : ad <= 365 ? 0.45 : 0.3;
+    const fw = intent.news ? 0.2 : 0.05;
+    x.score = 0.35 * (x._rrf / maxRrf) + 0.3 * Math.min(1, rel) + 0.15 * cred.score - (cred.tier === 'user-generated' ? 0.12 : 0) + fw * fresh + 0.05 * Math.min(1, (x._engines.size || 1) / 4) + 0.05 * Math.min(1, (x.corroboration - 1) / 2);
+    if (intent.news && ad !== null && ad > 60) x.score -= 0.1;
+    x.engines = [...x._engines];
+    delete x._rrf; delete x._hits; delete x._engines;
+  });
+  items.sort((a, b) => b.score - a.score);
+  return items;
+}
+
+// ---- 6. page -> clean Markdown ----
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '-', mdash: '-', hellip: '...', rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"' };
+const unent = s => String(s).replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, g) => { if (g[0] === '#') { const c = g[1].toLowerCase() === 'x' ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10); return c > 0 && c < 0x10ffff ? String.fromCodePoint(c) : ' '; } return ENT[g.toLowerCase()] !== undefined ? ENT[g.toLowerCase()] : m; });
+function toMarkdown(html, baseUrl, maxChars) {
+  html = String(html || '');
+  const title = unent(((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').replace(/\s+/g, ' ').trim()).slice(0, 160);
+  let b = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|noscript|nav|header|footer|aside|form|svg|iframe|template|button|select)[\s\S]*?<\/\1>/gi, ' ');
+  const main = (b.match(/<article[\s\S]*?<\/article>/i) || b.match(/<main[\s\S]*?<\/main>/i) || [])[0];
+  if (main && main.replace(/<[^>]+>/g, '').length > 400) b = main;
+  b = b.replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (m, c) => '\n\n```\n' + unent(c.replace(/<[^>]+>/g, '')).trim() + '\n```\n\n')
+    .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (m, n, c) => '\n\n' + '#'.repeat(Math.min(+n, 4)) + ' ' + c.replace(/<[^>]+>/g, '').trim() + '\n\n')
+    .replace(/<a\s[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (m, h, c) => { const t = c.replace(/<[^>]+>/g, '').trim(); if (!t) return ''; try { const u = new URL(h, baseUrl || 'http://x.invalid'); if (/^https?:$/.test(u.protocol) && baseUrl) return '[' + t + '](' + u.href + ')'; } catch {} return t; })
+    .replace(/<li[^>]*>/gi, '\n- ').replace(/<(br|hr)\s*\/?>/gi, '\n').replace(/<\/(p|div|section|tr|blockquote|table|ul|ol)>/gi, '\n\n')
+    .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**').replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, '_$2_')
+    .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
+    .replace(/<[^>]+>/g, ' ');
+  let t = unent(b).replace(/[ \t\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  // drop short boilerplate lines (menus, cookie banners) but keep headings, lists and code
+  const keep = []; let inCode = false;
+  for (const line of t.split('\n')) { if (line.startsWith('```')) { inCode = !inCode; keep.push(line); continue; } if (inCode || !line.trim() || /^(#|- |\d+\.)/.test(line) || line.length >= 60) keep.push(line); }
+  t = keep.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { title, markdown: t.slice(0, maxChars || 1800), chars: t.length };
+}
+
+async function fetchHtml(url, deps) {
+  let cur = url;
+  for (let hop = 0; hop < 4; hop++) {
+    const x = deps.safeUrl ? await deps.safeUrl(cur) : new URL(cur);
+    if (!x) return null;
+    let r;
+    try { r = await (deps.fetch || fetch)(x.href, { redirect: 'manual', headers: { 'user-agent': deps.ua || 'Mozilla/5.0 (compatible; DAX/1.0)', accept: 'text/html,application/xhtml+xml' }, signal: AbortSignal.timeout(deps.pageTimeoutMs || 6000) }); } catch { return null; }
+    if (r.status >= 300 && r.status < 400) { const l = r.headers.get('location'); if (!l) return null; try { cur = new URL(l, x.href).href; } catch { return null; } continue; }
+    if (!r.ok || !/html|text\/plain/i.test(r.headers.get('content-type') || '')) return null;
+    let buf = '', n = 0;
+    try { const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; buf += Buffer.from(value).toString('utf8'); if (n > 400000) { try { await rd.cancel(); } catch {} break; } } } catch { return null; }
+    return { html: buf, url: x.href };
+  }
+  return null;
+}
+
+async function readTop(items, n, deps) {
+  deps = deps || {};
+  const deadline = Date.now() + (deps.readBudgetMs || 3500); // total reading budget: slow pages are dropped, never block the answer
+  const late = () => Date.now() > deadline;
+  await Promise.race([new Promise(r => setTimeout(r, deps.readBudgetMs || 3500)), Promise.all(items.filter(r => !r.page && r.kind !== 'wiki').slice(0, n).map(async r => {
+    const got = await fetchHtml(r.url, Object.assign({}, deps, { pageTimeoutMs: Math.min(deps.pageTimeoutMs || 6000, deps.readBudgetMs || 3500) }));
+    if (!got || late()) return;
+    const md = toMarkdown(got.html, got.url, 1800);
+    if (md.markdown.length >= 120) { r.page = md.markdown; r.pageTitle = md.title; r.pageFormat = 'markdown'; }
+  }))]);
+}
+
+// ---- 7. main entry ----
+function enabled(env) { env = env || process.env; return env.SEARCH_V2 === '1' && !!env.SEARXNG_URL; }
+
+/**
+ * @param {string} q    already rewritten search query
+ * @param {object} deps { fallbacks: [async (query)=>results], safeUrl, ua, fetch, llm, env, read }
+ * @returns {Promise<Array>} results shaped like the legacy webSearch ({kind,title,url,snippet,date,source,surl,page?}) plus {score,cred,corroboration,engines}
+ */
+async function search(q, deps) {
+  deps = deps || {};
+  const env = deps.env || process.env;
+  const t0 = Date.now();
+  q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  if (!q) return [];
+  const intent = classify(q);
+  const queries = await expandQueries(q, intent, { llm: deps.llm, maxQueries: +env.SEARCH_V2_QUERIES || 3 });
+  const base = env.SEARXNG_URL;
+  const jobs = [];
+  if (base) queries.forEach((qq, i) => jobs.push(searxng(base, qq, { categories: i === 0 ? intent.categories : ['general'], time_range: intent.time_range, fetch: deps.fetch, ua: deps.ua, timeoutMs: +env.SEARXNG_TIMEOUT_MS || 5000 })));
+  (deps.fallbacks || []).forEach(f => jobs.push(Promise.resolve().then(() => f(q))));
+  // collect as jobs finish; stop waiting at the budget so one slow engine cannot stall the answer
+  const done = []; let searxOk = false; const nS = base ? queries.length : 0;
+  const budget = +env.SEARCH_V2_BUDGET_MS || 4500;
+  await Promise.race([
+    Promise.all(jobs.map((j, i) => j.then(v => { if (Array.isArray(v) && v.length) { done.push(v); if (i < nS) searxOk = true; } }, () => {}))),
+    new Promise(r => setTimeout(r, budget))]);
+  const lists = done.slice();
+  if (!lists.length) return [];
+  let items = fuse(lists, q, intent);
+  items = items.slice(0, +env.SEARCH_V2_MAX || 10);
+  if (deps.read !== false) await readTop(items, +env.SEARCH_V2_READ || 3, deps);
+  items.meta = { ms: Date.now() - t0, queries, intent, searxng: searxOk, lists: lists.length };
+  return items;
+}
+
+module.exports = { enabled, search, classify, expandQueries, searxng, normalizeUrl, credibility, fuse, toMarkdown, readTop, fetchHtml };

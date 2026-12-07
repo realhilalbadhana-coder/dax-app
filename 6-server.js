@@ -174,7 +174,12 @@ async function extractAction(messages){
   try{const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+KEYS.groq},signal:AbortSignal.timeout(12000),body:JSON.stringify({model:'openai/gpt-oss-120b',reasoning_effort:'low',max_tokens:1500,temperature:0,response_format:{type:'json_object'},messages:[{role:'system',content:'From the chat, extract ONE GitHub write action the user explicitly asked for. Reply JSON only: {"type":"create_issue","repo":"owner/name","title":"","body":""} or {"type":"add_comment","repo":"owner/name","number":1,"body":""} or {"type":"commit_file","repo":"owner/name","path":"relative/path","content":"full file text","message":"commit message"}. or {"type":"create_repo","name":"repo-name","description":"","private":false} (only when the user gave or clearly implied a repo name) or {"type":"create_branch","repo":"owner/name","branch":"branch-name"}. If the repo or required fields are not clearly given by the user, reply {"type":"none"}. Never invent a repo.'},...messages.slice(-6).map(m=>({role:m.role,content:String(m.content).slice(0,3000)}))]})});
     if(!r.ok)return null;return JSON.parse((await r.json()).choices[0].message.content)}catch{return null}
 }
-async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];console.log('search q:',q);
+// New search layer (20-websearch2.js): SearXNG + query expansion + fusion + Markdown reading. Active only when SEARCH_V2=1 and SEARXNG_URL is set; any failure or empty result falls back to legacySearch below.
+const WS2=(()=>{try{return require('./websearch2')}catch{return null}})();
+async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];
+  if(WS2&&WS2.enabled()&&process.env.SEARCH_V2_OFF!=='1'){try{const r=await WS2.search(q,{fallbacks:[x=>legacySearch(x,true)],safeUrl,ua:UA});if(r&&r.length){console.log('search v2:',q,JSON.stringify(r.meta||{}));return r.filter(x=>x.title&&x.url)}}catch(e){console.log('search v2 failed, using legacy:',e&&e.message)}}
+  return legacySearch(q,true)}
+async function legacySearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];console.log('search q:',q);
   q=q.replace(/\s+/g,' ').slice(0,160);const e=encodeURIComponent(q);
   const [news,web,wiki]=await Promise.all([
     feed('https://news.google.com/rss/search?q='+e+'+when:7d&hl=en-IN&gl=IN&ceid=IN:en','news',5),
@@ -189,6 +194,7 @@ async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q
   return all.filter(r=>r.title&&r.url);
 }
 
+if(process.env.DAX_TEST_HOOKS==='1')global.__daxSearch={webSearch,legacySearch,WS2};
 async function route(messages){
   const last=[...messages].reverse().find(x=>x.role==='user');if(!last)return {route:'chat'};
   const now=new Date(Date.now()+19800000);const ist=now.toISOString().slice(0,16).replace('T',' ');const wd=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][now.getUTCDay()];
