@@ -523,3 +523,21 @@ html body.dark #sx-mn .cz-sb,html body.dark .pg-q{border-color:rgba(255,255,255,
 html body.dark #sx-mn .cz-sb:before{background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,0))}
 html body.dark #sx-mn .cz-sb:after{background:linear-gradient(140deg,rgba(255,255,255,.7),rgba(255,255,255,0) 36%,rgba(255,255,255,0) 64%,rgba(255,255,255,.5))}
 }
+
+/* search UI: inline source pills, Sources button and bottom sheet (DAX colours) */
+a.cp{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px 0 3px;margin:0 2px;border-radius:999px;background:var(--s2);color:var(--mut)!important;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:12px;font-weight:500;text-decoration:none!important;vertical-align:1px;line-height:1;white-space:nowrap;max-width:170px;transition:background .15s}
+a.cp:hover{background:var(--line)}a.cp .fav{width:16px;height:16px;border-radius:50%;font-size:9px}a.cp span:not(.fav){overflow:hidden;text-overflow:ellipsis}a.cp em{font-style:normal;opacity:.75}
+.srcb{display:inline-flex;align-items:center;gap:8px;margin:12px 0 2px;padding:6px 12px 6px 8px;border-radius:999px;border:1px solid var(--line);background:var(--s1);color:var(--tx);font-family:system-ui,-apple-system,sans-serif;font-size:13px;cursor:pointer}
+.srcb:hover{background:var(--s2)}.srcb .stk{display:inline-flex}.srcb .stk .fav{width:20px;height:20px;border-radius:50%;border:2px solid var(--s1);margin-left:-6px}.srcb .stk .fav:first-child{margin-left:0}.srcb b{font-weight:600}.srcb .n{color:var(--mut)}.srcb i{font-style:normal;color:var(--mut);font-size:16px;line-height:1}
+li.lr::after{content:"";display:block;clear:both}li.lr .lt{float:left;width:72px;height:72px;margin:2px 12px 6px 0;border-radius:14px;overflow:hidden;background:var(--s2)}li.lr .lt img{width:100%;height:100%;object-fit:cover;display:block}
+#srcsheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center}
+#srcsheet .ssbg{position:absolute;inset:0;background:rgba(0,0,0,0);transition:background .22s}#srcsheet.on .ssbg{background:rgba(0,0,0,.45)}
+#srcsheet .ssp{position:relative;width:100%;max-width:640px;max-height:82vh;display:flex;flex-direction:column;background:var(--bg);color:var(--tx);border-radius:24px 24px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);transform:translateY(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+#srcsheet.on .ssp{transform:none}#srcsheet .ssh{padding:8px 20px 10px;cursor:grab;touch-action:none;border-bottom:1px solid var(--line)}#srcsheet .grab{display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}#srcsheet .ssh b{font-size:17px;font-weight:600}
+#srcsheet .ssl{overflow-y:auto;padding:4px 20px calc(18px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.ssr{display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--tx)}.ssr:last-child{border-bottom:0}.ssr.hi{background:var(--hov);margin:0 -12px;padding:16px 12px;border-radius:12px;border-bottom-color:transparent}.ssr.un{opacity:.78}
+.ssb{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.sst{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px}.sst .fav{width:20px;height:20px;border-radius:50%}.sst>span:not(.fav){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ssb b{font-size:16px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ssb small{color:var(--mut);font-size:13px}.ssb em{font-style:normal;color:var(--mut);font-size:13.5px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sth{flex:none;width:68px;height:68px;border-radius:12px;overflow:hidden;background:var(--s2)}.sth img{width:100%;height:100%;object-fit:cover;display:block}
+@media(min-width:900px){#srcsheet{align-items:center}#srcsheet .ssp{border-radius:24px;max-height:76vh}}
+a.cp.wk{outline:1px dashed var(--mut);outline-offset:-1px}
