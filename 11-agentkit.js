@@ -465,6 +465,7 @@ async function handleChat(o) {
   const finish = (text, ok) => { // stream the final answer in OpenAI-chunk shape, close, then persist
     startSSE();
     if (srcs.length) W('data: ' + JSON.stringify({ sources: D.metaSrc ? D.metaSrc(srcs) : srcs.map(r => ({ t: r.title, u: r.url, d: r.date, s: r.source, k: r.kind })), searched: true }) + '\n\n');
+    if (srcs.length && D.imgFrame) { try { const _if = D.imgFrame(srcs, String(lu && lu.content || '').slice(0, 200)); if (_if) W('data: ' + JSON.stringify(_if) + '\n\n'); } catch {} }
     const parts = splitBubbles(String(text || ''), artOn === true); const t = parts.join('\n\n'); // history keeps plain paragraphs; the stream marks each break with a {bubble:true} frame
     parts.forEach((p, bi) => { if (bi > 0) W('data: ' + JSON.stringify({ bubble: true }) + '\n\n'); const pp = bi > 0 ? '\n\n' + p : p; for (let i = 0; i < pp.length; i += 400) W('data: ' + JSON.stringify({ choices: [{ delta: { content: pp.slice(i, i + 400) } }] }) + '\n\n'); });
     if (!t) W('data: ' + JSON.stringify({ choices: [{ delta: { content: '(no reply, try another model)' } }] }) + '\n\n');
