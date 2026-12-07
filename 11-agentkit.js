@@ -562,7 +562,7 @@ async function handleChat(o) {
     catch (e) {
       if (!sseOn && calls === 0) return false; // pre-stream failure on the very first call: run the legacy pipeline instead
       if (!sseOn) return false; // nothing streamed yet and we have not made progress: legacy fallback
-      const lim = e.status === 429 ? ' It is rate-limited right now; wait a bit and ask again.' : '';
+      const lim = e.status === 429 ? ' DAX is busy right now (the AI service is rate-limited). Please try again in a minute.' : '';
       return finish('The model endpoint failed mid-task (' + String(e.message).slice(0, 80) + ').' + lim + ' What was done so far is shown above; nothing else was run and no result was invented.', false), true;
     }
     const tcs = Array.isArray(m.tool_calls) ? m.tool_calls.filter(tc => tc && tc.function && /^[a-z0-9_]{1,64}$/i.test(tc.function.name || '')) : [];
