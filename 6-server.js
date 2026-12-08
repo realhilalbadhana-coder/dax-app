@@ -193,7 +193,8 @@ const WS2=(()=>{try{return require('./websearch2')}catch{return null}})();
 const SXS=(()=>{try{return require('./sxside')}catch{return null}})(); // SearXNG sidecar (SEARXNG_SIDECAR=1); inert otherwise
 const WSD={calls:0,v2:0,legacy:0,enabled:null,err:'',last_n:0};
 if(WS2&&WS2.pfWarm)setTimeout(()=>{try{WS2.pfWarm({ua:UA})}catch{}},3000);
-async function webSearch(q,pre){if(!pre)q=await rewriteQ(q);if(/^none\b/i.test(q))return [];WSD.calls++;
+const RECENT_RE=/\b(latest|recent|recently|newest|new|current|this (week|month|year)|today|aaj|abhi|taaza|taza|naya|naye)\b/i;
+async function webSearch(q,pre){if(!pre){const o=q;q=await rewriteQ(q);if(RECENT_RE.test(o)&&!RECENT_RE.test(q)&&!/^none\b/i.test(q))q+=' latest'}if(/^none\b/i.test(q))return [];WSD.calls++;
   WSD.enabled=!!(WS2&&WS2.enabled()&&process.env.SEARCH_V2_OFF!=='1');
   if(WSD.enabled){try{const r=await WS2.search(q,{fallbacks:[x=>legacySearch(x,true)],safeUrl,ua:UA});if(r&&r.length){WSD.v2++;WSD.last_n=r.length;console.log('search v2:',q,JSON.stringify(r.meta||{}));return r.filter(x=>x.title&&x.url)}WSD.err='v2 empty'}catch(e){WSD.err=String(e&&e.message||e).slice(0,80);console.log('search v2 failed, using legacy:',e&&e.message)}}
   WSD.legacy++;return legacySearch(q,true)}
