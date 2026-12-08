@@ -89,3 +89,9 @@ test('cancel during the countdown stops without researching', async () => {
   job.cancelled = true; job.startNow('cancel'); await p; process.env.DR_COUNTDOWN_S = '0';
   assert.equal(job.status, 'cancelled'); assert.ok(!ev.some(e => e.activity && /^Searching/.test(e.activity.message)));
 });
+
+test('a step that fails is retried once and can then succeed', async () => {
+  let n = 0; mk({ search: async q => { n++; return n <= 3 ? [] : [{ title: 'T' + n, url: 'https://r' + n + '.example.com/p', snippet: 's', page: 'p'.repeat(300) }]; } });
+  const orig = global.setTimeout; global.setTimeout = (f, ms, ...a) => orig(f, ms > 1000 ? 5 : ms, ...a);
+  try { const { job, ev } = await collect('Explain R deeply'); const last = ev.filter(e => e.research).pop().research; assert.equal(job.status, 'done'); assert.ok(ev.some(e => e.activity && /Retrying this step/.test(e.activity.message))); assert.ok(last.steps.filter(x => x.s === 'done').length >= 1); } finally { global.setTimeout = orig; }
+});
