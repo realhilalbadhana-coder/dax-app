@@ -27,7 +27,7 @@ async function groqCall(id, messages, max) {
   return t;
 }
 // Backup provider: OpenRouter free models (key already on the server for DAX Ultra). Used ONLY when every Groq model is rate limited; flag DR_OPENROUTER=0 turns it off.
-const OR_MODELS = ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free']; let orDay = { d: '', n: 0 }; const orLog = [];
+const OR_MODELS = ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free']; let orDay = { d: '', n: 0 }; const orLog = []; const orCool = {}; let lastDbg = [];
 const orOn = () => process.env.DR_OPENROUTER !== '0' && !!(D.KEYS && D.KEYS.openrouter);
 const orBudget = () => { const d = new Date().toISOString().slice(0, 10); if (orDay.d !== d) orDay = { d, n: 0 }; return orDay.n < num('DR_OR_PER_DAY', 25); };
 async function orCall(id, messages, max) {
@@ -37,8 +37,12 @@ async function orCall(id, messages, max) {
   if (!t) { const e = new Error('empty'); e.status = 502; throw e; } return t;
 }
 async function orAsk(messages, o) {
-  if (!orOn() || !orBudget() || (o.orUsed && o.orUsed.n >= num('DR_OR_PER_RUN', 10))) return null;
-  for (const id of OR_MODELS) { if (o.cancelled()) throw new Error('cancelled'); try { orDay.n++; if (o.orUsed) o.orUsed.n++; const t = await orCall(id, messages, o.max); orLog.push({ m: id, ok: true }); if (o.onBackup) o.onBackup(); return t; } catch (e) { if (e.message === 'cancelled') throw e; orLog.push({ m: id, ok: false, st: e.status || e.name || 'err' }); if (orLog.length > 12) orLog.shift(); } }
+  if (!orOn() || !orBudget() || (o.orUsed && o.orUsed.n >= num('DR_OR_PER_RUN', 12) - (o.report ? 0 : 3))) return null; /* the last 3 slots of a run are kept for the final report */
+  for (const id of OR_MODELS) {
+    if (o.cancelled()) throw new Error('cancelled'); if ((orCool[id] || 0) > Date.now()) continue; /* a model that returned 429 rests for 5 minutes */
+    try { const t = await orCall(id, messages, o.max); orDay.n++; if (o.orUsed) o.orUsed.n++; orLog.push({ m: id, ok: true }); if (o.onBackup) o.onBackup(); return t; }
+    catch (e) { if (e.message === 'cancelled') throw e; const st = e.status || e.name || 'err'; orLog.push({ m: id, ok: false, st }); if (orLog.length > 12) orLog.shift(); if (st === 429) orCool[id] = Date.now() + 300000; else { orDay.n++; if (o.orUsed) o.orUsed.n++; } }
+  }
   return null;
 }
 let lastCall = 0, rot = 0;
@@ -112,7 +116,7 @@ async function run(job, W, deps) {
     const sc = r => (r.page ? 1.5 : (r.snippet ? 0.75 : 0)) + rel(r) * 3 - (wiki(r) ? 1.5 : 0);
     const ranked = found.map(r => ({ r, s: sc(r), rl: rel(r) })).sort((a, b) => b.s - a.s); let okR = ranked.filter(x => x.rl >= 0.1); const nOk = okR.length; const fb = okR.length < 2; if (fb) okR = ranked.filter(x => x.rl > 0).slice(0, 2); const hostN = new Map(); const pick = [];
     for (const x of okR) { const h = host(x.r) || x.r.url; if ((hostN.get(h) || 0) >= 2) continue; hostN.set(h, (hostN.get(h) || 0) + 1); pick.push(x.r); if (pick.length >= readN) break; }
-    (job.dbg = job.dbg || []).push({ q: String(label).slice(0, 50), found: found.length, onTopic: nOk, fallback: fb, picked: pick.length });
+    (job.dbg = job.dbg || []).push({ found: found.length, onTopic: nOk, fallback: fb, picked: pick.length }); lastDbg = job.dbg;
     const need = pick.filter(r => !r.page);
     if (need.length && D2.readPages && left() > 20000) { try { chk(); prog('Reading ' + need.map(host).filter(Boolean).slice(0, 2).join(', ')); await D2.readPages(need, () => {}, () => job.cancelled); } catch { /* snippets only */ } }
     tick();
@@ -162,7 +166,7 @@ async function run(job, W, deps) {
     if (!notes.length) { ok = false; text = 'I could not read enough sources to research this. ' + (failed.length ? 'Nothing usable came back for: ' + failed.join('; ') + '. ' : '') + 'Please try again in a few minutes.'; bad('No usable sources'); }
     else {
       const tail = failed.length ? '\nNot covered (no usable sources or out of time): ' + failed.join('; ') : '';
-      try { const o2 = o(1900); o2.deadline = Math.max(deadline, Date.now() + 120000); /* the report always gets up to 2 more minutes, even when the loop used the whole budget */ text = await ask([{ role: 'system', content: 'You write the final research report for the user. Use ONLY the notes and their source numbers. Start with a direct 2 to 3 sentence answer. Then sections with ## headings, one per theme, with concrete facts and a source number like [3] after each claim. Add "## Where sources disagree or are unsure" when relevant and "## Not verified" for gaps. Plain words, no filler, no source list at the end, never mention notes or sub-questions. Write in the language and script the question was written in.' }, { role: 'user', content: 'Today: ' + today + '\nQuestion: ' + Q + '\n\nNotes:\n' + notes.map(n => '### ' + n.sq + '\n' + n.text).join('\n\n').slice(0, 9000) + tail }], o2); done('Report ready'); }
+      try { const o2 = o(1900); o2.report = true; o2.deadline = Math.max(deadline, Date.now() + 120000); /* the report always gets up to 2 more minutes, even when the loop used the whole budget */ text = await ask([{ role: 'system', content: 'You write the final research report for the user. Use ONLY the notes and their source numbers. Start with a direct 2 to 3 sentence answer. Then sections with ## headings, one per theme, with concrete facts and a source number like [3] after each claim. Add "## Where sources disagree or are unsure" when relevant and "## Not verified" for gaps. Plain words, no filler, no source list at the end, never mention notes or sub-questions. Write in the language and script the question was written in.' }, { role: 'user', content: 'Today: ' + today + '\nQuestion: ' + Q + '\n\nNotes:\n' + notes.map(n => '### ' + n.sq + '\n' + n.text).join('\n\n').slice(0, 9000) + tail }], o2); done('Report ready'); }
       catch (e) { if (e.message === 'cancelled') throw e; ok = false; bad('Report writer unavailable'); text = 'The report writer was unavailable (' + String(e.message || e).slice(0, 80) + '), so these are the raw research notes with their sources:\n\n' + notes.map(n => '## ' + n.sq + '\n' + n.text).join('\n\n'); }
     }
     // 5) frames: sources, images, text, citations
@@ -199,7 +203,7 @@ const running = () => [...jobs.values()].filter(act0).length;
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 async function route(req, res, ctx) {
   const p = req.url.split('?')[0]; const LIM = D.LIM;
-  if (p === '/api/research/config' && req.method === 'GET') return json(res, 200, { or: { on: orOn(), has_key: !!(D.KEYS && D.KEYS.openrouter), used_today: orDay.n, log: orLog.slice(-8) }, enabled: enabled(), max_minutes: Math.round(cfg().maxMs / 60000), running: running() });
+  if (p === '/api/research/config' && req.method === 'GET') return json(res, 200, { or: { on: orOn(), has_key: !!(D.KEYS && D.KEYS.openrouter), used_today: orDay.n, cool: Object.keys(orCool).filter(k => orCool[k] > Date.now()), log: orLog.slice(-8) }, last_run_dbg: lastDbg, enabled: enabled(), max_minutes: Math.round(cfg().maxMs / 60000), running: running() });
   if (!enabled()) return json(res, 404, { error: 'Deep Research is off' });
   if (p === '/api/research' && req.method === 'POST') {
     let body = '', big = false; req.on('data', c => { body += c; if (body.length > 8000) { big = true; req.destroy(); } });
