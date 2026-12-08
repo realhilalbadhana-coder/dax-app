@@ -39,7 +39,7 @@ function hostOk(u) {
 }
 
 async function call(method, path, body, F) {
-  let r; try { r = await (F || fetch)(String(process.env.BROWSER_URL).replace(/\/+$/, '') + path, { method, headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60000) }); }
+  let r; try { r = await (F || fetch)(String(process.env.BROWSER_URL).replace(/\/+$/, '') + path, { method, headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(100000) }); }
   catch { return { ok: false, msg: 'The browser service is asleep or unreachable right now. Tell the user plainly; do not retry.' }; }
   if (r.status === 401 || r.status === 403) return { ok: false, msg: 'The browser service refused the request (access not set up). Tell the user plainly; do not retry.' };
   if (r.status === 404) return { ok: false, msg: 'The browser session ended (it expires after 5 minutes idle) or the service has no session support yet. Open the page again with browser_open, or tell the user plainly.' };
@@ -86,7 +86,7 @@ async function run(name, args, ctx) {
     E('start', name, 'Opening ' + h.host);
     const c = await call('POST', '/session/open', { url: h.url }, F);
     if (!c.ok) { E('fail', name, 'Browser unavailable'); return { text: c.msg }; }
-    const j = c.j; if (!j || !j.ok || !j.session) { E('fail', name, 'Could not open page'); return { text: 'The browser could not open that page' + (j && j.error ? ' (' + String(j.error).replace(/\s+/g, ' ').slice(0, 120) + ')' : '') + '. Tell the user plainly.' }; }
+    const j = c.j; if (!j || !j.ok || !j.session) { E('fail', name, 'Could not open page'); return { text: 'The browser could not open that page' + (j && j.error ? ' (' + String(j.error).replace(/\s+/g, ' ').slice(0, 220) + ')' : '') + '. Tell the user plainly.' }; }
     const st = { bid: String(j.session), host: String(j.host || h.host).toLowerCase(), url: String(j.url || h.url), why: why.slice(0, 200), at: now, pending: null }; ST.set(sid, st);
     E('done', name, 'Opened ' + st.host);
     const si = shotItem(st, j, 'Opened ' + st.host);
@@ -115,6 +115,15 @@ async function run(name, args, ctx) {
   if (sameAsPending && userApproves(sid, st.pending)) { body.approved = true; st.pending = null; }
   E('start', name, 'Browser: ' + a);
   const c = await call('POST', '/session/' + st.bid + '/act', body, F);
+  if (!c.ok && /session ended/.test(String(c.msg)) && st.url) {
+    E('start', name, 'Session expired, reopening ' + st.host);
+    const ro = await call('POST', '/session/open', { url: st.url }, F);
+    if (ro.ok && ro.j && ro.j.ok && ro.j.session) {
+      st.bid = String(ro.j.session); st.pending = null; st.host = String(ro.j.host || st.host).toLowerCase(); st.url = String(ro.j.url || st.url);
+      E('done', name, 'Reopened ' + st.host); const si2 = shotItem(st, ro.j, 'Session expired, reopened ' + st.host);
+      return { text: 'The browser session had expired, so it was reopened at ' + st.url + ' (host ' + st.host + '). NOTHING you did before is kept: typed values are gone and the element numbers changed. The action you just asked for was NOT done. Tell the user this plainly, then redo the steps from this page list.\n' + frameText(st, ro.j), shots: si2 ? [si2] : [] };
+    }
+  }
   if (!c.ok) { E('fail', name, 'Browser step failed'); return { text: c.msg }; }
   const j = c.j || {};
   if (j.blocked === 'needs_approval') {

@@ -9,6 +9,7 @@ function fake() {
   const log = []; const final = { called: 0, approved: 0 };
   const h = (q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { const body = b ? JSON.parse(b) : {}; log.push({ m: q.method, u: q.url, auth: q.headers.authorization, body }); r.setHeader('content-type', 'application/json');
     if (q.url === '/session/open') return r.end(JSON.stringify({ ok: true, session: 'abc123', url: body.url, host: new URL(body.url).hostname, https: true, title: 'Form', captcha_suspected: false, screenshot_jpeg_b64: JPG, elements: [{ i: 0, tag: 'input', type: 'text', text: '', label: 'Name' }, { i: 1, tag: 'button', type: 'submit', text: 'Submit order' }] }));
+    if (q.url === '/session/abc123/act' && final.gone) { final.gone = false; r.statusCode = 404; return r.end('{}'); }
     if (q.url === '/session/abc123/act') { if (body.action === 'click' && body.index === 1) { final.called++; if (!body.approved) return r.end(JSON.stringify({ ok: false, blocked: 'needs_approval', error: 'final action', screenshot_jpeg_b64: JPG })); final.approved++; }
       if (body.action === 'type' && body.index === 9) return r.end(JSON.stringify({ ok: false, blocked: 'sensitive_field', error: 'x' }));
       return r.end(JSON.stringify({ ok: true, url: 'https://example.com/form', host: 'example.com', title: 'Form', captcha_suspected: body.action === 'scroll', screenshot_jpeg_b64: JPG, elements: [{ i: 0, tag: 'input', type: 'text', text: '', label: 'Name' }] })); }
@@ -69,4 +70,13 @@ test('service asleep / refused / no session support give plain messages', async 
 test('wiring: tools registered only with the flag, offered, shots sent as images frame, screenshot route', () => {
   const a = fs.readFileSync(path.join(__dirname, '..', '11-agentkit.js'), 'utf8'), v = fs.readFileSync(path.join(__dirname, '..', '6-server.js'), 'utf8');
   assert.match(a, /BS && BS\.on\(\)/); assert.match(a, /kind: 'bsession'/); assert.match(a, /BS\.setUser\(sid, lu\.content\)/); assert.match(a, /r\.shots && r\.shots\.length/); assert.match(a, /layout: 'hero'/); assert.match(v, /api.{1,2}bshot/);
+});
+
+test('expired session is reopened at the same URL and the model is told nothing was kept', async () => {
+  const f = fake(); const s = await serve(f.h); cfg(s); const sid = 'rec-1';
+  await BS.run('browser_open', { url: 'https://example.com/form', official_reason: 'official test host named in the task' }, { sid });
+  f.final.gone = true;
+  const r = await BS.run('browser_act', { action: 'type', index: 0, text: 'Hilal' }, { sid });
+  assert.match(r.text, /expired, so it was reopened at https:\/\/example\.com\/form/); assert.match(r.text, /NOT done/); assert.equal(f.log.filter(x => x.u === '/session/open').length, 2);
+  s.close();
 });
