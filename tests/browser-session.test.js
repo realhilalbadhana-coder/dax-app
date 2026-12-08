@@ -12,6 +12,7 @@ function fake() {
     if (q.url === '/session/abc123/act') { if (body.action === 'click' && body.index === 1) { final.called++; if (!body.approved) return r.end(JSON.stringify({ ok: false, blocked: 'needs_approval', error: 'final action', screenshot_jpeg_b64: JPG })); final.approved++; }
       if (body.action === 'type' && body.index === 9) return r.end(JSON.stringify({ ok: false, blocked: 'sensitive_field', error: 'x' }));
       return r.end(JSON.stringify({ ok: true, url: 'https://example.com/form', host: 'example.com', title: 'Form', captcha_suspected: body.action === 'scroll', screenshot_jpeg_b64: JPG, elements: [{ i: 0, tag: 'input', type: 'text', text: '', label: 'Name' }] })); }
+    if (q.url === '/session/abc123/read') return r.end(JSON.stringify({ ok: true, url: 'https://example.com/post', text: 'Thanks, order received' }));
     if (q.method === 'DELETE') return r.end('{"ok":true}');
     r.statusCode = 404; r.end('{}'); }); };
   return { h, log, final };
@@ -38,7 +39,7 @@ test('final click is HELD; the model alone cannot release it; only the user\'s n
   let r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.match(r.text, /HELD/); assert.equal(f.final.approved, 0);
   r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.match(r.text, /HELD/); assert.equal(f.final.approved, 0, 'same turn: no release');
   BS.setUser(sid, 'no wait'); r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.match(r.text, /HELD/); assert.equal(f.final.approved, 0, 'a no is not a yes');
-  BS.setUser(sid, 'yes, submit it'); r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.equal(f.final.approved, 1, 'user yes releases');
+  BS.setUser(sid, 'yes, submit it'); r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.equal(f.final.approved, 1, 'user yes releases'); assert.match(r.text, /AFTER it.*order received/);
   r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.match(r.text, /HELD/); assert.equal(f.final.approved, 1, 'single use');
   s.close();
 });
@@ -67,5 +68,5 @@ test('service asleep / refused / no session support give plain messages', async 
 });
 test('wiring: tools registered only with the flag, offered, shots sent as images frame, screenshot route', () => {
   const a = fs.readFileSync(path.join(__dirname, '..', '11-agentkit.js'), 'utf8'), v = fs.readFileSync(path.join(__dirname, '..', '6-server.js'), 'utf8');
-  assert.match(a, /BS && BS\.on\(\)/); assert.match(a, /kind: 'bsession'/); assert.match(a, /BS\.setUser\(sid, lu\.content\)/); assert.match(a, /r\.shots && r\.shots\.length/); assert.match(v, /api.{1,2}bshot/);
+  assert.match(a, /BS && BS\.on\(\)/); assert.match(a, /kind: 'bsession'/); assert.match(a, /BS\.setUser\(sid, lu\.content\)/); assert.match(a, /r\.shots && r\.shots\.length/); assert.match(a, /layout: 'hero'/); assert.match(v, /api.{1,2}bshot/);
 });
