@@ -52,7 +52,7 @@ const P = {
   asana: { name: 'Asana', auth: 'https://app.asana.com/-/oauth_authorize', token: 'https://app.asana.com/-/oauth_token', id: 'ASANA_CLIENT_ID', sec: 'ASANA_CLIENT_SECRET', re: /\basana\b/i },
   slack: { name: 'Slack', auth: 'https://slack.com/oauth/v2/authorize', token: 'https://slack.com/api/oauth.v2.access', id: 'SLACK_CLIENT_ID', sec: 'SLACK_CLIENT_SECRET', scope: 'channels:read,channels:history,channels:join,chat:write,chat:write.public', re: /\bslack\b/i },
   linear: { name: 'Linear', auth: 'https://linear.app/oauth/authorize', token: 'https://api.linear.app/oauth/token', id: 'LINEAR_CLIENT_ID', pub: true, pkce: true, scope: 'read,write', re: /\blinear\b(?!\s+(algebra|regression|equation|function|map|time))/i },
-  gdrive: { name: 'Google Drive', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', id: 'GOOGLE_CLIENT_ID', sec: 'GOOGLE_CLIENT_SECRET', g: true, extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, scope: 'openid email https://www.googleapis.com/auth/drive.readonly', re: /\b(google drive|gdrive|my drive|drive files?|my files)\b/i },
+  gdrive: { name: 'Google Drive', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', id: 'GOOGLE_CLIENT_ID', sec: 'GOOGLE_CLIENT_SECRET', g: true, extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, scope: 'openid email https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file', re: /\b(google drive|gdrive|my drive|drive files?|my files)\b/i },
   gmail: { name: 'Gmail', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', id: 'GOOGLE_CLIENT_ID', sec: 'GOOGLE_CLIENT_SECRET', g: true, extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, scope: 'openid email https://www.googleapis.com/auth/gmail.readonly', re: /\b(gmail|g-?mail|my inbox|my e-?mails?|unread e-?mails?)\b/i },
   gcal: { name: 'Google Calendar', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', id: 'GOOGLE_CLIENT_ID', sec: 'GOOGLE_CLIENT_SECRET', g: true, extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, scope: 'openid email https://www.googleapis.com/auth/calendar.readonly', re: /\b(google calendar|gcal|my calendar|calendar events?|my meetings?|my schedule|my agenda)\b/i },
   gdocs: { name: 'Google Docs', auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', id: 'GOOGLE_CLIENT_ID', sec: 'GOOGLE_CLIENT_SECRET', g: true, extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, scope: 'openid email https://www.googleapis.com/auth/documents.readonly', re: /\b(google docs?|gdocs?|my docs?)\b/i },
@@ -605,6 +605,33 @@ async function forced(sid, keys, text, emit) {
   }
   return out.length ? { text: out.join('\n'), src } : null;
 }
+
+// Save a generated file to the user's own Google Drive, folder "DAX Files". Private to the owner: no permission calls, no public link.
+// Needs the Drive connection with the drive.file scope (users who connected Drive before this change must reconnect it once). DRIVE_SAVE=0 turns it off.
+async function driveSave(sid, rec, X) { // X = test hooks only: { t: token object, fetch }
+  const F = (X && X.fetch) || fetch;
+  if (process.env.DRIVE_SAVE === '0') return { skipped: 'off' };
+  let t = (X && X.t) || tok(sid, 'gdrive'); if (!t) return { skipped: 'not_connected' };
+  if (!X) { try { t = await refresh(sid, 'gdrive', t); } catch { t = null; } } if (!t) return { skipped: 'expired' };
+  const H = { authorization: 'Bearer ' + t.access }; const A = ms => AbortSignal.timeout(ms);
+  try {
+    const q = encodeURIComponent("mimeType='application/vnd.google-apps.folder' and name='DAX Files' and trashed=false");
+    const fl = await F('https://www.googleapis.com/drive/v3/files?q=' + q + '&fields=files(id)&pageSize=1', { headers: H, signal: A(15000) });
+    if (fl.status === 401 || fl.status === 403) return { skipped: 'scope' }; if (!fl.ok) return { skipped: 'error', status: fl.status };
+    let fid = ((await fl.json()).files || [])[0]; fid = fid && fid.id;
+    if (!fid) {
+      const cr = await F('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'DAX Files', mimeType: 'application/vnd.google-apps.folder' }), signal: A(15000) });
+      if (cr.status === 401 || cr.status === 403) return { skipped: 'scope' }; if (!cr.ok) return { skipped: 'error', status: cr.status };
+      fid = (await cr.json()).id; if (!fid) return { skipped: 'error' };
+    }
+    const b = 'dax' + crypto.randomBytes(8).toString('hex'); const meta = JSON.stringify({ name: String(rec.name || 'file').slice(0, 200), parents: [fid] });
+    const body = Buffer.concat([Buffer.from('--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + b + '\r\nContent-Type: ' + (rec.ctype || 'application/octet-stream') + '\r\n\r\n'), Buffer.from(rec.buf), Buffer.from('\r\n--' + b + '--')]);
+    const up = await F('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { ...H, 'content-type': 'multipart/related; boundary=' + b }, body, signal: A(60000) });
+    if (up.status === 401 || up.status === 403) return { skipped: 'scope' }; if (!up.ok) return { skipped: 'error', status: up.status };
+    const j = await up.json(); return j.id ? { ok: true, id: j.id, name: j.name, link: j.webViewLink || ('https://drive.google.com/file/d/' + j.id + '/view') } : { skipped: 'error' };
+  } catch (e) { return { skipped: 'error', status: e && e.name === 'TimeoutError' ? 'timeout' : 0 }; }
+}
+
 module.exports = { setGate, forced, clearConnCookies, rdHand: s => { const r = rd(s); return r && r.hand && r.exp > Date.now() ? r : null; }, flush, hydrate, handle, context, status: sid => Object.keys(P).map(s => ({ s, connected: !!tok(sid, s), configured: configured(s) })),
   // agentkit (AGENT_V2) reads the real handlers from here; no behavior change for the legacy path.
-  internal: { services: P, READ, WA, WSVC, BLOCKED_WRITES, tok, refresh, publicData, vfy } };
+  internal: { services: P, READ, WA, WSVC, BLOCKED_WRITES, tok, refresh, publicData, vfy, driveSave } };
