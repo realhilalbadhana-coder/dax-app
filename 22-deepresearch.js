@@ -76,6 +76,16 @@ const parseJson = t => { const s = String(t || ''); const i = s.indexOf('{'), j 
 const cleanQ = q => String(q || '').replace(/[\n\r"]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 
 // ---- the loop ----
+// targeted site searches for current-fact questions (India, prices, subsidies, government); used only when the normal searches found fewer than 5 on-topic pages
+const SITE_MAP = [
+  [/\b(car|cars|ev|evs|electric vehicle|suv|sedan|hatchback|scooter|bike|motorcycle|two.?wheeler)\b/i, ['cardekho.com', 'carwale.com', 'autocarindia.com']],
+  [/\b(phone|phones|smartphone|mobile|laptop|tablet|headphones|earbuds|tv|gadget)\b/i, ['gadgets360.com', '91mobiles.com']],
+  [/\b(subsid(y|ies)|scheme|policy|government|govt|tax|gst|rbi|fame|pm.?kisan|regulation|law|act)\b/i, ['pib.gov.in', 'gov.in']],
+  [/\b(stock|share price|nifty|sensex|mutual fund|ipo|inflation|repo)\b/i, ['economictimes.indiatimes.com', 'moneycontrol.com']],
+  [/\b(college|exam|admission|jee|neet|upsc|cuet|syllabus|cutoff)\b/i, ['careers360.com', 'shiksha.com']],
+  [/\b(hotel|flight|train|visa|travel|trip)\b/i, ['makemytrip.com', 'irctc.co.in']]
+];
+const siteQueries = (text, base) => { const t = String(text || ''); const lists = SITE_MAP.filter(([re]) => re.test(t)).map(x => x[1]); const out = []; for (let k = 0; k < 3; k++) for (const l of lists) if (l[k] && !out.includes(l[k])) out.push(l[k]); /* one site per matching topic first */ return out.slice(0, 2).map(d => 'site:' + d + ' ' + base); };
 // keep an image only when it looks specific to the question: not a logo/icon/abstract/stock graphic, and the page title or image text shares at least 2 distinct question keywords (1 when the question has only 1)
 const GENERIC_IMG = /(logo|icon|avatar|sprite|placeholder|favicon|gravatar|default|blank|pixel|spacer|banner|abstract|background|stock|generic|ai[-_]?generated|\.svg(\?|$)|\.gif(\?|$))/i;
 const imgKw = q => [...new Set(String(q || '').toLowerCase().match(/[a-z0-9\u0900-\u097f]{4,}/g) || [])].filter(w => !/^(what|which|that|this|with|from|your|their|about|between|compare|current|latest|recent|facts|main|differences|should|explain|startup|performance|licensing)$/.test(w));
@@ -117,6 +127,12 @@ async function run(job, W, deps) {
     // rank: on-topic first (keyword overlap with the sub-question and the main question), non-Wikipedia preferred, one page per site
     const kw = [...new Set((sq + ' ' + Q).toLowerCase().match(/[a-z0-9\u0900-\u097f]{4,}/g) || [])].filter(w => !/^(what|which|that|this|with|from|your|their|about|between|compare|current|latest|recent|facts|main|differences|should)$/.test(w));
     const rel = r => { if (!kw.length) return 1; const t = (String(r.title) + ' ' + String(r.snippet || '') + ' ' + String(r.page || '').slice(0, 1500)).toLowerCase(); return kw.filter(w => t.includes(w)).length / kw.length; };
+    if (found.filter(r => rel(r) >= 0.1).length < 5 && left() > 60000) { // thin results: add targeted site searches
+      for (const q of siteQueries(Q + ' ' + sq, cleanQ(sq).split(' ').slice(0, 8).join(' '))) {
+        chk(); if (left() < 40000) break; prog('Searching: ' + q); let res = []; try { res = await D2.search(q); } catch { res = []; }
+        for (const r of res || []) { if (!r || !r.url || !r.title) continue; if (D2.readable && !D2.readable(r)) continue; if (seen.has(r.url) || found.some(x => x.url === r.url)) continue; found.push(r); }
+      }
+    }
     const wiki = r => /(^|\.)wikipedia\.org$/i.test(host(r) || '');
     const sc = r => (r.page ? 1.5 : (r.snippet ? 0.75 : 0)) + rel(r) * 3 - (wiki(r) ? 1.5 : 0);
     const ranked = found.map(r => ({ r, s: sc(r), rl: rel(r) })).sort((a, b) => b.s - a.s); let okR = ranked.filter(x => x.rl >= 0.1); const nOk = okR.length; const fb = okR.length < 2; if (fb) okR = ranked.filter(x => x.rl > 0).slice(0, 2); const hostN = new Map(); const pick = [];
@@ -126,7 +142,7 @@ async function run(job, W, deps) {
     if (need.length && D2.readPages && left() > 20000) { try { chk(); prog('Reading ' + need.map(host).filter(Boolean).slice(0, 2).join(', ')); await D2.readPages(need, () => {}, () => job.cancelled); } catch { /* snippets only */ } }
     tick();
     const use = pick.filter(r => r.page || r.snippet); if (!use.length) return { fu: '', n: 0 };
-    const block = use.map(r => { srcs.push(r); seen.set(r.url, srcs.length); const n = srcs.length; const ex = String(r.page || r.snippet || '').replace(/\s+/g, ' ').slice(0, 1800); return '[' + n + '] ' + String(r.title).slice(0, 120) + ' (' + host(r) + (r.date ? ', ' + r.date : '') + (r.page ? '' : ', snippet only') + ')\n' + ex; }).join('\n\n');
+    const block = use.map(r => { srcs.push(r); seen.set(r.url, srcs.length); const n = srcs.length; const ex = String(r.page || r.snippet || '').replace(/\s+/g, ' ').slice(0, 2800); return '[' + n + '] ' + String(r.title).slice(0, 120) + ' (' + host(r) + (r.date ? ', ' + r.date : '') + (r.page ? '' : ', snippet only') + ')\n' + ex; }).join('\n\n');
     chk(); prog('Writing notes: ' + label);
     const t = await ask([{ role: 'system', content: 'You are a careful research assistant. Use ONLY the numbered sources. Write concise notes (max 170 words) that answer the sub-question: facts, numbers, dates, names, each claim followed by its source number like [3]. Say where sources disagree. Say plainly what the sources do not answer. Never invent anything. End with one last line: FOLLOWUP: <one new web search query for the biggest remaining gap> or FOLLOWUP: NONE.' }, { role: 'user', content: 'Today: ' + today + '\nMain question: ' + Q + '\nSub-question: ' + sq + '\n\nSources:\n' + block }], o(520));
     const m = /^\s*FOLLOWUP:\s*(.*)$/im.exec(t); const fu = m && !/^none\b/i.test(m[1].trim()) ? cleanQ(m[1]) : ''; const body = t.replace(/^\s*FOLLOWUP:.*$/im, '').trim();
