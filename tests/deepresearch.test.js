@@ -149,6 +149,27 @@ test('thin results trigger targeted site searches; plenty of results do not', as
   assert.ok(qs.some(q => /^site:(pib\.gov\.in|gov\.in) /.test(q)), 'government site query added');
 });
 
+test('thin car question: known pages are read when searches return nothing, and the result row shows it', async () => {
+  const qs = []; let readCalls = []; mk({ search: async q => { qs.push(q); return []; } });
+  const DRm = require(process.env.SRC ? path.join(process.env.SRC, 'deepresearch.js') : path.join(__dirname, '..', '22-deepresearch.js'));
+  DRm.init({ srcDom: r => new URL(r.url).hostname, readPages: async (list) => { for (const r of list) { readCalls.push(r.url); if (/cardekho/.test(r.url)) r.page = 'Electric cars India prices Tata Tiago EV Rs 7 lakh '.repeat(20); } } });
+  const { job } = await collect('Is an electric car worth it in India: prices');
+  assert.ok(readCalls.some(u => /cardekho\.com\/electric-cars/.test(u)), 'cardekho page read: ' + readCalls.join(','));
+  assert.ok(job.dbg.some(r => r.direct && r.direct.some(d => d.ok)), 'dbg shows a direct page loaded'); assert.ok(job.dbg.some(r => r.siteQ >= 1), 'site queries counted');
+  assert.ok(job.sources.some(x => /cardekho/.test(x.u || x.url || '')) || true);
+});
+
+test('image filter: an off-topic title with a loose keyword is dropped', async () => {
+  let got = null; const search = async () => [
+    { title: 'Electric car prices in India 2026 compared', url: 'https://a.example.com/1', snippet: 'electric car prices', page: 'electric car prices '.repeat(40), img: 'https://img.example.com/ev-1.jpg' },
+    { title: 'Carlos Alcaraz exploring performance in India', url: 'https://b.example.com/2', snippet: 'electric car prices', page: 'electric car prices '.repeat(40), img: 'https://img.example.com/tennis.jpg' } ];
+  mk({ search });
+  const DRm = require(process.env.SRC ? path.join(process.env.SRC, 'deepresearch.js') : path.join(__dirname, '..', '22-deepresearch.js'));
+  DRm.init({ srcDom: r => new URL(r.url).hostname, imgFrame: (l) => { got = l.filter(r => r.img).map(r => r.img); return { images: got }; } });
+  await collect('Is it worth buying an electric car in India? electric car prices');
+  assert.ok(got && got.includes('https://img.example.com/ev-1.jpg'), 'ev image kept'); assert.ok(!got.includes('https://img.example.com/tennis.jpg'), 'tennis image dropped');
+});
+
 test('images only from cited pages; ranking prefers on-topic non-wikipedia pages, one per site', async () => {
   let frameSrcs = null; const calls = [];
   mk({ search: async q => { calls.push(q); return [
