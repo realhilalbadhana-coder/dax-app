@@ -564,3 +564,14 @@ a.cp.wk{outline:1px dashed var(--mut);outline-offset:-1px}
 .rimgs.carousel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;padding-bottom:4px}.rimgs.carousel .ri{flex:0 0 72%;scroll-snap-align:start;aspect-ratio:4/3}.rimgs.carousel .rs{position:absolute;left:0;right:0;bottom:0;padding:18px 8px 6px;background:linear-gradient(transparent,#541D2Bcc)}.rimgs.carousel .rs b,.rimgs.carousel .rs em{color:#F2EDE5}
 
 #drchip{display:flex;align-items:center;gap:8px;max-width:760px;margin:0 auto 8px;padding:7px 12px;border-radius:999px;background:var(--s1);border:1px solid var(--ac);color:var(--tx);font-size:13px;cursor:pointer}#drchip .i{width:16px;height:16px}#drchip span{font-weight:600}#drchip i{font-style:normal;color:var(--mut);font-size:12px}
+
+.drcard{border:1px solid rgba(84,29,43,.18);background:#F2EDE5;border-radius:16px;padding:14px 16px;margin:6px 0 10px;max-width:520px;color:#541D2B}
+.drt{font-weight:600;font-size:16px;margin-bottom:6px}.drs{font-size:13px;opacity:.75;margin-bottom:8px}
+.drbar{height:5px;border-radius:3px;background:rgba(84,29,43,.14);overflow:hidden;margin-bottom:10px}.drbar b{display:block;height:100%;background:#541D2B;transition:width .5s}
+.drcard ul{list-style:none;margin:0;padding:0}.drcard li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:14px;line-height:1.35}.drcard li svg,.drcard li i{flex:none;width:16px;height:16px;margin-top:1px}
+.dro{border:1.6px solid #541D2B;border-radius:50%;box-sizing:border-box;opacity:.45}.dro.dash{border-style:dashed}.dro.on{opacity:1}
+.drx{border-radius:50%;background:#a33;color:#fff;font:700 11px/16px sans-serif;text-align:center;font-style:normal}
+.drcard li.pending{opacity:.7}.drf{display:flex;justify-content:flex-end;margin-top:8px}
+.drstart{display:flex;align-items:center;gap:8px;background:#111;color:#fff;border:0;border-radius:999px;padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer}
+.drarc{stroke-dasharray:100;stroke-dashoffset:0;transform:rotate(-90deg);transform-origin:center;animation:drcd linear forwards}@keyframes drcd{to{stroke-dashoffset:100}}
+.drstop{width:34px;height:34px;border-radius:50%;border:0;background:#111;cursor:pointer;display:flex;align-items:center;justify-content:center}.drstop i{width:11px;height:11px;background:#fff;border-radius:2px}

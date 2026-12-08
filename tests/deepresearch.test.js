@@ -16,6 +16,7 @@ const mk = (over) => {
   process.env.DR_CALL_GAP_MS = '1';
   return { calls };
 };
+process.env.DR_COUNTDOWN_S = '0';
 const collect = async (q, over) => { const job = DR.create('u1', q); const ev = []; await DR.run(job, o => ev.push(o), null); return { job, ev }; };
 
 test('full loop: plan, per-sub-question research with follow-up, reflection gap, report, frames in order', async () => {
@@ -65,4 +66,26 @@ test('server wiring and client menu are present with a kill switch', () => {
   const srv = fs.readFileSync(path.join(__dirname, '..', '6-server.js'), 'utf8'); const app = fs.readFileSync(path.join(__dirname, '..', 'public', '2-app.js'), 'utf8');
   assert.match(srv, /require\('\.\/deepresearch'\)/); assert.match(srv, /startsWith\('\/api\/research'\)/);
   assert.match(app, /t:'Deep Research'/); assert.match(app, /\/api\/research/); assert.match(app, /dax\.deepres/);
+});
+
+test('plan card: plan frame with steps, waits for Start, then real ticks and monotonic progress', async () => {
+  mk(); process.env.DR_COUNTDOWN_S = '30';
+  const job = DR.create('u1', 'Explain X deeply'); const ev = []; const p = DR.run(job, o => ev.push(o), null);
+  for (let i = 0; i < 200 && job.status !== 'awaiting'; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(job.status, 'awaiting'); const pl = ev.filter(e => e.research && e.research.phase === 'plan').pop().research;
+  assert.ok(pl.title && pl.steps.length >= 4 && pl.steps.every(x => x.s === 'pending') && pl.countdown_s === 30 && pl.progress === 0);
+  assert.ok(!ev.some(e => e.activity && /^Searching/.test(e.activity.message)), 'nothing researched before Start');
+  job.startNow('user'); await p; process.env.DR_COUNTDOWN_S = '0';
+  assert.equal(job.status, 'done'); const rs = ev.filter(e => e.research).map(e => e.research);
+  let last = -1; for (const r of rs) { assert.ok(r.progress >= last, 'progress never goes back'); last = r.progress; }
+  const fin = rs[rs.length - 1]; assert.equal(fin.progress, 1); assert.ok(fin.steps.every(x => x.s === 'done'), JSON.stringify(fin.steps));
+  const mid = rs.find(r => r.steps.some(x => x.s === 'done') && r.steps.some(x => x.s === 'pending')); assert.ok(mid && mid.progress > 0 && mid.progress < 1);
+  assert.ok(rs.every(r => r.steps.filter(x => x.s === 'running').length <= 1));
+});
+test('cancel during the countdown stops without researching', async () => {
+  mk(); process.env.DR_COUNTDOWN_S = '30';
+  const job = DR.create('u1', 'Explain X deeply'); const ev = []; const p = DR.run(job, o => ev.push(o), null);
+  for (let i = 0; i < 200 && job.status !== 'awaiting'; i++) await new Promise(r => setTimeout(r, 10));
+  job.cancelled = true; job.startNow('cancel'); await p; process.env.DR_COUNTDOWN_S = '0';
+  assert.equal(job.status, 'cancelled'); assert.ok(!ev.some(e => e.activity && /^Searching/.test(e.activity.message)));
 });
