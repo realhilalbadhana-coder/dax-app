@@ -27,7 +27,7 @@ async function groqCall(id, messages, max) {
   return t;
 }
 // Backup provider: OpenRouter free models (key already on the server for DAX Ultra). Used ONLY when every Groq model is rate limited; flag DR_OPENROUTER=0 turns it off.
-const OR_MODELS = ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free']; let orDay = { d: '', n: 0 };
+const OR_MODELS = ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free']; let orDay = { d: '', n: 0 }; const orLog = [];
 const orOn = () => process.env.DR_OPENROUTER !== '0' && !!(D.KEYS && D.KEYS.openrouter);
 const orBudget = () => { const d = new Date().toISOString().slice(0, 10); if (orDay.d !== d) orDay = { d, n: 0 }; return orDay.n < num('DR_OR_PER_DAY', 25); };
 async function orCall(id, messages, max) {
@@ -38,7 +38,7 @@ async function orCall(id, messages, max) {
 }
 async function orAsk(messages, o) {
   if (!orOn() || !orBudget() || (o.orUsed && o.orUsed.n >= num('DR_OR_PER_RUN', 10))) return null;
-  for (const id of OR_MODELS) { if (o.cancelled()) throw new Error('cancelled'); try { orDay.n++; if (o.orUsed) o.orUsed.n++; const t = await orCall(id, messages, o.max); if (o.onBackup) o.onBackup(); return t; } catch (e) { if (e.message === 'cancelled') throw e; } }
+  for (const id of OR_MODELS) { if (o.cancelled()) throw new Error('cancelled'); try { orDay.n++; if (o.orUsed) o.orUsed.n++; const t = await orCall(id, messages, o.max); orLog.push({ m: id, ok: true }); if (o.onBackup) o.onBackup(); return t; } catch (e) { if (e.message === 'cancelled') throw e; orLog.push({ m: id, ok: false, st: e.status || e.name || 'err' }); if (orLog.length > 12) orLog.shift(); } }
   return null;
 }
 let lastCall = 0, rot = 0;
@@ -54,7 +54,7 @@ async function ask(messages, o) {
           lastErr = e; const st = e.status || 0;
           if (st === 429 || st >= 500 || e.name === 'TimeoutError') {
             const ra = (e.retryAfter || 0) * 1000; if (st === 429 && ra > 30000) break; // asked to wait long: try the next model
-            const w = Math.min(ra || 1500 * Math.pow(2, a), 30000); if (Date.now() + w > o.deadline) throw e;
+            const w = Math.min(ra || 1500 * Math.pow(2, a), 30000); if (Date.now() + w > o.deadline) { if (st === 429) { const t = await orAsk(messages, o); if (t) return t; } throw e; }
             if (o.onWait && w >= 3000) o.onWait(w); await sleep(w); continue;
           }
           if (st === 400 || st === 404 || st === 502) break; // this model cannot do it: next model
@@ -199,7 +199,7 @@ const running = () => [...jobs.values()].filter(act0).length;
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 async function route(req, res, ctx) {
   const p = req.url.split('?')[0]; const LIM = D.LIM;
-  if (p === '/api/research/config' && req.method === 'GET') return json(res, 200, { enabled: enabled(), max_minutes: Math.round(cfg().maxMs / 60000), running: running() });
+  if (p === '/api/research/config' && req.method === 'GET') return json(res, 200, { or: { on: orOn(), has_key: !!(D.KEYS && D.KEYS.openrouter), used_today: orDay.n, log: orLog.slice(-8) }, enabled: enabled(), max_minutes: Math.round(cfg().maxMs / 60000), running: running() });
   if (!enabled()) return json(res, 404, { error: 'Deep Research is off' });
   if (p === '/api/research' && req.method === 'POST') {
     let body = '', big = false; req.on('data', c => { body += c; if (body.length > 8000) { big = true; req.destroy(); } });
