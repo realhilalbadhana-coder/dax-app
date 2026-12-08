@@ -26,10 +26,11 @@ const SRC = {
   stackexchange: { cap: 150, run: async (q, f) => { const r = await (f || fetch)('https://api.stackexchange.com/2.3/search/advanced?q=' + encodeURIComponent(q) + '&site=stackoverflow&pagesize=6&order=desc&sort=relevance', { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(4500) }); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); return (j.items || []).map(h => ({ kind: 'web', title: clean(h.title), url: h.link, snippet: (h.score || 0) + ' votes, ' + (h.answer_count || 0) + ' answers' + (h.is_answered ? ', answered' : ''), date: h.last_activity_date ? new Date(h.last_activity_date * 1000).toISOString() : '', source: 'stackoverflow.com' })); } },
   gdelt: { cap: 30, run: async (q, f) => { const j = await jget('https://api.gdeltproject.org/api/v2/doc/doc?query=' + encodeURIComponent(q) + '&mode=artlist&format=json&maxrecords=8&sort=datedesc&timespan=7d', { ms: 2200 }, f); return (j.articles || []).filter(a => a.title && a.url && /english/i.test(a.language || 'english')).map(a => ({ kind: 'news', title: clean(a.title), url: a.url, snippet: clean(a.domain || ''), date: a.seendate ? iso(a.seendate.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z')) : '', source: a.domain || host(a.url) })); } },
 };
+const BIO = /\b(disease|clinical|therapy|therapies|patient|patients|drug|cancer|gene|genes|crispr|medical|medicine|vaccine|trial|diagnosis|syndrome|tumou?r|virus|protein)\b/i;
 function pick(intent) {
   const s = ['hn'];
   if (intent && intent.news) s.push('gdelt'); else s.push('wikipedia', 'wikidata');
-  if (intent && intent.academic) s.push('arxiv', 'crossref');
+  if (intent && intent.academic) { s.push('crossref'); if (!BIO.test(intent.q || '')) s.push('arxiv'); } // arXiv has little biomedicine, so it only adds noise there
   if (intent && intent.tech) s.push('github', 'stackexchange');
   if (!intent || (!intent.news && !intent.academic && !intent.tech)) s.push('crossref');
   return s;
@@ -49,7 +50,7 @@ function keywords(q) { const w = String(q || '').toLowerCase().split(/[^a-z0-9.+
 async function search(q, intent, deps) {
   if (!enabled()) return [];
   q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 160); if (!q) return [];
-  intent = Object.assign({}, intent, { recent: /\b(latest|recent|recently|newest|new|current|this (week|month|year)|today|2026|2025)\b/i.test(q) });
+  intent = Object.assign({}, intent, { q, recent: /\b(latest|recent|recently|newest|new|current|this (week|month|year)|today|2026|2025)\b/i.test(q) });
   const f = deps && deps.fetch; const names = pick(intent); const kq = keywords(q) || q;
   const out = []; // collect as sources finish; stop waiting at the deadline so one slow source cannot hold back the rest
   await Promise.race([Promise.all(names.map(n => one(n, kq, f, intent).then(l => { if (l.length) out.push(l); }, () => {}))), new Promise(r => setTimeout(r, num('OPEN_SOURCES_BUDGET_MS', 3500)))]);
