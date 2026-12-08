@@ -16,6 +16,10 @@ test('401, 500, bad JSON and unreachable service give plain messages, never thro
   }
   process.env.BROWSER_URL = 'http://127.0.0.1:9'; const r = await AK.browsePage('https://example.com/'); assert.equal(r.ok, false); assert.match(r.msg, /asleep/);
 });
+test('a chrome-error:// result is a failed fetch even when ok is true', async () => {
+  const s = await serve((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ ok: true, url: 'chrome-error://chromewebdata/', title: 'x', text: 'This site cannot be reached' })); });
+  cfg(s); const r = await AK.browsePage('https://example.com/'); s.close(); assert.equal(r.ok, false); assert.match(r.msg, /blocked or failed/);
+});
 test('only public http(s) pages are allowed; the service is not called otherwise', async () => {
   let hit = 0; const s = await serve((q, r) => { hit++; r.end('{}'); }); cfg(s);
   for (const u of ['http://localhost/x', 'http://127.0.0.1/', 'http://10.0.0.5/', 'https://user:pw@example.com/', 'file:///etc/passwd', 'ftp://example.com/', 'https://intranet/', 'http://[::1]/', 'https://example.com:8443/', 'https://metadata.google.internal/', '']) { const r = await AK.browsePage(u); assert.equal(r.ok, false, u); }
