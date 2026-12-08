@@ -38,3 +38,7 @@ test('wiring: gdrive asks for drive.file, create_file reports the Drive result',
   const fs = require('fs'); const c = fs.readFileSync(path.join(__dirname, '..', '5-connectors.js'), 'utf8'); const a = fs.readFileSync(path.join(__dirname, '..', '11-agentkit.js'), 'utf8');
   assert.match(c, /gdrive:[^\n]*auth\/drive\.file/); assert.match(a, /driveSave/); assert.match(a, /NOT saved to Google Drive/);
 });
+test('wiring: attachments are copied to Drive without blocking, kill switch present', () => {
+  const fs = require('fs'); const a = fs.readFileSync(path.join(__dirname, '..', '7-attach.js'), 'utf8');
+  assert.match(a, /driveSave/); assert.match(a, /DRIVE_SAVE_UPLOADS/); assert.match(a, /out\.drive/);
+});
