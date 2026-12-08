@@ -15,7 +15,7 @@ function init(d) { D = Object.assign(D, d || {}); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const strip = s => String(s || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 const enabled = () => process.env.DEEP_RESEARCH !== '0';
-const cfg = () => ({ maxMs: num('DR_MAX_MS', 540000), maxSub: Math.min(8, num('DR_MAX_SUBQ', 6)), readPer: Math.min(5, num('DR_READ_PER_SUBQ', 3)), gap: num('DR_CALL_GAP_MS', 2500) });
+const cfg = () => ({ maxMs: num('DR_MAX_MS', 540000), maxSub: Math.min(8, num('DR_MAX_SUBQ', 4)), readPer: Math.min(5, num('DR_READ_PER_SUBQ', 3)), gap: num('DR_CALL_GAP_MS', 2500) });
 
 // ---- model call: Groq free models, chain + bounded waits (never hammers: waits Retry-After or backs off, then switches model) ----
 async function groqCall(id, messages, max) {
@@ -188,9 +188,9 @@ async function run(job, W, deps) {
     };
     for (let i = 0; i < subs.length; i++) { chk(); if (left() < 60000) { failed.push(...subs.slice(i).map(s => s.q.slice(0, 80) + ' (time limit)')); break; } if (!(await runSub(subs[i], i, subs.length, 's'))) break; }
     // 3) reflect: which important angles are still missing
-    if (notes.length && !direct && left() > 150000) {
+    if (notes.length && !direct && !failed.length && left() > 150000) { // lighter runs: no gap round when a step already failed (free-tier capacity)
       start('dr-gap', 'Checking what is missing'); frame('reflect'); let gaps = [];
-      try { const g = parseJson(await ask([{ role: 'system', content: 'You review research notes. List up to 2 important sub-questions that the notes do not cover yet. Reply with JSON only: {"gaps":[{"q":"...","queries":["...","..."]}]} or {"gaps":[]} when nothing important is missing.' }, { role: 'user', content: 'Question: ' + Q + '\n\nNotes:\n' + notes.map(n => '- ' + n.sq + ': ' + n.text).join('\n').slice(0, 6000) }], o(900))); gaps = (g && Array.isArray(g.gaps) ? g.gaps : []).map(s => ({ q: String(s && s.q || '').slice(0, 200), queries: (Array.isArray(s && s.queries) ? s.queries : []).map(cleanQ).filter(Boolean) })).filter(s => s.q && s.queries.length).slice(0, 2); } catch (e) { if (e.message === 'cancelled') throw e; }
+      try { const g = parseJson(await ask([{ role: 'system', content: 'You review research notes. List up to 2 important sub-questions that the notes do not cover yet. Reply with JSON only: {"gaps":[{"q":"...","queries":["...","..."]}]} or {"gaps":[]} when nothing important is missing.' }, { role: 'user', content: 'Question: ' + Q + '\n\nNotes:\n' + notes.map(n => '- ' + n.sq + ': ' + n.text).join('\n').slice(0, 6000) }], o(900))); gaps = (g && Array.isArray(g.gaps) ? g.gaps : []).map(s => ({ q: String(s && s.q || '').slice(0, 200), queries: (Array.isArray(s && s.queries) ? s.queries : []).map(cleanQ).filter(Boolean) })).filter(s => s.q && s.queries.length).slice(0, 1); } catch (e) { if (e.message === 'cancelled') throw e; }
       done(gaps.length ? 'Found ' + gaps.length + ' missing angle' + (gaps.length > 1 ? 's' : '') : 'No important gaps'); job.total += gaps.length; gaps.forEach(g2 => { g2.si = plan.steps.length - 1; g2.t = 'Fill a gap: ' + (g2.q.length > 70 ? g2.q.slice(0, 70).replace(/\s+\S*$/, '') + '...' : g2.q); plan.steps.splice(g2.si, 0, { t: g2.t, s: 'pending' }); totalUnits += 3; });
       for (let i = 0; i < gaps.length; i++) { chk(); if (left() < 70000) break; if (!(await runSub(gaps[i], subs.length + i, subs.length + gaps.length, 'g'))) break; }
     }
