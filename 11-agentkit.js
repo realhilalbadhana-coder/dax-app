@@ -33,6 +33,7 @@ const groqChain = (D0, primary) => {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let D = null; // deps injected by server.js: { rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract, memGet, memOff, ident }
 const GATE = require('./writegate');
+const BS = (() => { try { return require('./browsersession'); } catch { return null; } })(); // browser sessions: off unless DAX_BROWSER_SESSIONS=1
 function init(deps) { D = Object.assign(D || {}, deps); GATE.init({ rc: D.rc, ident: D.ident, I: () => CN.internal }); try { CN.setGate(GATE); } catch {} }
 
 const WRITE_SCHEMA = {
@@ -153,6 +154,7 @@ function buildRegistry(sid) {
   tools.push({ type: 'function', function: { name: 'web_search', description: 'Live web search for fresh facts: news, prices, people, events, dates. Read-only.', parameters: { type: 'object', properties: { query: { type: 'string', description: '3-8 English keywords' } }, required: ['query'] } } });
   handlers.set('web_search', { kind: 'search' });
   if (browserOn()) { tools.push({ type: 'function', function: { name: 'browse_page', description: 'Open one public web page in a real headless browser and read its visible text. Read-only (no logins, no forms). Use only when a normal page read gave no text or the page needs JavaScript. Best effort: the service can be asleep.', parameters: { type: 'object', properties: { url: { type: 'string', description: 'full http(s) URL of a public page' } }, required: ['url'] } } }); handlers.set('browse_page', { kind: 'browse' }); }
+  if (BS && BS.on()) for (const t of BS.TOOLS) { tools.push(t); handlers.set(t.function.name, { kind: 'bsession' }); }
   return { tools, handlers };
 }
 
@@ -302,6 +304,7 @@ async function runTool(name, args, h, sid, emit) {
   const maxAtt = ['read', 'public', 'public2', 'search'].includes(spec.kind) ? 2 : 1;
   for (let att = 1; att <= maxAtt; att++) {
   try {
+    if (spec.kind === 'bsession') return await BS.run(name, args, { sid, emit, F: runTool.browseFetch });
     if (spec.kind === 'browse') {
       emit('start', name, 'Opening page in the browser');
       const br = await browsePage(args && args.url, runTool.browseFetch);
@@ -426,6 +429,7 @@ async function handleChat(o) {
   };
   const offered = new Set(['web_search', 'create_file', 'remember', 'reminder']);
   if (handlers.has('browse_page')) offered.add('browse_page');
+  if (BS) { for (const t of BS.TOOLS) if (handlers.has(t.function.name)) offered.add(t.function.name); try { BS.setUser(sid, lu.content); } catch {} }
   for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
   const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL, REMEMBER_TOOL, REMINDER_TOOL];
   let memOffU = false; try { memOffU = await D.memOff(uid); } catch {}
@@ -512,7 +516,7 @@ async function handleChat(o) {
   };
 
   // ---- bounded loop ----
-  const t0 = Date.now();
+  const t0 = Date.now(); const shotsAcc = []; // browser-session screenshots shown in the chat (own-origin https URLs, 30 min)
   let calls = 0, toolRuns = 0, sawPartial = '', provider = 'groq';
   const retryable = e => e && (e.status === 429 || e.status === 503 || (e.status >= 500 && e.status < 600) || e.name === 'TimeoutError');
   // One model step: Groq with bounded retry (max MAX_RETRIES, backoff or Retry-After, only if it fits in the wall cap),
@@ -698,6 +702,7 @@ async function handleChat(o) {
       if (gone) { ended = true; try { res.end(); } catch {} return true; }
       if (r.pendingWrite) { await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: 'card' }); return await propose(r.pendingWrite); }
       addSrc(r);
+      if (r.shots && r.shots.length) { try { for (const s of r.shots) shotsAcc.push(s); startSSE(); W('data: ' + JSON.stringify({ images: shotsAcc.slice(-8), layout: 'gallery' }) + '\n\n'); } catch {} }
       if (!r.blocked && tc.function.name !== 'request_tools') { ledger.push({ turn: turnNo, tool: tc.function.name }); await ledgerSave(); }
       await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: r.blocked ? 'blocked' : 'done' });
       loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: r.blocked ? cap(r.text) : untrusted(r.text, r.lim) });
