@@ -1,6 +1,6 @@
 'use strict';
-// Free image vision via Groq (llama-4-scout, free tier, existing GROQ_API_KEY). Reads screenshots and simple visible-text captchas only.
-const MODEL = process.env.VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
+// Free image vision via Groq (qwen/qwen3.8-27b, multimodal, existing GROQ_API_KEY). llama-4-scout was shut down by Groq on 2026-07-17 (console.groq.com/docs/deprecations). Reads screenshots and simple visible-text captchas only.
+const MODEL = process.env.VISION_MODEL || 'qwen/qwen3.8-27b';
 let last = 0;
 function on() { return !!process.env.GROQ_API_KEY && process.env.DAX_VISION !== '0'; }
 async function ask(b64, prompt, F) {
