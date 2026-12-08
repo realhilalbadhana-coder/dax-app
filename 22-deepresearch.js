@@ -4,6 +4,8 @@
 // -> reflect on missing angles (extra sub-questions) -> write one cited report. Real searches and real pages only.
 // Streams the same SSE frames as /api/chat (activity events, sources, images, OpenAI-style text deltas, citations) so web and
 // native can reuse their renderers, plus a {research:{...}} progress frame. Jobs live in memory (lost on restart).
+// Two-phase: the plan is sent first as a card (title + steps); the loop starts when the user taps Start or the countdown (DR_COUNTDOWN_S, default 45) ends.
+// Every {research:{...}} frame carries the full steps list (state pending|running|done|failed) and a real progress fraction.
 // Kill switch: env DEEP_RESEARCH=0. Time cap: DR_MAX_MS (default 9 min). Free Groq models only.
 const crypto = require('crypto');
 const num = (k, d) => { const v = +process.env[k]; return Number.isFinite(v) && v > 0 ? v : d; };
@@ -55,7 +57,7 @@ const cleanQ = q => String(q || '').replace(/[\n\r"]+/g, ' ').replace(/\s+/g, ' 
 
 // ---- the loop ----
 async function run(job, W, deps) {
-  const C = cfg(); const T0 = Date.now(); const deadline = T0 + C.maxMs; const Q = job.question; const srcs = []; const seen = new Map(); const notes = []; const failed = [];
+  const C = cfg(); let T0 = Date.now(); let deadline = T0 + C.maxMs; const Q = job.question; const srcs = []; const seen = new Map(); const notes = []; const failed = [];
   const today = new Date().toISOString().slice(0, 10); const D2 = deps || D;
   let sn = 0, step = null; const taskId = 't_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const act = (type, tool, status, message, opId) => { const ev = { taskId, eventId: 'e' + (++sn), operationId: opId || null, sequence: sn, type, timestamp: new Date().toISOString(), tool: tool ? { id: tool, label: 'Deep Research' } : null, status, message: String(message || '') }; W({ activity: ev }); return ev.eventId; };
@@ -63,48 +65,61 @@ async function run(job, W, deps) {
   const prog = (msg) => { if (step) act('tool.progress', step.tool, 'running', msg, step.id); };
   const done = (msg) => { if (step) { act('tool.completed', step.tool, 'done', msg, step.id); step = null; } };
   const bad = (msg) => { if (step) { act('tool.failed', step.tool, 'failed', msg, step.id); step = null; } };
-  const frame = (ph, extra) => { job.phase = ph; W({ research: Object.assign({ id: job.id, phase: ph, sources: srcs.length, elapsed_s: Math.round((Date.now() - T0) / 1000), max_s: Math.round(C.maxMs / 1000) }, extra || {}) }); };
+  const plan = { title: '', steps: [] }; let units = 0, totalUnits = 1, prevP = 0;
+  const pr = () => job.status === 'done' ? 1 : Math.max(prevP, Math.min(0.97, units / totalUnits));
+  const frame = (ph, extra) => { job.phase = ph; prevP = pr(); W({ research: Object.assign({ id: job.id, phase: ph, title: plan.title, steps: plan.steps.map(x => ({ t: x.t, s: x.s })), progress: Math.round(prevP * 1000) / 1000, sources: srcs.length, elapsed_s: Math.round((Date.now() - T0) / 1000), max_s: Math.round(C.maxMs / 1000) }, extra || {}) }); };
+  const unit = () => { units++; frame('progress'); };
   const o = (max) => ({ max, deadline, gap: C.gap, cancelled: () => job.cancelled, onWait: w => prog('The AI service is busy, waiting ' + Math.ceil(w / 1000) + 's') });
   const left = () => deadline - Date.now();
   const host = r => { try { return D2.srcDom ? D2.srcDom(r) : new URL(r.url).hostname.replace(/^www\./, ''); } catch { return ''; } };
   const chk = () => { if (job.cancelled) throw new Error('cancelled'); };
 
   // research one sub-question: search its queries, read new pages, write cited notes; returns the follow-up query the notes name (or '')
-  async function research(sq, queries, label, readN) {
+  async function research(sq, queries, label, readN, cu) { // cu: count this call in the progress bar (the follow-up round does not)
+    let u = 0; const tick = () => { if (cu && u < 3) { u++; unit(); } };
+    try { return await research0(sq, queries, label, readN, tick); } finally { while (cu && u < 3) tick(); }
+  }
+  async function research0(sq, queries, label, readN, tick) {
     const found = [];
     for (const q of queries.slice(0, 2)) {
       chk(); if (left() < 25000) break; prog('Searching: ' + q);
       let res = []; try { res = await D2.search(q); } catch { res = []; }
       for (const r of res || []) { if (!r || !r.url || !r.title) continue; if (D2.readable && !D2.readable(r)) continue; if (seen.has(r.url) || found.some(x => x.url === r.url)) continue; found.push(r); }
     }
+    tick();
     const pick = found.sort((a, b) => (b.page ? 2 : (b.snippet ? 1 : 0)) - (a.page ? 2 : (a.snippet ? 1 : 0))).slice(0, readN);
     const need = pick.filter(r => !r.page);
     if (need.length && D2.readPages && left() > 20000) { try { chk(); prog('Reading ' + need.map(host).filter(Boolean).slice(0, 2).join(', ')); await D2.readPages(need, () => {}, () => job.cancelled); } catch { /* snippets only */ } }
+    tick();
     const use = pick.filter(r => r.page || r.snippet); if (!use.length) return { fu: '', n: 0 };
     const block = use.map(r => { srcs.push(r); seen.set(r.url, srcs.length); const n = srcs.length; const ex = String(r.page || r.snippet || '').replace(/\s+/g, ' ').slice(0, 1800); return '[' + n + '] ' + String(r.title).slice(0, 120) + ' (' + host(r) + (r.date ? ', ' + r.date : '') + (r.page ? '' : ', snippet only') + ')\n' + ex; }).join('\n\n');
     chk(); prog('Writing notes: ' + label);
     const t = await ask([{ role: 'system', content: 'You are a careful research assistant. Use ONLY the numbered sources. Write concise notes (max 170 words) that answer the sub-question: facts, numbers, dates, names, each claim followed by its source number like [3]. Say where sources disagree. Say plainly what the sources do not answer. Never invent anything. End with one last line: FOLLOWUP: <one new web search query for the biggest remaining gap> or FOLLOWUP: NONE.' }, { role: 'user', content: 'Today: ' + today + '\nMain question: ' + Q + '\nSub-question: ' + sq + '\n\nSources:\n' + block }], o(520));
     const m = /^\s*FOLLOWUP:\s*(.*)$/im.exec(t); const fu = m && !/^none\b/i.test(m[1].trim()) ? cleanQ(m[1]) : ''; const body = t.replace(/^\s*FOLLOWUP:.*$/im, '').trim();
-    notes.push({ sq, text: body, n: use.length }); return { fu, n: use.length };
+    tick(); notes.push({ sq, text: body, n: use.length }); return { fu, n: use.length };
   }
 
   try {
-    // 1) plan
-    start('dr-plan', 'Planning the research'); frame('plan');
-    let plan = null; try { plan = parseJson(await ask([{ role: 'system', content: 'You plan web research. Reply with JSON only, no prose: {"subquestions":[{"q":"a specific sub-question","queries":["search query 1","search query 2"]}]}. Give 4 to ' + C.maxSub + ' sub-questions that cover different angles (background, current facts, numbers, comparisons, risks, expert views, recent changes). Queries are 3 to 8 words, search-engine style.' }, { role: 'user', content: 'Today: ' + today + '\nQuestion: ' + Q }], o(700))); } catch (e) { if (e.message === 'cancelled') throw e; }
-    let subs = plan && Array.isArray(plan.subquestions) ? plan.subquestions.map(s => ({ q: String(s && s.q || '').slice(0, 200), queries: (Array.isArray(s && s.queries) ? s.queries : []).map(cleanQ).filter(Boolean) })).filter(s => s.q && s.queries.length) : [];
-    let direct = false; if (!subs.length) { direct = true; subs = [{ q: Q, queries: [cleanQ(Q), cleanQ(Q + ' overview')] }]; }
-    subs = subs.slice(0, C.maxSub); job.total = subs.length;
-    done(direct ? 'Planner unavailable, researching the question directly' : 'Planned ' + subs.length + ' sub-questions');
+    // 1) plan (sent to the user as a card; the loop waits for Start or the countdown)
+    start('dr-plan', 'Planning the research'); frame('planning');
+    let pj = null; try { pj = parseJson(await ask([{ role: 'system', content: 'You plan web research. Reply with JSON only, no prose: {"title":"short title, max 7 words","subquestions":[{"step":"what will be checked, as a short action sentence of max 12 words","q":"a specific sub-question","queries":["search query 1","search query 2"]}]}. Give 4 to ' + C.maxSub + ' sub-questions that cover different angles (background, current facts, numbers, comparisons, risks, expert views, recent changes). Queries are 3 to 8 words, search-engine style. Write step and title in the language of the question.' }, { role: 'user', content: 'Today: ' + today + '\nQuestion: ' + Q }], o(800))); } catch (e) { if (e.message === 'cancelled') throw e; }
+    let subs = pj && Array.isArray(pj.subquestions) ? pj.subquestions.map(s => ({ t: String(s && s.step || s && s.q || '').replace(/\s+/g, ' ').slice(0, 110), q: String(s && s.q || '').slice(0, 200), queries: (Array.isArray(s && s.queries) ? s.queries : []).map(cleanQ).filter(Boolean) })).filter(s => s.q && s.queries.length) : [];
+    let direct = false; if (!subs.length) { direct = true; subs = [{ t: 'Research the question directly', q: Q, queries: [cleanQ(Q), cleanQ(Q + ' overview')] }]; }
+    subs = subs.slice(0, C.maxSub); job.total = subs.length; plan.title = String(pj && pj.title || '').replace(/\s+/g, ' ').slice(0, 70) || (Q.length > 60 ? Q.slice(0, 57) + '...' : Q);
+    subs.forEach((s2, i) => { s2.si = i; plan.steps.push({ t: s2.t, s: 'pending' }); }); plan.steps.push({ t: 'Write the final report with sources', s: 'pending' });
+    totalUnits = subs.length * 3 + 3; done(direct ? 'Planner unavailable, researching the question directly' : 'Planned ' + subs.length + ' sub-questions');
+    const cd = process.env.DR_COUNTDOWN_S !== undefined ? Math.max(0, +process.env.DR_COUNTDOWN_S || 0) : 45;
+    job.status = 'awaiting'; frame('plan', { countdown_s: cd }); const how = await new Promise(res => { job.startNow = res; const t = setTimeout(() => res('auto'), cd * 1000); job.clear = () => clearTimeout(t); }); if (job.clear) job.clear(); job.startNow = null;
+    chk(); job.status = 'running'; T0 = Date.now(); deadline = T0 + C.maxMs; frame('start', { how });
     // 2) research each sub-question separately
     const runSub = async (s, i, N, tag) => {
-      const lab = s.q.slice(0, 80); start('dr-' + tag + (i + 1), 'Researching ' + (i + 1) + '/' + N + ': ' + lab); frame('research', { i: i + 1, n: N, subquestion: lab });
+      const lab = s.q.slice(0, 80); const st = plan.steps[s.si]; st.s = 'running'; start('dr-' + tag + (i + 1), 'Researching ' + (i + 1) + '/' + N + ': ' + lab); frame('research', { i: i + 1, n: N, subquestion: lab });
       try {
-        const r = await research(s.q, s.queries, lab, C.readPer);
+        const r = await research(s.q, s.queries, lab, C.readPer, true);
         if (r.fu && left() > 120000) { prog('Digging deeper: ' + r.fu); const r2 = await research(s.q + ' (follow-up: ' + r.fu + ')', [r.fu], lab, 2); done('Done ' + (i + 1) + '/' + N + ' (' + (r.n + r2.n) + ' sources)'); }
         else done(r.n ? 'Done ' + (i + 1) + '/' + N + ' (' + r.n + ' sources)' : 'No readable sources for this one');
-        if (!r.n) failed.push(lab);
-      } catch (e) { if (e.message === 'cancelled') throw e; failed.push(lab); bad('Could not finish: ' + lab); if (e.budget) return false; }
+        if (!r.n) failed.push(lab); st.s = r.n ? 'done' : 'failed'; frame('progress');
+      } catch (e) { if (e.message === 'cancelled') throw e; failed.push(lab); st.s = 'failed'; bad('Could not finish: ' + lab); frame('progress'); if (e.budget) return false; }
       return true;
     };
     for (let i = 0; i < subs.length; i++) { chk(); if (left() < 60000) { failed.push(...subs.slice(i).map(s => s.q.slice(0, 80) + ' (time limit)')); break; } if (!(await runSub(subs[i], i, subs.length, 's'))) break; }
@@ -112,11 +127,11 @@ async function run(job, W, deps) {
     if (notes.length && !direct && left() > 150000) {
       start('dr-gap', 'Checking what is missing'); frame('reflect'); let gaps = [];
       try { const g = parseJson(await ask([{ role: 'system', content: 'You review research notes. List up to 2 important sub-questions that the notes do not cover yet. Reply with JSON only: {"gaps":[{"q":"...","queries":["...","..."]}]} or {"gaps":[]} when nothing important is missing.' }, { role: 'user', content: 'Question: ' + Q + '\n\nNotes:\n' + notes.map(n => '- ' + n.sq + ': ' + n.text).join('\n').slice(0, 6000) }], o(300))); gaps = (g && Array.isArray(g.gaps) ? g.gaps : []).map(s => ({ q: String(s && s.q || '').slice(0, 200), queries: (Array.isArray(s && s.queries) ? s.queries : []).map(cleanQ).filter(Boolean) })).filter(s => s.q && s.queries.length).slice(0, 2); } catch (e) { if (e.message === 'cancelled') throw e; }
-      done(gaps.length ? 'Found ' + gaps.length + ' missing angle' + (gaps.length > 1 ? 's' : '') : 'No important gaps'); job.total += gaps.length;
+      done(gaps.length ? 'Found ' + gaps.length + ' missing angle' + (gaps.length > 1 ? 's' : '') : 'No important gaps'); job.total += gaps.length; gaps.forEach(g2 => { g2.si = plan.steps.length - 1; g2.t = 'Fill a gap: ' + g2.q.slice(0, 80); plan.steps.splice(g2.si, 0, { t: g2.t, s: 'pending' }); totalUnits += 3; });
       for (let i = 0; i < gaps.length; i++) { chk(); if (left() < 70000) break; if (!(await runSub(gaps[i], subs.length + i, subs.length + gaps.length, 'g'))) break; }
     }
     // 4) final report
-    chk(); start('dr-report', 'Writing the report'); frame('report');
+    chk(); start('dr-report', 'Writing the report'); plan.steps[plan.steps.length - 1].s = 'running'; frame('report');
     let text = '', ok = true;
     if (!notes.length) { ok = false; text = 'I could not read enough sources to research this. ' + (failed.length ? 'Nothing usable came back for: ' + failed.join('; ') + '. ' : '') + 'Please try again in a few minutes.'; bad('No usable sources'); }
     else {
@@ -129,7 +144,7 @@ async function run(job, W, deps) {
     job.text = text; for (let i = 0; i < text.length; i += 400) W({ choices: [{ delta: { content: text.slice(i, i + 400) } }] });
     try { const c = srcs.length && D2.buildCitations ? D2.buildCitations(text, srcs) : null; if (c) W({ citations: c }); } catch { /* optional */ }
     job.sources = D2.metaSrc ? D2.metaSrc(srcs) : []; job.status = ok ? 'done' : 'failed'; act(ok ? 'task.completed' : 'task.failed', null, ok ? 'done' : 'failed', ok ? 'Research complete' : 'Research incomplete', null);
-    frame('done', { notes: notes.length, failed: failed.length });
+    plan.steps[plan.steps.length - 1].s = ok ? 'done' : 'failed'; frame('done', { notes: notes.length, failed: failed.length });
   } catch (e) {
     const c = e && e.message === 'cancelled'; job.status = c ? 'cancelled' : 'failed'; bad(c ? 'Stopped' : 'Research failed');
     const msg = c ? '(research stopped)' : 'Deep Research stopped: ' + String(e && e.message || e).slice(0, 120) + '.' + (notes.length ? ' Notes so far:\n\n' + notes.map(n => '## ' + n.sq + '\n' + n.text).join('\n\n') : '');
@@ -144,7 +159,7 @@ function emitter(job) { return obj => { const s = 'data: ' + JSON.stringify(obj)
 function attach(res, job, from) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
   for (const s of job.events.slice(from || 0)) res.write(s);
-  if (job.status !== 'running') { res.write('data: [DONE]\n\n'); return res.end(); }
+  if (!act0(job)) { res.write('data: [DONE]\n\n'); return res.end(); }
   job.subs.add(res); const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { clearInterval(ping); } }, 15000);
   res.on('close', () => { clearInterval(ping); job.subs.delete(res); });
   job.onEnd = (job.onEnd || []).concat(() => { clearInterval(ping); try { res.write('data: [DONE]\n\n'); res.end(); } catch { /* closed */ } });
@@ -153,7 +168,8 @@ function launch(job) {
   const W = emitter(job); const stopT = setTimeout(() => { job.cancelled = true; }, cfg().maxMs + 180000); // absolute stop
   run(job, W, null).catch(e => { job.status = 'failed'; W({ choices: [{ delta: { content: 'Deep Research failed: ' + String(e && e.message || e).slice(0, 100) } }] }); }).finally(() => { clearTimeout(stopT); for (const f of job.onEnd || []) f(); setTimeout(() => jobs.delete(job.id), 3600e3).unref(); });
 }
-const running = () => [...jobs.values()].filter(j => j.status === 'running').length;
+const act0 = j => j.status === 'running' || j.status === 'awaiting';
+const running = () => [...jobs.values()].filter(act0).length;
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 async function route(req, res, ctx) {
   const p = req.url.split('?')[0]; const LIM = D.LIM;
@@ -171,11 +187,12 @@ async function route(req, res, ctx) {
       attach(res, job, 0); launch(job);
     });
   }
-  const m = /^\/api\/research\/(dr_[a-f0-9]{12})(\/stream|\/cancel)?$/.exec(p); if (!m) return json(res, 404, { error: 'not found' });
+  const m = /^\/api\/research\/(dr_[a-f0-9]{12})(\/stream|\/cancel|\/start)?$/.exec(p); if (!m) return json(res, 404, { error: 'not found' });
   const job = jobs.get(m[1]); if (!job || job.owner !== ctx.owner) return json(res, 404, { error: 'No such research (it may have finished long ago or the server restarted)' });
-  if (m[2] === '/cancel' && req.method === 'POST') { job.cancelled = true; return json(res, 200, { ok: true }); }
+  if (m[2] === '/cancel' && req.method === 'POST') { job.cancelled = true; if (job.startNow) job.startNow('cancel'); return json(res, 200, { ok: true }); }
+  if (m[2] === '/start' && req.method === 'POST') { if (job.status === 'awaiting' && job.startNow) { job.startNow('user'); return json(res, 200, { ok: true, started: true }); } return json(res, 200, { ok: true, started: false, status: job.status }); }
   if (m[2] === '/stream' && req.method === 'GET') { const from = Math.max(0, +(new URL(req.url, 'http://x').searchParams.get('from')) || 0); return attach(res, job, from); }
-  if (req.method === 'GET' && !m[2]) return json(res, 200, { id: job.id, status: job.status, phase: job.phase, elapsed_s: Math.round(((job.ended || Date.now()) - job.created) / 1000), events: job.events.length, text: job.status === 'running' ? undefined : job.text, sources: job.status === 'running' ? undefined : job.sources });
+  if (req.method === 'GET' && !m[2]) return json(res, 200, { id: job.id, status: job.status, phase: job.phase, elapsed_s: Math.round(((job.ended || Date.now()) - job.created) / 1000), events: job.events.length, text: act0(job) ? undefined : job.text, sources: act0(job) ? undefined : job.sources });
   return json(res, 405, { error: 'method not allowed' });
 }
 module.exports = { init, route, run, create, ask, enabled, cfg, _jobs: jobs, _emitter: emitter };
