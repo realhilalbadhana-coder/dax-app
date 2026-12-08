@@ -86,10 +86,17 @@ const SITE_MAP = [
   [/\b(hotel|flight|train|visa|travel|trip)\b/i, ['makemytrip.com', 'irctc.co.in']]
 ];
 const siteQueries = (text, base) => { const t = String(text || ''); const lists = SITE_MAP.filter(([re]) => re.test(t)).map(x => x[1]); const out = []; for (let k = 0; k < 3; k++) for (const l of lists) if (l[k] && !out.includes(l[k])) out.push(l[k]); /* one site per matching topic first */ return out.slice(0, 2).map(d => 'site:' + d + ' ' + base); };
+// known-good listing/government pages (checked to load, Dec 8 2026), used only when searches come back thin; read like any other source and cited only if the report uses them
+const DIRECT_MAP = [
+  [/\b(car|cars|ev|evs|electric vehicle|suv|sedan|hatchback)\b/i, ['https://www.cardekho.com/electric-cars', 'https://www.carwale.com/electric-cars/']],
+  [/\b(subsid(y|ies)|incentive|scheme|fame|pm.?e.?drive|government|govt)\b/i, ['https://pmedrive.heavyindustries.gov.in/']],
+  [/\b(phone|phones|smartphone|mobile)\b/i, ['https://www.91mobiles.com/', 'https://www.gadgets360.com/mobiles']]
+];
+const directPages = text => { const t = String(text || ''); const lists = DIRECT_MAP.filter(([re]) => re.test(t)).map(x => x[1]); const out = []; for (let k = 0; k < 2; k++) for (const l of lists) if (l[k] && !out.includes(l[k])) out.push(l[k]); return out.slice(0, 3); };
 // keep an image only when it looks specific to the question: not a logo/icon/abstract/stock graphic, and the page title or image text shares at least 2 distinct question keywords (1 when the question has only 1)
 const GENERIC_IMG = /(logo|icon|avatar|sprite|placeholder|favicon|gravatar|default|blank|pixel|spacer|banner|abstract|background|stock|generic|ai[-_]?generated|\.svg(\?|$)|\.gif(\?|$))/i;
-const imgKw = q => [...new Set(String(q || '').toLowerCase().match(/[a-z0-9\u0900-\u097f]{4,}/g) || [])].filter(w => !/^(what|which|that|this|with|from|your|their|about|between|compare|current|latest|recent|facts|main|differences|should|explain|startup|performance|licensing)$/.test(w));
-const imgOkFor = (r, q) => { const u = String(r && r.img || ''); if (!u || GENERIC_IMG.test(u)) return false; const kw = imgKw(q); if (!kw.length) return true; const t = (String(r.title || '') + ' ' + String(r.pageTitle || '') + ' ' + u).toLowerCase(); const hit = kw.filter(w => t.includes(w)).length; return hit >= Math.min(2, kw.length); };
+const imgKw = q => [...new Set(String(q || '').toLowerCase().match(/[a-z0-9\u0900-\u097f]{4,}/g) || [])].filter(w => !/^(what|which|that|this|with|from|your|their|about|between|compare|current|latest|recent|facts|main|differences|should|explain|startup|performance|licensing|india|indian|worth|buying|models|model|2025|2026|2027|world|best|top)$/.test(w));
+const imgOkFor = (r, q) => { const u = String(r && r.img || ''); if (!u || GENERIC_IMG.test(u)) return false; const kw = imgKw(q); if (!kw.length) return true; const t = (String(r.title || '') + ' ' + String(r.pageTitle || '')).toLowerCase(); const hit = kw.filter(w => t.includes(w)).length; return hit >= Math.min(2, kw.length); };
 async function run(job, W, deps) {
   const imgOk = r => imgOkFor(r, job.question);
   const C = cfg(); let T0 = Date.now(); let deadline = T0 + C.maxMs; const Q = job.question; const srcs = []; const seen = new Map(); const notes = []; const failed = [];
@@ -127,20 +134,24 @@ async function run(job, W, deps) {
     // rank: on-topic first (keyword overlap with the sub-question and the main question), non-Wikipedia preferred, one page per site
     const kw = [...new Set((sq + ' ' + Q).toLowerCase().match(/[a-z0-9\u0900-\u097f]{4,}/g) || [])].filter(w => !/^(what|which|that|this|with|from|your|their|about|between|compare|current|latest|recent|facts|main|differences|should)$/.test(w));
     const rel = r => { if (!kw.length) return 1; const t = (String(r.title) + ' ' + String(r.snippet || '') + ' ' + String(r.page || '').slice(0, 1500)).toLowerCase(); return kw.filter(w => t.includes(w)).length / kw.length; };
-    if (found.filter(r => rel(r) >= 0.1).length < 5 && left() > 60000) { // thin results: add targeted site searches
+    const dbgE = { siteQ: 0, siteRes: 0, siteNew: 0, direct: [] }; const direct = [];
+    if (found.filter(r => rel(r) >= 0.1).length < 5 && left() > 60000) { // thin results: add targeted site searches, then known pages
       for (const q of siteQueries(Q + ' ' + sq, cleanQ(sq).split(' ').slice(0, 8).join(' '))) {
-        chk(); if (left() < 40000) break; prog('Searching: ' + q); let res = []; try { res = await D2.search(q); } catch { res = []; }
-        for (const r of res || []) { if (!r || !r.url || !r.title) continue; if (D2.readable && !D2.readable(r)) continue; if (seen.has(r.url) || found.some(x => x.url === r.url)) continue; found.push(r); }
+        chk(); if (left() < 40000) break; prog('Searching: ' + q); let res = []; try { res = await D2.search(q); } catch { res = []; } dbgE.siteQ++; dbgE.siteRes += (res || []).length;
+        for (const r of res || []) { if (!r || !r.url || !r.title) continue; if (D2.readable && !D2.readable(r)) continue; if (seen.has(r.url) || found.some(x => x.url === r.url)) continue; found.push(r); dbgE.siteNew++; }
       }
+      for (const u of directPages(Q + ' ' + sq)) { if (seen.has(u) || found.some(x => x.url === u)) continue; let t = ''; try { t = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; } direct.push({ title: t, url: u, snippet: '' }); }
     }
     const wiki = r => /(^|\.)wikipedia\.org$/i.test(host(r) || '');
     const sc = r => (r.page ? 1.5 : (r.snippet ? 0.75 : 0)) + rel(r) * 3 - (wiki(r) ? 1.5 : 0);
     const ranked = found.map(r => ({ r, s: sc(r), rl: rel(r) })).sort((a, b) => b.s - a.s); let okR = ranked.filter(x => x.rl >= 0.1); const nOk = okR.length; const fb = okR.length < 2; if (fb) okR = ranked.filter(x => x.rl > 0).slice(0, 2); const hostN = new Map(); const pick = [];
     for (const x of okR) { const h = host(x.r) || x.r.url; if ((hostN.get(h) || 0) >= 2) continue; hostN.set(h, (hostN.get(h) || 0) + 1); pick.push(x.r); if (pick.length >= readN) break; }
-    (job.dbg = job.dbg || []).push({ found: found.length, onTopic: nOk, fallback: fb, picked: pick.length }); lastDbg = job.dbg;
+    for (const d of direct.slice(0, 2)) pick.push(d);
+    const dbgRow = Object.assign({ found: found.length, onTopic: nOk, fallback: fb, picked: pick.length }, dbgE); (job.dbg = job.dbg || []).push(dbgRow); lastDbg = job.dbg;
     const need = pick.filter(r => !r.page);
     if (need.length && D2.readPages && left() > 20000) { try { chk(); prog('Reading ' + need.map(host).filter(Boolean).slice(0, 2).join(', ')); await D2.readPages(need, () => {}, () => job.cancelled); } catch { /* snippets only */ } }
     tick();
+    dbgRow.direct = direct.slice(0, 2).map(d => ({ h: host(d), ok: !!d.page, n: d.page ? d.page.length : 0 }));
     const use = pick.filter(r => r.page || r.snippet); if (!use.length) return { fu: '', n: 0 };
     const block = use.map(r => { srcs.push(r); seen.set(r.url, srcs.length); const n = srcs.length; const ex = String(r.page || r.snippet || '').replace(/\s+/g, ' ').slice(0, 2800); return '[' + n + '] ' + String(r.title).slice(0, 120) + ' (' + host(r) + (r.date ? ', ' + r.date : '') + (r.page ? '' : ', snippet only') + ')\n' + ex; }).join('\n\n');
     chk(); prog('Writing notes: ' + label);
