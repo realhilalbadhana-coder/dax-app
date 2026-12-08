@@ -318,6 +318,10 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
       out.gnv = global.__gnv.res; }
     if (WS2 && WS2.gnState) out.gn_state = WS2.gnState();
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(out)); } // numbers and states only, no secrets
+  if (req.method === 'GET' && /^\/api\/bshot\/[0-9a-f]{32}\.jpg$/.test(req.url.split('?')[0])) { // browser-session screenshots: unguessable id, 30 min, never cached
+    let b = null; try { b = require('./browsersession').shot(req.url.split('?')[0].slice(11, 43)); } catch {}
+    if (!b) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('gone'); }
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' }); return res.end(b); }
   if (req.method === 'GET' && (req.url === '/api/health' || req.url.startsWith('/api/health?'))) { // Phase 10: uptime probe. No auth, no secrets, Redis ping cached 30s so polling cannot burn the free command quota
     if (!global.__hl || Date.now() - global.__hl.t > 30000) { let st = 'unset'; if (RU && RT) { try { await rc(['PING']); st = 'up'; } catch { st = 'down'; } } global.__hl = { t: Date.now(), redis: st }; }
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
