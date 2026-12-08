@@ -409,11 +409,11 @@ body.dark #sheet .sh,body.dark .pop,body.dark .composer,body.dark #setpage{backg
 .lgc h1 em{font-style:italic;color:#AACC00;font-weight:600}
 .llb{display:block;font-size:14px;font-weight:600;margin:14px 0 7px;color:#EEF3DA}
 .lf{position:relative;display:flex;align-items:center}
-.lf .lic{position:absolute;left:14px;z-index:2;color:#C9D6BC;pointer-events:none}.lfe{z-index:2}
-.lf input{width:100%;height:48px;box-sizing:border-box;border-radius:14px;border:1px solid rgba(238,243,218,.16);background:rgba(238,243,218,.07);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#EEF3DA;padding:0 46px 0 42px;font-size:15px;outline:none}
+.lf .lic{position:absolute;left:18px;z-index:2;color:#C9D6BC;pointer-events:none}.lfe{z-index:2}
+.lf input{width:100%;height:52px;box-sizing:border-box;border-radius:999px;border:1px solid rgba(238,243,218,.22);background:linear-gradient(180deg,rgba(238,243,218,.13),rgba(238,243,218,.05));box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.05),0 6px 18px rgba(0,0,0,.18);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);color:#EEF3DA;padding:0 50px 0 48px;font-size:15px;outline:none}
 .lf input::placeholder{color:#7F9187}
 .lf input:focus{border-color:#AACC00;box-shadow:0 0 0 3px rgba(170,204,0,.2)}
-.lfe{position:absolute;right:6px;width:36px;height:36px;border:0;background:none;color:#A7B8AE;display:grid;place-items:center;cursor:pointer;border-radius:10px}.lfe .lic{position:static}
+.lfe{position:absolute;right:8px;width:36px;height:36px;border:0;background:none;color:#A7B8AE;display:grid;place-items:center;cursor:pointer;border-radius:50%}.lfe .lic{position:static}
 .lrow{display:flex;justify-content:flex-end;margin-top:10px}
 .llink{background:none;border:0;padding:2px;color:#AACC00;font-size:13px;font-weight:600;cursor:pointer}.llink:hover{text-decoration:underline}
 #authpage.dk .aerr{color:#FF8A7A;padding:0;margin-top:10px;font-size:13px}
@@ -421,8 +421,16 @@ body.dark #sheet .sh,body.dark .pop,body.dark .composer,body.dark #setpage{backg
 .lor{text-align:center;color:#A7B8AE;font-size:13px;margin:20px 0 14px}
 .lsoc{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .lsoc button{height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;font-size:14px;line-height:20px;font-weight:500;padding:0 12px}
-.lsoc .gbtn{background:#131314;border:0;box-shadow:inset 0 0 0 1px #8E918F;color:#E3E3E3;font-family:"Google Sans",Roboto,Arial,sans-serif}
-.lsoc .hbtn{background:#0B2027;border:0;box-shadow:inset 0 0 0 1px rgba(238,243,218,.28);color:#fff}
+.lsoc button{-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);height:48px}
+.lsoc .gbtn{background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(242,242,242,.84));border:0;box-shadow:inset 0 0 0 1px rgba(116,119,117,.55),inset 0 1px 0 #fff,0 6px 18px rgba(0,0,0,.2);color:#1F1F1F;font-family:"Google Sans",Roboto,Arial,sans-serif}
+.lsoc .hbtn{background:linear-gradient(180deg,rgba(238,243,218,.16),rgba(238,243,218,.06));border:0;box-shadow:inset 0 0 0 1px rgba(238,243,218,.3),inset 0 1px 0 rgba(255,255,255,.25),0 6px 18px rgba(0,0,0,.2);color:#fff}
+#authpage.dk::before,#authpage.dk::after{content:'';position:fixed;pointer-events:none;z-index:0;width:90vmax;height:90vmax;border-radius:50%;filter:blur(40px);opacity:.55}
+#authpage.dk::before{left:-45vmax;top:-50vmax;background:radial-gradient(circle,#AACC0066,transparent 62%);animation:lgg1 14s ease-in-out infinite alternate}
+#authpage.dk::after{right:-50vmax;bottom:-55vmax;background:radial-gradient(circle,#80B91866,transparent 62%);animation:lgg2 17s ease-in-out infinite alternate}
+.lgc{position:relative;z-index:1}
+@keyframes lgg1{from{transform:translate(0,0) scale(1)}to{transform:translate(14vmax,10vmax) scale(1.18)}}
+@keyframes lgg2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-12vmax,-9vmax) scale(.92)}}
+@media(prefers-reduced-motion:reduce){#authpage.dk::before,#authpage.dk::after{animation:none}}
 .lsoc button:disabled{opacity:.55}
 .lfoot{margin-top:auto;padding-top:22px;text-align:center;font-size:13px;color:#A7B8AE}
 `;document.head.appendChild(css);
