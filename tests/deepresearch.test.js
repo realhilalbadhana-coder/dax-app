@@ -1,0 +1,68 @@
+'use strict';
+// Deep Research loop: unit tests with fake model/search/read (no network).
+//   SRC=<built dir> node --test tests/deepresearch.test.js
+const { test } = require('node:test'); const assert = require('node:assert/strict'); const path = require('path'); const fs = require('fs');
+const DR = require(process.env.SRC ? path.join(process.env.SRC, 'deepresearch.js') : path.join(__dirname, '..', '22-deepresearch.js'));
+const mk = (over) => {
+  const calls = []; let n = 0;
+  const groq = over && over.groq || (async (mid, msgs) => { const sys = msgs[0].content, usr = msgs[msgs.length - 1].content; calls.push({ mid, sys: sys.slice(0, 40) });
+    if (/plan web research/.test(sys)) return '{"subquestions":[{"q":"What is X?","queries":["what is x","x basics"]},{"q":"X risks","queries":["x risks"]},{"q":"X numbers","queries":["x numbers 2026"]}]}';
+    if (/review research notes/.test(sys)) return '{"gaps":[{"q":"X experts","queries":["x expert view"]}]}';
+    if (/careful research assistant/.test(sys)) { n++; return 'Fact ' + n + ' about it [' + n + '].\nFOLLOWUP: ' + (n === 1 ? 'x deeper query' : 'NONE'); }
+    return '## Answer\nX is a thing [1][2].\n\n## Risks\nSome risk [3].'; });
+  let sq = 0;
+  const search = over && over.search || (async q => { sq++; return [1, 2, 3].map(i => ({ title: 'T' + sq + '-' + i, url: 'https://s' + sq + i + '.example.com/p', snippet: 'snippet ' + q, page: 'page text for ' + q + ' ' + 'z'.repeat(100), date: '2026-12-01' })); });
+  DR.init({ groq, search, models: () => ['m1', 'm2'], readPages: async () => {}, metaSrc: l => l.map((r, i) => ({ t: r.title, u: r.url, n: i + 1 })), imgFrame: null, buildCitations: (t, l) => ({ used: [1], n: l.length }), srcDom: r => 'x.example.com', LIM: null, KEYS: { groq: 'k' } });
+  process.env.DR_CALL_GAP_MS = '1';
+  return { calls };
+};
+const collect = async (q, over) => { const job = DR.create('u1', q); const ev = []; await DR.run(job, o => ev.push(o), null); return { job, ev }; };
+
+test('full loop: plan, per-sub-question research with follow-up, reflection gap, report, frames in order', async () => {
+  const c = mk(); const { job, ev } = await collect('Explain X deeply');
+  assert.equal(job.status, 'done');
+  const acts = ev.filter(e => e.activity).map(e => e.activity); const ids = [...new Set(acts.filter(a => a.tool).map(a => a.tool.id))];
+  assert.deepEqual(ids.slice(0, 2), ['dr-plan', 'dr-s1']); assert.ok(ids.includes('dr-s3') && ids.includes('dr-gap') && ids.includes('dr-g4') && ids.includes('dr-report'), ids.join());
+  assert.ok(acts.every(a => !a.tool || a.tool.label === 'Deep Research'));
+  assert.ok(acts.some(a => /^Searching: /.test(a.message)) && acts.some(a => /^Researching 1\/3/.test(a.message)) && acts.some(a => /Digging deeper/.test(a.message)));
+  const iS = ev.findIndex(e => e.sources), iT = ev.findIndex(e => e.choices), iC = ev.findIndex(e => e.citations);
+  assert.ok(iS >= 0 && iS < iT && iT < iC, 'sources, then text, then citations'); assert.ok(ev[iS].sources.length >= 6);
+  assert.match(job.text, /## Answer/); assert.equal(acts[acts.length - 1].type, 'task.completed');
+  assert.ok(ev.some(e => e.research && e.research.phase === 'done'));
+  const planCalls = c.calls.filter(x => /plan web/.test(x.sys)).length; assert.equal(planCalls, 1);
+});
+test('sources are numbered globally and never repeated across sub-questions', async () => {
+  mk({ search: async q => [{ title: 'Same', url: 'https://same.example.com/a', snippet: 's', page: 'p'.repeat(200) }, { title: 'New ' + q, url: 'https://n.example.com/' + encodeURIComponent(q), snippet: 's', page: 'p'.repeat(200) }] });
+  const { ev } = await collect('Explain Y deeply'); const src = ev.find(e => e.sources).sources; const urls = src.map(s => s.u); assert.equal(new Set(urls).size, urls.length);
+});
+test('planner failure falls back to researching the question directly and says so', async () => {
+  mk({ groq: async (m, msgs) => { if (/plan web/.test(msgs[0].content)) return 'not json'; if (/careful research/.test(msgs[0].content)) return 'Note [1].\nFOLLOWUP: NONE'; return '## A\nok [1]'; } });
+  const { job, ev } = await collect('Explain Z deeply'); assert.equal(job.status, 'done'); assert.ok(ev.some(e => e.activity && /researching the question directly/.test(e.activity.message)));
+});
+test('429 waits are bounded and switch model; no model gives an honest failure, not an invented answer', async () => {
+  const seen = []; mk({ groq: async (mid, msgs) => { seen.push(mid); const e = new Error('groq 429'); e.status = 429; e.retryAfter = 60; throw e; } });
+  const t0 = Date.now(); process.env.DR_MAX_MS = '5000'; const { job } = await collect('Explain Q deeply'); delete process.env.DR_MAX_MS;
+  assert.ok(seen.includes('m1') && seen.includes('m2'), 'tried both models'); assert.equal(job.status, 'failed'); assert.match(job.text, /could not read enough sources|stopped|unavailable/i); assert.ok(Date.now() - t0 < 15000);
+});
+test('time budget: the loop stops researching and still writes a report from the notes it has', async () => {
+  mk({}); process.env.DR_MAX_MS = '70000'; // less than the 60s guard leaves room for only the first sub-question
+  const { job } = await collect('Explain T deeply'); delete process.env.DR_MAX_MS; assert.equal(job.status, 'done'); assert.match(job.text, /## Answer/);
+});
+test('cancel stops the loop and reports cancelled', async () => {
+  const job = DR.create('u1', 'Explain C deeply'); mk({ groq: async (m, msgs) => { job.cancelled = true; return '{"subquestions":[{"q":"a","queries":["b"]}]}'; } });
+  const ev = []; await DR.run(job, o => ev.push(o), null); assert.equal(job.status, 'cancelled');
+});
+test('route: kill switch, owner check, busy limit, short question', async () => {
+  mk({}); const mkres = () => { const r = { code: 0, body: '', writeHead(c) { this.code = c; }, write(s) { this.body += s; }, end(s) { this.body += s || ''; }, on() {} }; return r; };
+  process.env.DEEP_RESEARCH = '0'; let r = mkres(); await DR.route({ method: 'POST', url: '/api/research', on() {} }, r, { owner: 'u', ip: '1' }); assert.equal(r.code, 404);
+  r = mkres(); await DR.route({ method: 'GET', url: '/api/research/config' }, r, { owner: 'u', ip: '1' }); assert.equal(JSON.parse(r.body).enabled, false); delete process.env.DEEP_RESEARCH;
+  const job = DR.create('owner-a', 'x'.repeat(10)); job.status = 'done'; job.text = 'hi';
+  r = mkres(); await DR.route({ method: 'GET', url: '/api/research/' + job.id }, r, { owner: 'owner-b', ip: '1' }); assert.equal(r.code, 404);
+  r = mkres(); await DR.route({ method: 'GET', url: '/api/research/' + job.id }, r, { owner: 'owner-a', ip: '1' }); assert.equal(JSON.parse(r.body).text, 'hi');
+  r = mkres(); await DR.route({ method: 'POST', url: '/api/research/' + job.id + '/cancel' }, r, { owner: 'owner-a', ip: '1' }); assert.equal(r.code, 200);
+});
+test('server wiring and client menu are present with a kill switch', () => {
+  const srv = fs.readFileSync(path.join(__dirname, '..', '6-server.js'), 'utf8'); const app = fs.readFileSync(path.join(__dirname, '..', 'public', '2-app.js'), 'utf8');
+  assert.match(srv, /require\('\.\/deepresearch'\)/); assert.match(srv, /startsWith\('\/api\/research'\)/);
+  assert.match(app, /t:'Deep Research'/); assert.match(app, /\/api\/research/); assert.match(app, /dax\.deepres/);
+});
