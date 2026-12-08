@@ -177,7 +177,7 @@ async function run(job, W, deps) {
       const lab = s.q.slice(0, 80); const st = plan.steps[s.si]; st.s = 'running'; curU = 0; start('dr-' + tag + (i + 1), 'Researching ' + (i + 1) + '/' + N + ': ' + lab); frame('research', { i: i + 1, n: N, subquestion: lab });
       try {
         const r = await research(s.q, s.queries, lab, C.readPer, true);
-        if (r.fu && left() > 120000) { prog('Digging deeper: ' + r.fu); const r2 = await research(s.q + ' (follow-up: ' + r.fu + ')', [r.fu], lab, 2); done('Done ' + (i + 1) + '/' + N + ' (' + (r.n + r2.n) + ' sources)'); }
+        if (r.fu && r.n < 3 && left() > 120000) { prog('Digging deeper: ' + r.fu); const r2 = await research(s.q + ' (follow-up: ' + r.fu + ')', [r.fu], lab, 2); done('Done ' + (i + 1) + '/' + N + ' (' + (r.n + r2.n) + ' sources)'); }
         else done(r.n ? 'Done ' + (i + 1) + '/' + N + ' (' + r.n + ' sources)' : 'No readable sources for this one');
         if (!r.n) failed.push(lab); st.s = r.n ? 'done' : 'failed'; frame('progress');
       } catch (e) { if (e.message === 'cancelled') throw e; failed.push(lab); st.s = 'failed'; bad('Could not finish: ' + lab); frame('progress'); if (e.budget) return false; }
