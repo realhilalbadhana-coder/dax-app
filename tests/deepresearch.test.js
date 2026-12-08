@@ -95,3 +95,12 @@ test('a step that fails is retried once and can then succeed', async () => {
   const orig = global.setTimeout; global.setTimeout = (f, ms, ...a) => orig(f, ms > 1000 ? 5 : ms, ...a);
   try { const { job, ev } = await collect('Explain R deeply'); const last = ev.filter(e => e.research).pop().research; assert.equal(job.status, 'done'); assert.ok(ev.some(e => e.activity && /Retrying this step/.test(e.activity.message))); assert.ok(last.steps.filter(x => x.s === 'done').length >= 1); } finally { global.setTimeout = orig; }
 });
+
+test('backup provider is used only when every Groq model is rate limited', async () => {
+  let orCalls = 0; const f = async (url, init) => { if (/openrouter/.test(url)) { orCalls++; const b = JSON.parse(init.body); return { ok: true, json: async () => ({ choices: [{ message: { content: /plan web/.test(b.messages[0].content) ? '{"title":"T","subquestions":[{"step":"a","q":"Q1","queries":["q1"]}]}' : 'Backup note [1].' } }] }) }; } return { ok: false, status: 429, headers: { get: () => '60' } }; };
+  const search = async q => [{ title: 'T', url: 'https://a.example.com/p', snippet: 's', page: 'p'.repeat(300) }];
+  process.env.DR_OPENROUTER = '1';
+  DR.init({ groq: null, readPages: async () => {}, KEYS: { groq: 'g', openrouter: 'o' }, fetch: f, search, models: () => ['m1', 'm2'], readPages: async () => {}, metaSrc: l => l.map((r, i) => ({ t: r.title, u: r.url, n: i + 1 })), imgFrame: null, buildCitations: null });
+  process.env.DR_CALL_GAP_MS = '1';
+  const { job, ev } = await collect('Explain B deeply'); assert.equal(job.status, 'done'); assert.ok(orCalls >= 2, 'backup used ' + orCalls); assert.ok(ev.some(e => e.activity && /free backup model/.test(e.activity.message)));
+});
