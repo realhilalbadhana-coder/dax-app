@@ -127,6 +127,19 @@ test('backup: a model that 429s rests, and the report has reserved slots', async
   assert.ok(Object.keys(hits).some(k => /nemotron/.test(k)), 'second model used');
 });
 
+test('image filter: keeps specific images, drops logos and generic graphics', async () => {
+  let got = null; const search = async () => [
+    { title: 'Postgres vs MySQL storage engines guide', url: 'https://a.example.com/1', snippet: 'postgres mysql storage', page: 'postgres mysql storage '.repeat(40), img: 'https://img.example.com/cover-1.jpg' },
+    { title: 'Postgres vs MySQL logo roundup', url: 'https://b.example.com/2', snippet: 'postgres mysql storage', page: 'postgres mysql storage '.repeat(40), img: 'https://img.example.com/site-logo.png' },
+    { title: 'Tech trends', url: 'https://c.example.com/3', snippet: 'postgres mysql storage', page: 'postgres mysql storage '.repeat(40), img: 'https://img.example.com/photo-3.jpg' } ];
+  mk({ search });
+  const DRm = require(process.env.SRC ? path.join(process.env.SRC, 'deepresearch.js') : path.join(__dirname, '..', '22-deepresearch.js'));
+  DRm.init({ srcDom: r => new URL(r.url).hostname, imgFrame: (l) => { got = l.filter(r => r.img).map(r => r.img); return { images: got }; } });
+  await collect('postgres mysql storage');
+  assert.ok(got, 'image frame built'); assert.ok(got.includes('https://img.example.com/cover-1.jpg'), 'specific image kept');
+  assert.ok(!got.includes('https://img.example.com/site-logo.png'), 'logo dropped'); assert.ok(!got.includes('https://img.example.com/photo-3.jpg'), 'image from a page whose title lacks the keywords dropped');
+});
+
 test('images only from cited pages; ranking prefers on-topic non-wikipedia pages, one per site', async () => {
   let frameSrcs = null; const calls = [];
   mk({ search: async q => { calls.push(q); return [
