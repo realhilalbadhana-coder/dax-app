@@ -212,6 +212,10 @@ async function route(req, res, owner, ip) {
       if (rec.pages) out.pages = rec.pages;
       if (rec.kind === 'scan') out.note = 'Scanned PDF: only the first ' + rec.images.length + ' page(s) will be read, as images.';
       if (truncated) out.note = 'Long file: only the first ' + MAX_TEXT + ' characters will be read.';
+      // Keep a private copy in the user's own Google Drive ("DAX Files") when Drive is connected with save permission. Never blocks the upload.
+      if (process.env.DRIVE_SAVE_UPLOADS !== '0') { try { const m = /(?:^|;\s*)pvsid=([0-9a-f]{64})/.exec(String(req.headers.cookie || '')); const CN = require('./connectors');
+        if (m && CN.internal && CN.internal.driveSave) { const ct = { jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf' }[type] || (type === 'zip' ? 'application/octet-stream' : 'text/plain'); const dv = await CN.internal.driveSave(m[1], { name, ctype: ct, buf: b });
+          out.drive = dv.ok ? 'saved' : (dv.skipped === 'scope' || dv.skipped === 'expired') ? 'reconnect' : dv.skipped === 'error' ? 'error' : 'off'; } } catch { out.drive = 'error'; } }
       return J(res, 200, out);
     } catch (e) { console.log('attach err', e.message); return J(res, 500, { error: 'Could not process this file.' }); }
   });
