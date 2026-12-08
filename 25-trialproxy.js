@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const HASH = 'b76d9b838d03485cec55b881ef3ea3312a595d5af1fea9bff91e913dd08f8147';
 const EXPIRES = 1796764500000;
 const CAP = +process.env.TRIAL_CAP || 400, PER_MIN = 20, MAX_BODY = 700000, MAX_TOK = 2048;
-const MODELS = ['meta-llama/llama-4-scout-17b-16e-instruct', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+const MODELS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
 const st = { n: 0, denied: 0, upstream_err: 0, recent: [] };
 const base = () => process.env.TRIAL_UPSTREAM || 'https://api.groq.com/openai/v1/chat/completions';
 const live = () => Date.now() < EXPIRES;
