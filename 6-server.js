@@ -193,8 +193,9 @@ const WS2=(()=>{try{return require('./websearch2')}catch{return null}})();
 const SXS=(()=>{try{return require('./sxside')}catch{return null}})(); // SearXNG sidecar (SEARXNG_SIDECAR=1); inert otherwise
 const WSD={calls:0,v2:0,legacy:0,enabled:null,err:'',last_n:0};
 if(WS2&&WS2.pfWarm)setTimeout(()=>{try{WS2.pfWarm({ua:UA})}catch{}},3000);
+const RQ=new (require('async_hooks').AsyncLocalStorage)(); // the user's message for this request, so searches composed by the model keep 'latest'
 const RECENT_RE=/\b(latest|recent|recently|newest|new|current|this (week|month|year)|today|aaj|abhi|taaza|taza|naya|naye)\b/i;
-async function webSearch(q,pre){if(!pre){const o=q;q=await rewriteQ(q);if(RECENT_RE.test(o)&&!RECENT_RE.test(q)&&!/^none\b/i.test(q))q+=' latest'}if(/^none\b/i.test(q))return [];WSD.calls++;
+async function webSearch(q,pre){if(!pre){const o=q;q=await rewriteQ(q);if(RECENT_RE.test(o)&&!RECENT_RE.test(q)&&!/^none\b/i.test(q))q+=' latest'}else{const _u=RQ.getStore();if(_u&&RECENT_RE.test(_u)&&!RECENT_RE.test(q))q+=' latest'}if(/^none\b/i.test(q))return [];WSD.calls++;
   WSD.enabled=!!(WS2&&WS2.enabled()&&process.env.SEARCH_V2_OFF!=='1');
   if(WSD.enabled){try{const r=await WS2.search(q,{fallbacks:[x=>legacySearch(x,true)],safeUrl,ua:UA});if(r&&r.length){WSD.v2++;WSD.last_n=r.length;console.log('search v2:',q,JSON.stringify(r.meta||{}));return r.filter(x=>x.title&&x.url)}WSD.err='v2 empty'}catch(e){WSD.err=String(e&&e.message||e).slice(0,80);console.log('search v2 failed, using legacy:',e&&e.message)}}
   WSD.legacy++;return legacySearch(q,true)}
@@ -354,6 +355,7 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
         const { model, messages: _m0, search, chatId, attachments: attIds, artifacts: artOn, plugins: plugArr, loc: loc0 } = JSON.parse(body);const AT0=(Array.isArray(attIds)&&attIds.length)?ATT.take(await ident(sid1),attIds):null;if(AT0&&AT0.error){res.writeHead(410,{'content-type':'application/json'});return res.end(JSON.stringify({error:AT0.error}))}const chS=String(chatId||'').replace(/[^a-z0-9]/gi,'').slice(0,20);const uid0=await ident(sid1);const mOff0=await memOff(uid0);const mem=mOff0?[]:await memGet(uid0);let xsys='';try{xsys=await customSys(uid0,loc0)}catch{}let hc={recent:null,summary:'',recall:'',n:0};const messages=(Array.isArray(_m0)?_m0:[]).map(m=>({role:m.role,content:String(m.content||'').slice(0,6000)}));const lu0=[...messages].reverse().find(x=>x.role==='user');try{if(chS&&lu0)hc=await histCtx(uid0,chS,lu0.content)}catch(e){console.log('hist ctx err',e.message)}
         let ctx=null,srcs=[],ghc=null,prop=null,directTxt=null;const sid0b=sidE1;
         const lu=[...messages].reverse().find(x=>x.role==='user');
+        try{RQ.enterWith(String(lu&&typeof lu.content==='string'?lu.content:'').slice(0,600))}catch{}
         if (process.env.AGENT_V2 === '1' && AGV2 && !AT0 && lu) { // flagged agentic engine; any pre-stream failure falls through to the legacy pipeline below
           let v2done = false;
           try { v2done = await AGV2.handleChat({ req, res, model, messages, chatId: chS, sid: sidE1, uid: uid0, artOn: artOn === true, xsys }); } catch (e) { console.log('agentkit v2 error, using legacy pipeline:', e.message); }
