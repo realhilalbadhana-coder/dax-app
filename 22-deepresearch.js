@@ -27,7 +27,7 @@ async function groqCall(id, messages, max) {
   return t;
 }
 // Backup provider: OpenRouter free models (key already on the server for DAX Ultra). Used ONLY when every Groq model is rate limited; flag DR_OPENROUTER=0 turns it off.
-const OR_MODELS = ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free']; let orDay = { d: '', n: 0 }; const orLog = []; const orCool = {}; let lastDbg = [];
+const OR_MODELS = ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'google/gemma-4-26b-a4b-it:free', 'nvidia/nemotron-3.5-super-vl:free']; let orDay = { d: '', n: 0 }; const orLog = []; const orCool = {}; let lastDbg = [];
 const orOn = () => process.env.DR_OPENROUTER !== '0' && !!(D.KEYS && D.KEYS.openrouter);
 const orBudget = () => { const d = new Date().toISOString().slice(0, 10); if (orDay.d !== d) orDay = { d, n: 0 }; return orDay.n < num('DR_OR_PER_DAY', 25); };
 async function orCall(id, messages, max) {
@@ -89,7 +89,7 @@ const siteQueries = (text, base) => { const t = String(text || ''); const lists 
 // known-good listing/government pages (checked to load, Dec 8 2026), used only when searches come back thin; read like any other source and cited only if the report uses them
 const DIRECT_MAP = [
   [/\b(car|cars|ev|evs|electric vehicle|suv|sedan|hatchback)\b/i, ['https://www.cardekho.com/electric-cars', 'https://www.carwale.com/electric-cars/']],
-  [/\b(subsid(y|ies)|incentive|scheme|fame|pm.?e.?drive|government|govt)\b/i, ['https://pmedrive.heavyindustries.gov.in/']],
+  [/\b(subsid(y|ies)|incentive|scheme|fame|pm.?e.?drive|government|govt)\b/i, ['https://pmedrive.heavyindustries.gov.in/', 'https://www.evreporter.com/']],
   [/\b(phone|phones|smartphone|mobile)\b/i, ['https://www.91mobiles.com/', 'https://www.gadgets360.com/mobiles']]
 ];
 const directPages = text => { const t = String(text || ''); const lists = DIRECT_MAP.filter(([re]) => re.test(t)).map(x => x[1]); const out = []; for (let k = 0; k < 2; k++) for (const l of lists) if (l[k] && !out.includes(l[k])) out.push(l[k]); return out.slice(0, 3); };
@@ -142,6 +142,8 @@ async function run(job, W, deps) {
       }
       for (const u of directPages(Q + ' ' + sq)) { if (seen.has(u) || found.some(x => x.url === u)) continue; let t = ''; try { t = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; } direct.push({ title: t, url: u, snippet: '' }); }
     }
+    // policy/incentive sub-questions always get the official pages, even when ordinary search is not thin (a dictionary page must not stand in for the scheme)
+    if (!direct.length && /\b(subsid(y|ies)|incentive|scheme|fame|pm.?e.?drive|tax benefit|gst)\b/i.test(sq) && /\b(india|indian|gov|fame|pm.?e.?drive|rupee|lakh)\b/i.test(Q + ' ' + sq)) for (const u of DIRECT_MAP[1][1]) { if (seen.has(u) || found.some(x => x.url === u)) continue; let t = ''; try { t = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; } direct.push({ title: t, url: u, snippet: '' }); }
     const wiki = r => /(^|\.)wikipedia\.org$/i.test(host(r) || '');
     const sc = r => (r.page ? 1.5 : (r.snippet ? 0.75 : 0)) + rel(r) * 3 - (wiki(r) ? 1.5 : 0);
     const ranked = found.map(r => ({ r, s: sc(r), rl: rel(r) })).sort((a, b) => b.s - a.s); let okR = ranked.filter(x => x.rl >= 0.1); const nOk = okR.length; const fb = okR.length < 2; if (fb) okR = ranked.filter(x => x.rl > 0).slice(0, 2); const hostN = new Map(); const pick = [];
