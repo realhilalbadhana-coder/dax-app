@@ -15,7 +15,7 @@ function init(d) { D = Object.assign(D, d || {}); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const strip = s => String(s || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 const enabled = () => process.env.DEEP_RESEARCH !== '0';
-const cfg = () => ({ maxMs: num('DR_MAX_MS', 540000), maxSub: Math.min(8, num('DR_MAX_SUBQ', 6)), readPer: Math.min(5, num('DR_READ_PER_SUBQ', 3)), gap: num('DR_CALL_GAP_MS', 1200) });
+const cfg = () => ({ maxMs: num('DR_MAX_MS', 540000), maxSub: Math.min(8, num('DR_MAX_SUBQ', 6)), readPer: Math.min(5, num('DR_READ_PER_SUBQ', 3)), gap: num('DR_CALL_GAP_MS', 2500) });
 
 // ---- model call: Groq free models, chain + bounded waits (never hammers: waits Retry-After or backs off, then switches model) ----
 async function groqCall(id, messages, max) {
@@ -26,9 +26,9 @@ async function groqCall(id, messages, max) {
   if (!t) { const e = new Error('empty'); e.status = 502; throw e; }
   return t;
 }
-let lastCall = 0;
+let lastCall = 0, rot = 0;
 async function ask(messages, o) {
-  const models = (D.models ? D.models() : []).slice(0, 3); const call = D.groq || groqCall; let lastErr = new Error('no model');
+  let models = (D.models ? D.models() : []).slice(0, 3); if (models.length > 1 && o.max < 1500) { const k = (rot++) % models.length; models = models.slice(k).concat(models.slice(0, k)); } /* spread the small calls over the free models so one bucket is not drained */ const call = D.groq || groqCall; let lastErr = new Error('no model');
   for (let round = 0; round < 2; round++) {
     for (const mid of models) {
       for (let a = 0; a < 3; a++) {
@@ -120,6 +120,7 @@ async function run(job, W, deps) {
         else done(r.n ? 'Done ' + (i + 1) + '/' + N + ' (' + r.n + ' sources)' : 'No readable sources for this one');
         if (!r.n) failed.push(lab); st.s = r.n ? 'done' : 'failed'; frame('progress');
       } catch (e) { if (e.message === 'cancelled') throw e; failed.push(lab); st.s = 'failed'; bad('Could not finish: ' + lab); frame('progress'); if (e.budget) return false; }
+      if (st.s === 'failed' && !s.retried && !job.cancelled && left() > 150000) { s.retried = true; const k = failed.lastIndexOf(lab); if (k >= 0) failed.splice(k, 1); start('dr-r' + tag + (i + 1), 'Retrying this step after a pause'); await sleep(20000); return runSub(s, i, N, tag); }
       return true;
     };
     for (let i = 0; i < subs.length; i++) { chk(); if (left() < 60000) { failed.push(...subs.slice(i).map(s => s.q.slice(0, 80) + ' (time limit)')); break; } if (!(await runSub(subs[i], i, subs.length, 's'))) break; }
