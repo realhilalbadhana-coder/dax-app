@@ -76,7 +76,12 @@ const parseJson = t => { const s = String(t || ''); const i = s.indexOf('{'), j 
 const cleanQ = q => String(q || '').replace(/[\n\r"]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 
 // ---- the loop ----
+// keep an image only when it looks specific to the question: not a logo/icon/abstract/stock graphic, and the page title or image text shares at least 2 distinct question keywords (1 when the question has only 1)
+const GENERIC_IMG = /(logo|icon|avatar|sprite|placeholder|favicon|gravatar|default|blank|pixel|spacer|banner|abstract|background|stock|generic|ai[-_]?generated|\.svg(\?|$)|\.gif(\?|$))/i;
+const imgKw = q => [...new Set(String(q || '').toLowerCase().match(/[a-z0-9\u0900-\u097f]{4,}/g) || [])].filter(w => !/^(what|which|that|this|with|from|your|their|about|between|compare|current|latest|recent|facts|main|differences|should|explain|startup|performance|licensing)$/.test(w));
+const imgOkFor = (r, q) => { const u = String(r && r.img || ''); if (!u || GENERIC_IMG.test(u)) return false; const kw = imgKw(q); if (!kw.length) return true; const t = (String(r.title || '') + ' ' + String(r.pageTitle || '') + ' ' + u).toLowerCase(); const hit = kw.filter(w => t.includes(w)).length; return hit >= Math.min(2, kw.length); };
 async function run(job, W, deps) {
+  const imgOk = r => imgOkFor(r, job.question);
   const C = cfg(); let T0 = Date.now(); let deadline = T0 + C.maxMs; const Q = job.question; const srcs = []; const seen = new Map(); const notes = []; const failed = [];
   const today = new Date().toISOString().slice(0, 10); const D2 = deps || D;
   let sn = 0, step = null; const taskId = 't_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -170,7 +175,7 @@ async function run(job, W, deps) {
       catch (e) { if (e.message === 'cancelled') throw e; ok = false; bad('Report writer unavailable'); text = 'The report writer was unavailable (' + String(e.message || e).slice(0, 80) + '), so these are the raw research notes with their sources:\n\n' + notes.map(n => '## ' + n.sq + '\n' + n.text).join('\n\n'); }
     }
     // 5) frames: sources, images, text, citations
-    if (srcs.length) { W({ sources: D2.metaSrc ? D2.metaSrc(srcs) : srcs.map(r => ({ t: r.title, u: r.url })), searched: true }); try { const cited = new Set((String(text).match(/\[(\d{1,3})\]/g) || []).map(x => +x.slice(1, -1))); const f = D2.imgFrame && cited.size ? D2.imgFrame(srcs.map((r, i) => cited.has(i + 1) ? r : Object.assign({}, r, { img: '' })), Q) : null; /* images only from pages the report cites */ if (f) W(f); } catch { /* images are optional */ } }
+    if (srcs.length) { W({ sources: D2.metaSrc ? D2.metaSrc(srcs) : srcs.map(r => ({ t: r.title, u: r.url })), searched: true }); try { const cited = new Set((String(text).match(/\[(\d{1,3})\]/g) || []).map(x => +x.slice(1, -1))); const f = D2.imgFrame && cited.size ? D2.imgFrame(srcs.map((r, i) => cited.has(i + 1) && imgOk(r) ? r : Object.assign({}, r, { img: '' })), Q) : null; /* images only from pages the report cites */ if (f) W(f); } catch { /* images are optional */ } }
     job.text = text; for (let i = 0; i < text.length; i += 400) W({ choices: [{ delta: { content: text.slice(i, i + 400) } }] });
     try { const c = srcs.length && D2.buildCitations ? D2.buildCitations(text, srcs) : null; if (c) W({ citations: c }); } catch { /* optional */ }
     job.sources = D2.metaSrc ? D2.metaSrc(srcs) : []; job.status = ok ? 'done' : 'failed'; act(ok ? 'task.completed' : 'task.failed', null, ok ? 'done' : 'failed', ok ? 'Research complete' : 'Research incomplete', null);
