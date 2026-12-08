@@ -12,10 +12,10 @@ const fakeFetch=(log)=>async(url)=>{log.push(String(url));
  if(/stackexchange/.test(url))return J({items:[{title:'How foo?',link:'https://stackoverflow.com/q/1',score:3,answer_count:2,is_answered:true,last_activity_date:1780000000}]});
  if(/gdelt/.test(url))return J({articles:[{title:'Foo news',url:'https://news.example/foo',domain:'news.example',seendate:'20261208T101500Z',language:'English'}]});
  throw new Error('unexpected '+url)};
-test('pick chooses sources by intent',()=>{assert.deepEqual(O.pick({news:true}).includes('gdelt'),true);assert.ok(O.pick({academic:true}).includes('arxiv'));assert.ok(O.pick({tech:true}).includes('github'));assert.ok(!O.pick({}).includes('github'))});
-test('every source parses into the result shape; dates are ISO',async()=>{O._reset();const log=[];const ls=await O.search('foo bar',{news:true,academic:true,tech:true},{fetch:fakeFetch(log)});const all=ls.flat();
- assert.ok(ls.length>=8);for(const r of all){assert.ok(r.title&&/^https?:/.test(r.url));assert.equal(r.via,'open');assert.ok(r.engines.length===1);if(r.date)assert.ok(!isNaN(Date.parse(r.date)))}
- assert.ok(all.find(r=>r.source==='arxiv.org'&&r.url.startsWith('https://arxiv.org/abs')));assert.ok(all.find(r=>r.title==='Foo news'&&r.date.startsWith('2026-12-08T10:15')));
+test('pick chooses sources by intent',()=>{assert.deepEqual(O.pick({news:true}).includes('gdelt'),true);assert.ok(O.pick({academic:true}).includes('arxiv'));assert.ok(O.pick({tech:true}).includes('github'));assert.ok(!O.pick({}).includes('github'));assert.ok(!O.pick({news:true}).includes('wikipedia'));assert.ok(O.pick({}).includes('wikipedia'))});
+test('every source parses into the result shape; dates are ISO',async()=>{O._reset();const log=[];const ls=await O.search('foo bar',{academic:true,tech:true},{fetch:fakeFetch(log)});const all=ls.flat();
+ assert.ok(ls.length>=7);for(const r of all.filter(r=>r.source==='en.wikipedia.org'))assert.equal(r.date,'');for(const r of all){assert.ok(r.title&&/^https?:/.test(r.url));assert.equal(r.via,'open');assert.ok(r.engines.length===1);if(r.date)assert.ok(!isNaN(Date.parse(r.date)))}
+ assert.ok(all.find(r=>r.source==='arxiv.org'&&r.url.startsWith('https://arxiv.org/abs')));const g=await O.search('foo bar',{news:true},{fetch:fakeFetch(log)});assert.ok(g.flat().find(r=>r.title==='Foo news'&&r.date.startsWith('2026-12-08T10:15')));
  assert.ok(!all.find(r=>r.title.startsWith('NoDesc')),'wikidata entries without description dropped');assert.ok(all.find(r=>r.snippet.includes('"thing"')&&!/<span/.test(r.snippet)))});
 test('a failing source never breaks the others and trips a breaker after 3 fails',async()=>{O._reset();let n=0;const f=async(u)=>{if(/hn\.algolia/.test(u)){n++;throw new Error('boom')}return fakeFetch([])(u)};
  for(let i=0;i<5;i++){O._reset;await O.search('q'+i,{},{fetch:f})}
