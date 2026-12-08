@@ -33,7 +33,8 @@ function classify(q) {
   if (tech) categories.push('it');
   if (!categories.length || (!news && !academic)) categories.unshift('general');
   const time_range = news ? (/\b(today|breaking|live|aaj|abhi|yesterday)\b/.test(s) ? 'day' : 'week') : '';
-  return { news, academic, tech, categories: [...new Set(categories)], time_range };
+  const recent = /\b(latest|recent|recently|newest|new|current|this (week|month|year)|today|2026|2025)\b/.test(s);
+  return { news, academic, tech, recent, categories: [...new Set(categories)], time_range };
 }
 
 // ---- 2. query expansion (deterministic; an optional llm(q)->string[] can add more) ----
@@ -129,9 +130,10 @@ function fuse(lists, q, intent, now) {
     const ad = ageDays(x.date);
     let fresh = 0.5;
     if (ad !== null) fresh = ad <= 1 ? 1 : ad <= 7 ? 0.85 : ad <= 30 ? 0.65 : ad <= 365 ? 0.45 : 0.3;
-    const fw = intent.news ? 0.2 : 0.05;
+    const fw = intent.recent ? 0.35 : intent.news ? 0.2 : 0.05;
     x.score = 0.35 * (x._rrf / maxRrf) + 0.3 * Math.min(1, rel) + 0.15 * cred.score - (cred.tier === 'user-generated' ? 0.12 : 0) + fw * fresh + 0.05 * Math.min(1, (x._engines.size || 1) / 4) + 0.05 * Math.min(1, (x.corroboration - 1) / 2);
     if (intent.news && ad !== null && ad > 60) x.score -= 0.1;
+    if (intent.recent && ad !== null && ad > 400) x.score -= 0.15; // the user asked for the newest: year-old sources must not beat fresh ones
     x.engines = [...x._engines];
     delete x._rrf; delete x._hits; delete x._engines;
   });

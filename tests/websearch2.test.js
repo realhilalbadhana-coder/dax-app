@@ -44,3 +44,8 @@ test('news queries drop britannica-type pages and undecoded Google News links wh
   const hs = r.map(x => new URL(x.url).hostname);
   assert.ok(!hs.includes('britannica.com')); assert.ok(!hs.includes('news.google.com')); assert.ok(hs.length >= 5);
 });
+
+test('recent wording: a fresh source outranks a year-old credible one',()=>{const old=new Date(Date.now()-800*864e5).toISOString(),fresh=new Date(Date.now()-3*864e5).toISOString();
+ const l=[{title:'CRISPR therapy sickle cell approval',url:'https://nature.com/a',snippet:'crispr therapy sickle cell',rank:1,date:old,engines:['a']},{title:'CRISPR therapy sickle cell new trial results',url:'https://example.org/b',snippet:'crispr therapy sickle cell',rank:2,date:fresh,engines:['b']}];
+ const r=W.fuse([l],'latest crispr therapy sickle cell',W.classify('latest crispr therapy sickle cell'),Date.now());assert.ok(W.classify('latest x').recent);assert.ok(/example\.org/.test(r[0].url));
+ const r2=W.fuse([l.map(x=>Object.assign({},x))],'crispr therapy sickle cell',W.classify('crispr therapy sickle cell'),Date.now());assert.ok(/nature\.com/.test(r2[0].url))});
