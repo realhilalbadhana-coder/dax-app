@@ -340,9 +340,10 @@ async function search(q, deps) {
   const intent = classify(q);
   const queries = await expandQueries(q, intent, { llm: deps.llm, maxQueries: +env.SEARCH_V2_QUERIES || 3 });
   const base = env.SEARXNG_URL;
-  const jobs = [];
+  const jobs = []; let os_n = 0;
   if (base) queries.forEach((qq, i) => jobs.push(searxng(base, qq, { categories: i === 0 ? intent.categories : ['general'], time_range: intent.time_range, fetch: deps.fetch, ua: deps.ua, timeoutMs: +env.SEARXNG_TIMEOUT_MS || 5000 })));
   (deps.fallbacks || []).forEach(f => jobs.push(Promise.resolve().then(() => f(q))));
+  if ((deps.env ? env.OPEN_SOURCES === '1' : env.OPEN_SOURCES !== '0') && deps.open !== false) { let OS = null; try { OS = require('./opensources'); } catch { try { OS = require('./24-opensources'); } catch {} } if (OS) jobs.push(OS.search(q, intent, deps).then(ls => { os_n = ls.length; return ls.flat().sort((a, b) => (a.rank || 99) - (b.rank || 99)); })); }
   let pf = null; if (env.PUB_FEEDS === '1' && deps.pubfeeds !== false) jobs.push(pubFeedSearch(q, intent, deps).then(r => { pf = r.stats; return r.list; }));
   // collect as jobs finish; stop waiting at the budget so one slow engine cannot stall the answer
   const done = []; let searxOk = false; const nS = base ? queries.length : 0;
@@ -363,7 +364,7 @@ async function search(q, deps) {
   const gn = {}; if (env.GNEWS_DECODE === '1' && deps.decode !== false) items = await decodeItems(items, deps, gn);
   if (deps.read !== false) { const nR = +env.SEARCH_V2_READ || 3; await Promise.all([readTop(items, nR, deps), env.PUB_FEEDS === '1' && deps.images !== false ? fillImages(items.slice(nR), deps) : null]); }
   items.meta = { ms: Date.now() - t0, queries, intent, searxng: searxOk, lists: lists.length };
-  module.exports.last = { at: new Date().toISOString(), ms: items.meta.ms, searxng: searxOk, lists: lists.length, results: items.length, read: items.filter(x => x.page).length, gn: gn.tried ? gn : undefined, pf: pf || undefined, pf_used: pfN, imgs: items.filter(x => x.img).length, domains: [...new Set(items.map(x => hostOf(x.url)))].slice(0, 8) };
+  module.exports.last = { at: new Date().toISOString(), open_sources: os_n, ms: items.meta.ms, searxng: searxOk, lists: lists.length, results: items.length, read: items.filter(x => x.page).length, gn: gn.tried ? gn : undefined, pf: pf || undefined, pf_used: pfN, imgs: items.filter(x => x.img).length, domains: [...new Set(items.map(x => hostOf(x.url)))].slice(0, 8) };
   return items;
 }
 
