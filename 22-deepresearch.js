@@ -66,9 +66,10 @@ async function run(job, W, deps) {
   const done = (msg) => { if (step) { act('tool.completed', step.tool, 'done', msg, step.id); step = null; } };
   const bad = (msg) => { if (step) { act('tool.failed', step.tool, 'failed', msg, step.id); step = null; } };
   const plan = { title: '', steps: [] }; let units = 0, totalUnits = 1, prevP = 0;
-  const pr = () => job.status === 'done' ? 1 : Math.max(prevP, Math.min(0.97, units / totalUnits));
+  let curU = 0; // research steps finished (done or failed) + a capped fraction of the running one; a retry never adds progress
+  const pr = () => { if (job.status === 'done') return 1; const N = plan.steps.length || 1; const fin = plan.steps.filter(x => x.s === 'done' || x.s === 'failed').length; const run = plan.steps.some(x => x.s === 'running') ? Math.min(0.9, curU / 3) : 0; return Math.max(prevP, Math.min(0.97, (fin + run) / N)); };
   const frame = (ph, extra) => { job.phase = ph; prevP = pr(); W({ research: Object.assign({ id: job.id, phase: ph, title: plan.title, steps: plan.steps.map(x => ({ t: x.t, s: x.s })), progress: Math.round(prevP * 1000) / 1000, sources: srcs.length, elapsed_s: Math.round((Date.now() - T0) / 1000), max_s: Math.round(C.maxMs / 1000) }, extra || {}) }); };
-  const unit = () => { units++; frame('progress'); };
+  const unit = () => { units++; curU = Math.min(3, curU + 1); frame('progress'); };
   const o = (max) => ({ max, deadline, gap: C.gap, cancelled: () => job.cancelled, onWait: w => prog('The AI service is busy, waiting ' + Math.ceil(w / 1000) + 's') });
   const left = () => deadline - Date.now();
   const host = r => { try { return D2.srcDom ? D2.srcDom(r) : new URL(r.url).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -113,7 +114,7 @@ async function run(job, W, deps) {
     chk(); job.status = 'running'; T0 = Date.now(); deadline = T0 + C.maxMs; frame('start', { how });
     // 2) research each sub-question separately
     const runSub = async (s, i, N, tag) => {
-      const lab = s.q.slice(0, 80); const st = plan.steps[s.si]; st.s = 'running'; start('dr-' + tag + (i + 1), 'Researching ' + (i + 1) + '/' + N + ': ' + lab); frame('research', { i: i + 1, n: N, subquestion: lab });
+      const lab = s.q.slice(0, 80); const st = plan.steps[s.si]; st.s = 'running'; curU = 0; start('dr-' + tag + (i + 1), 'Researching ' + (i + 1) + '/' + N + ': ' + lab); frame('research', { i: i + 1, n: N, subquestion: lab });
       try {
         const r = await research(s.q, s.queries, lab, C.readPer, true);
         if (r.fu && left() > 120000) { prog('Digging deeper: ' + r.fu); const r2 = await research(s.q + ' (follow-up: ' + r.fu + ')', [r.fu], lab, 2); done('Done ' + (i + 1) + '/' + N + ' (' + (r.n + r2.n) + ' sources)'); }
