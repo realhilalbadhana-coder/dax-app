@@ -27,3 +27,6 @@ test('search v2 merges open sources only when opted in with explicit env',async(
  const base={env:{SEARCH_V2:'1'},fetch:f,fallbacks:[async()=>[{kind:'web',title:'Legacy foo bar',url:'https://l.example.org/a',snippet:'foo bar',rank:1}]],read:false};
  const a=await W.search('foo bar library',base);assert.ok(!a.some(x=>x.via==='open'));
  const b=await W.search('foo bar library 2',Object.assign({},base,{env:{SEARCH_V2:'1',OPEN_SOURCES:'1'}}));assert.ok(b.some(x=>x.via==='open')&&b.some(x=>/l\.example\.org/.test(x.url)));assert.ok(W.last.open_sources>=2)});
+test('recent wording filters Crossref and sorts arXiv by date and limits crossref to the last 18 months',async()=>{O._reset();const log=[];await O.search('latest crispr sickle cell study',{academic:true},{fetch:fakeFetch(log)});
+ assert.ok(log.some(u=>/crossref/.test(u)&&/from-pub-date/.test(u)&&/until-pub-date/.test(u)&&!/sort=issued/.test(u)));assert.ok(log.some(u=>/arxiv/.test(u)&&/submittedDate/.test(u)));
+ O._reset();const l2=[];await O.search('crispr sickle cell study',{academic:true},{fetch:fakeFetch(l2)});assert.ok(!l2.some(u=>/crossref/.test(u)&&/from-pub-date/.test(u)))});
