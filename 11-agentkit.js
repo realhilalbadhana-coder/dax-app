@@ -702,7 +702,7 @@ async function handleChat(o) {
       if (gone) { ended = true; try { res.end(); } catch {} return true; }
       if (r.pendingWrite) { await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: 'card' }); return await propose(r.pendingWrite); }
       addSrc(r);
-      if (r.shots && r.shots.length) { try { for (const s of r.shots) shotsAcc.push(s); startSSE(); W('data: ' + JSON.stringify({ images: shotsAcc.slice(-8), layout: 'gallery' }) + '\n\n'); } catch {} }
+      if (r.shots && r.shots.length) { try { for (const s of r.shots) shotsAcc.push(s); startSSE(); W('data: ' + JSON.stringify({ images: shotsAcc.slice(-1), layout: 'hero' }) + '\n\n'); } catch {} }
       if (!r.blocked && tc.function.name !== 'request_tools') { ledger.push({ turn: turnNo, tool: tc.function.name }); await ledgerSave(); }
       await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: r.blocked ? 'blocked' : 'done' });
       loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: r.blocked ? cap(r.text) : untrusted(r.text, r.lim) });

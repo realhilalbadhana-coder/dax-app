@@ -577,3 +577,5 @@ a.cp.wk{outline:1px dashed var(--mut);outline-offset:-1px}
 .drstop{width:34px;height:34px;border-radius:50%;border:0;background:#111;cursor:pointer;display:flex;align-items:center;justify-content:center}.drstop i{width:11px;height:11px;background:#fff;border-radius:2px}
 
 .drh{display:flex;align-items:center;justify-content:space-between;gap:10px}.drh .drt{margin-bottom:6px}
+
+.rimgs.hero .ri:has(img[src*="/api/bshot/"]){aspect-ratio:auto}.rimgs.hero .ri img[src*="/api/bshot/"]{height:auto;object-fit:contain;background:#fff}
