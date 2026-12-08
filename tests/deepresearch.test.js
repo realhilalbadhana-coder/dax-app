@@ -112,8 +112,8 @@ test('images only from cited pages; ranking prefers on-topic non-wikipedia pages
     { title: 'X topic guide', url: 'https://good.example.com/x', snippet: 'x topic guide numbers', page: 'x topic numbers '.repeat(40), img: 'https://img.example.com/good.jpg' },
     { title: 'Elon news', url: 'https://news.example.com/elon', snippet: 'starlink launch', page: 'starlink '.repeat(40), img: 'https://img.example.com/elon.jpg' } ]; } });
   const DRm = require(process.env.SRC ? path.join(process.env.SRC, 'deepresearch.js') : path.join(__dirname, '..', '22-deepresearch.js'));
-  DRm.init({ imgFrame: (l) => { frameSrcs = l; return { images: l.filter(r => r.img).map(r => r.img) }; } });
-  const { ev } = await collect('Explain the x topic numbers');
+  DRm.init({ srcDom: r => new URL(r.url).hostname, imgFrame: (l) => { frameSrcs = l; return { images: l.filter(r => r.img).map(r => r.img) }; } });
+  const { ev, job } = await collect('Explain the x topic numbers');
   assert.ok(calls.length >= 3 * 3 || calls.length >= 3, 'three queries per step: ' + calls.length);
   const imgs = ev.find(e => e.images); assert.ok(!imgs || !imgs.images.includes('https://img.example.com/elon.jpg'), 'off-topic image must not appear');
 });

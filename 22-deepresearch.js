@@ -110,8 +110,9 @@ async function run(job, W, deps) {
     const rel = r => { if (!kw.length) return 1; const t = (String(r.title) + ' ' + String(r.snippet || '') + ' ' + String(r.page || '').slice(0, 1500)).toLowerCase(); return kw.filter(w => t.includes(w)).length / kw.length; };
     const wiki = r => /(^|\.)wikipedia\.org$/i.test(host(r) || '');
     const sc = r => (r.page ? 1.5 : (r.snippet ? 0.75 : 0)) + rel(r) * 3 - (wiki(r) ? 1.5 : 0);
-    const ranked = found.map(r => ({ r, s: sc(r), rl: rel(r) })).sort((a, b) => b.s - a.s); const okR = ranked.filter(x => x.rl >= 0.2); const hostSeen = new Set(); const pick = [];
-    for (const x of okR) { const h = host(x.r) || x.r.url; if (hostSeen.has(h)) continue; hostSeen.add(h); pick.push(x.r); if (pick.length >= readN) break; }
+    const ranked = found.map(r => ({ r, s: sc(r), rl: rel(r) })).sort((a, b) => b.s - a.s); let okR = ranked.filter(x => x.rl >= 0.1); const nOk = okR.length; const fb = okR.length < 2; if (fb) okR = ranked.filter(x => x.rl > 0).slice(0, 2); const hostN = new Map(); const pick = [];
+    for (const x of okR) { const h = host(x.r) || x.r.url; if ((hostN.get(h) || 0) >= 2) continue; hostN.set(h, (hostN.get(h) || 0) + 1); pick.push(x.r); if (pick.length >= readN) break; }
+    (job.dbg = job.dbg || []).push({ q: String(label).slice(0, 50), found: found.length, onTopic: nOk, fallback: fb, picked: pick.length });
     const need = pick.filter(r => !r.page);
     if (need.length && D2.readPages && left() > 20000) { try { chk(); prog('Reading ' + need.map(host).filter(Boolean).slice(0, 2).join(', ')); await D2.readPages(need, () => {}, () => job.cancelled); } catch { /* snippets only */ } }
     tick();
@@ -217,7 +218,7 @@ async function route(req, res, ctx) {
   if (m[2] === '/cancel' && req.method === 'POST') { job.cancelled = true; if (job.startNow) job.startNow('cancel'); return json(res, 200, { ok: true }); }
   if (m[2] === '/start' && req.method === 'POST') { if (job.status === 'awaiting' && job.startNow) { job.startNow('user'); return json(res, 200, { ok: true, started: true }); } return json(res, 200, { ok: true, started: false, status: job.status }); }
   if (m[2] === '/stream' && req.method === 'GET') { const from = Math.max(0, +(new URL(req.url, 'http://x').searchParams.get('from')) || 0); return attach(res, job, from); }
-  if (req.method === 'GET' && !m[2]) return json(res, 200, { id: job.id, status: job.status, phase: job.phase, elapsed_s: Math.round(((job.ended || Date.now()) - job.created) / 1000), events: job.events.length, text: act0(job) ? undefined : job.text, sources: act0(job) ? undefined : job.sources });
+  if (req.method === 'GET' && !m[2]) return json(res, 200, { dbg: job.dbg, id: job.id, status: job.status, phase: job.phase, elapsed_s: Math.round(((job.ended || Date.now()) - job.created) / 1000), events: job.events.length, text: act0(job) ? undefined : job.text, sources: act0(job) ? undefined : job.sources });
   return json(res, 405, { error: 'method not allowed' });
 }
 module.exports = { init, route, run, create, ask, enabled, cfg, _jobs: jobs, _emitter: emitter };
