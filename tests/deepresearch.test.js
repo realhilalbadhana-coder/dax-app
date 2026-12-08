@@ -115,6 +115,18 @@ test('backup is tried before giving up when a 429 wait would pass the deadline',
   assert.ok(orCalls >= 1, 'backup tried before giving up: ' + orCalls);
 });
 
+test('backup: a model that 429s rests, and the report has reserved slots', async () => {
+  const hits = {}; const f = async (url, init) => { if (/openrouter/.test(url)) { const b = JSON.parse(init.body); hits[b.model] = (hits[b.model] || 0) + 1; if (/gemma/.test(b.model)) return { ok: false, status: 429, headers: { get: () => null } }; return { ok: true, json: async () => ({ choices: [{ message: { content: /plan web/.test(b.messages[0].content) ? '{"title":"T","subquestions":[{"step":"a","q":"Q1","queries":["q1"]},{"step":"b","q":"Q2","queries":["q2"]}]}' : 'Backup note [1].' } }] }) }; } return { ok: false, status: 429, headers: { get: () => '60' } }; };
+  const search = async q => [{ title: 'T' + q, url: 'https://a.example.com/' + q.length + Math.random(), snippet: 'explain deeply s', page: 'p'.repeat(300) }];
+  process.env.DR_OPENROUTER = '1';
+  DR.init({ groq: null, readPages: async () => {}, KEYS: { groq: 'g', openrouter: 'o' }, fetch: f, search, models: () => ['m1'], metaSrc: l => l.map((r, i) => ({ t: r.title, u: r.url, n: i + 1 })), imgFrame: null, buildCitations: null });
+  process.env.DR_CALL_GAP_MS = '1';
+  await collect('Explain D deeply');
+  const g = Object.keys(hits).filter(k => /gemma/.test(k)).reduce((a, k) => a + hits[k], 0);
+  assert.ok(g <= 1, 'gemma tried once, then rested: ' + g);
+  assert.ok(Object.keys(hits).some(k => /nemotron/.test(k)), 'second model used');
+});
+
 test('images only from cited pages; ranking prefers on-topic non-wikipedia pages, one per site', async () => {
   let frameSrcs = null; const calls = [];
   mk({ search: async q => { calls.push(q); return [
