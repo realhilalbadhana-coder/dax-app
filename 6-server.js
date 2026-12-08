@@ -301,6 +301,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
     });
   }
   if (req.url.startsWith('/api/app/') || req.url.startsWith('/api/crash') || req.url.startsWith('/api/image') || req.url.startsWith('/api/tts')) { EX.init(rc); let _iu = null; try { _iu = await AU.sessUid(AU.tokenOf(req)); } catch { } if (await EX.handle(req, res, LIM.ip(req), _iu)) return; }
+  if (req.url.startsWith('/api/_trial/')) { try { const TP = require('./trialproxy'); if (TP.handle(req, res, { key: KEYS.groq })) return; } catch {} } // temporary trial endpoint (25-trialproxy.js), 404 after expiry
   if (DR && req.url.split('?')[0].startsWith('/api/research')) { const sidR = GH.getSid(req, res); return DR.route(req, res, { owner: String(await ident(sidR)), ip: LIM.ip(req) }); }
   if (req.method === 'POST' && req.url.split('?')[0] === '/api/chat/title') return titleRoute(req, res);
   if (req.method === 'POST' && req.url === '/api/chat/attach') { const sidA = GH.getSid(req, res); return ATT.route(req, res, await ident(sidA), LIM.ip(req)); }
