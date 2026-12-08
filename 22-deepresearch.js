@@ -26,6 +26,21 @@ async function groqCall(id, messages, max) {
   if (!t) { const e = new Error('empty'); e.status = 502; throw e; }
   return t;
 }
+// Backup provider: OpenRouter free models (key already on the server for DAX Ultra). Used ONLY when every Groq model is rate limited; flag DR_OPENROUTER=0 turns it off.
+const OR_MODELS = ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3-ultra-550b-a55b:free']; let orDay = { d: '', n: 0 };
+const orOn = () => process.env.DR_OPENROUTER !== '0' && !!(D.KEYS && D.KEYS.openrouter);
+const orBudget = () => { const d = new Date().toISOString().slice(0, 10); if (orDay.d !== d) orDay = { d, n: 0 }; return orDay.n < num('DR_OR_PER_DAY', 25); };
+async function orCall(id, messages, max) {
+  const r = await (D.fetch || fetch)('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + D.KEYS.openrouter, 'http-referer': 'https://dax-hilal.onrender.com', 'x-title': 'DAX Deep Research' }, signal: AbortSignal.timeout(60000), body: JSON.stringify({ model: id, messages, temperature: 0.3, max_tokens: Math.min(4000, max * 2) }) });
+  if (!r.ok) { const e = new Error('openrouter ' + r.status); e.status = r.status; throw e; }
+  const j = await r.json(); const m = j.choices && j.choices[0] && j.choices[0].message; const t = strip(m && m.content);
+  if (!t) { const e = new Error('empty'); e.status = 502; throw e; } return t;
+}
+async function orAsk(messages, o) {
+  if (!orOn() || !orBudget() || (o.orUsed && o.orUsed.n >= num('DR_OR_PER_RUN', 10))) return null;
+  for (const id of OR_MODELS) { if (o.cancelled()) throw new Error('cancelled'); try { orDay.n++; if (o.orUsed) o.orUsed.n++; const t = await orCall(id, messages, o.max); if (o.onBackup) o.onBackup(); return t; } catch (e) { if (e.message === 'cancelled') throw e; } }
+  return null;
+}
 let lastCall = 0, rot = 0;
 async function ask(messages, o) {
   let models = (D.models ? D.models() : []).slice(0, 3); if (models.length > 1 && o.max < 1500) { const k = (rot++) % models.length; models = models.slice(k).concat(models.slice(0, k)); } /* spread the small calls over the free models so one bucket is not drained */ const call = D.groq || groqCall; let lastErr = new Error('no model');
@@ -48,6 +63,7 @@ async function ask(messages, o) {
       }
     }
     if (!(lastErr && lastErr.status === 429) || Date.now() + 22000 > o.deadline) break;
+    { const t = await orAsk(messages, o); if (t) return t; }
     if (o.onWait) o.onWait(20000); await sleep(20000); // every free model is limited: wait once, then go round again
   }
   throw lastErr;
@@ -70,7 +86,7 @@ async function run(job, W, deps) {
   const pr = () => { if (job.status === 'done') return 1; const N = plan.steps.length || 1; const fin = plan.steps.filter(x => x.s === 'done' || x.s === 'failed').length; const run = plan.steps.some(x => x.s === 'running') ? Math.min(0.9, curU / 3) : 0; return Math.max(prevP, Math.min(0.97, (fin + run) / N)); };
   const frame = (ph, extra) => { job.phase = ph; prevP = pr(); W({ research: Object.assign({ id: job.id, phase: ph, title: plan.title, steps: plan.steps.map(x => ({ t: x.t, s: x.s })), progress: Math.round(prevP * 1000) / 1000, sources: srcs.length, elapsed_s: Math.round((Date.now() - T0) / 1000), max_s: Math.round(C.maxMs / 1000) }, extra || {}) }); };
   const unit = () => { units++; curU = Math.min(3, curU + 1); frame('progress'); };
-  const o = (max) => ({ max, deadline, gap: C.gap, cancelled: () => job.cancelled, onWait: w => prog('The AI service is busy, waiting ' + Math.ceil(w / 1000) + 's') });
+  const orUsed = { n: 0 }; const o = (max) => ({ orUsed, onBackup: () => prog('Groq is busy, used the free backup model'), max, deadline, gap: C.gap, cancelled: () => job.cancelled, onWait: w => prog('The AI service is busy, waiting ' + Math.ceil(w / 1000) + 's') });
   const left = () => deadline - Date.now();
   const host = r => { try { return D2.srcDom ? D2.srcDom(r) : new URL(r.url).hostname.replace(/^www\./, ''); } catch { return ''; } };
   const chk = () => { if (job.cancelled) throw new Error('cancelled'); };
