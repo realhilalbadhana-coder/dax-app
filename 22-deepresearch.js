@@ -90,7 +90,8 @@ const siteQueries = (text, base) => { const t = String(text || ''); const lists 
 const DIRECT_MAP = [
   [/\b(car|cars|ev|evs|electric vehicle|suv|sedan|hatchback)\b/i, ['https://www.cardekho.com/electric-cars', 'https://www.carwale.com/electric-cars/']],
   [/\b(subsid(y|ies)|incentive|scheme|fame|pm.?e.?drive|government|govt)\b/i, ['https://pmedrive.heavyindustries.gov.in/', 'https://www.evreporter.com/']],
-  [/\b(phone|phones|smartphone|mobile)\b/i, ['https://www.91mobiles.com/', 'https://www.gadgets360.com/mobiles']]
+  [/\b(phone|phones|smartphone|mobile)\b/i, ['https://www.91mobiles.com/', 'https://www.gadgets360.com/mobiles']],
+  [/\b(running costs?|cost per km|per km|electricity|fuel sav\w*|savings|total cost of ownership|tco|ownership)\b/i, ['https://www.evselect.in/ev-calculators/ev-vs-petrol-cost-calculator']]
 ];
 const directPages = text => { const t = String(text || ''); const lists = DIRECT_MAP.filter(([re]) => re.test(t)).map(x => x[1]); const out = []; for (let k = 0; k < 2; k++) for (const l of lists) if (l[k] && !out.includes(l[k])) out.push(l[k]); return out.slice(0, 3); };
 // keep an image only when it looks specific to the question: not a logo/icon/abstract/stock graphic, and the page title or image text shares at least 2 distinct question keywords (1 when the question has only 1)
@@ -140,10 +141,11 @@ async function run(job, W, deps) {
         chk(); if (left() < 40000) break; prog('Searching: ' + q); let res = []; try { res = await D2.search(q); } catch { res = []; } dbgE.siteQ++; dbgE.siteRes += (res || []).length;
         for (const r of res || []) { if (!r || !r.url || !r.title) continue; if (D2.readable && !D2.readable(r)) continue; if (seen.has(r.url) || found.some(x => x.url === r.url)) continue; found.push(r); dbgE.siteNew++; }
       }
-      for (const u of directPages(Q + ' ' + sq)) { if (seen.has(u) || found.some(x => x.url === u)) continue; let t = ''; try { t = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; } direct.push({ title: t, url: u, snippet: '' }); }
+      for (const u of directPages(Q + ' ' + sq)) { if (seen.has(u) || found.some(x => x.url === u)) continue; let t = ''; try { t = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; } direct.push({ title: t, url: u, snippet: '', cap: 5000 }); }
     }
     // policy/incentive sub-questions always get the official pages, even when ordinary search is not thin (a dictionary page must not stand in for the scheme)
-    if (!direct.length && /\b(subsid(y|ies)|incentive|scheme|fame|pm.?e.?drive|tax benefit|gst)\b/i.test(sq) && /\b(india|indian|gov|fame|pm.?e.?drive|rupee|lakh)\b/i.test(Q + ' ' + sq)) for (const u of DIRECT_MAP[1][1]) { if (seen.has(u) || found.some(x => x.url === u)) continue; let t = ''; try { t = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; } direct.push({ title: t, url: u, snippet: '' }); }
+    if (!direct.length && /\b(subsid(y|ies)|incentive|scheme|fame|pm.?e.?drive|tax benefit|gst)\b/i.test(sq) && /\b(india|indian|gov|fame|pm.?e.?drive|rupee|lakh)\b/i.test(Q + ' ' + sq)) for (const u of DIRECT_MAP[1][1]) { if (seen.has(u) || found.some(x => x.url === u)) continue; let t = ''; try { t = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; } direct.push({ title: t, url: u, snippet: '', cap: 5000 }); }
+    if (!direct.length && /\b(running costs?|cost per km|per km|fuel sav\w*|savings|total cost of ownership|tco|electricity)\b/i.test(sq) && /\b(ev|evs|electric (car|cars|vehicle|vehicles))\b/i.test(Q + ' ' + sq) && /\b(india|indian|rupee|lakh)\b/i.test(Q + ' ' + sq)) { const u = 'https://www.evselect.in/ev-calculators/ev-vs-petrol-cost-calculator'; if (!seen.has(u) && !found.some(x => x.url === u)) direct.push({ title: 'evselect.in', url: u, snippet: '', cap: 5000 }); }
     const wiki = r => /(^|\.)wikipedia\.org$/i.test(host(r) || '');
     const sc = r => (r.page ? 1.5 : (r.snippet ? 0.75 : 0)) + rel(r) * 3 - (wiki(r) ? 1.5 : 0);
     const ranked = found.map(r => ({ r, s: sc(r), rl: rel(r) })).sort((a, b) => b.s - a.s); let okR = ranked.filter(x => x.rl >= 0.1); const nOk = okR.length; const fb = okR.length < 2; if (fb) okR = ranked.filter(x => x.rl > 0).slice(0, 2); const hostN = new Map(); const pick = [];
@@ -155,7 +157,7 @@ async function run(job, W, deps) {
     tick();
     dbgRow.direct = direct.slice(0, 2).map(d => ({ h: host(d), ok: !!d.page, n: d.page ? d.page.length : 0 }));
     const use = pick.filter(r => r.page || r.snippet); if (!use.length) return { fu: '', n: 0 };
-    const block = use.map(r => { srcs.push(r); seen.set(r.url, srcs.length); const n = srcs.length; const ex = String(r.page || r.snippet || '').replace(/\s+/g, ' ').slice(0, 2800); return '[' + n + '] ' + String(r.title).slice(0, 120) + ' (' + host(r) + (r.date ? ', ' + r.date : '') + (r.page ? '' : ', snippet only') + ')\n' + ex; }).join('\n\n');
+    const block = use.map(r => { srcs.push(r); seen.set(r.url, srcs.length); const n = srcs.length; const ex = String(r.page || r.snippet || '').replace(/\s+/g, ' ').slice(0, r.cap || 2800); return '[' + n + '] ' + String(r.title).slice(0, 120) + ' (' + host(r) + (r.date ? ', ' + r.date : '') + (r.page ? '' : ', snippet only') + ')\n' + ex; }).join('\n\n');
     chk(); prog('Writing notes: ' + label);
     const t = await ask([{ role: 'system', content: 'You are a careful research assistant. Use ONLY the numbered sources. Write concise notes (max 170 words) that answer the sub-question: facts, numbers, dates, names, each claim followed by its source number like [3]. Say where sources disagree. Say plainly what the sources do not answer. Never invent anything. End with one last line: FOLLOWUP: <one new web search query for the biggest remaining gap> or FOLLOWUP: NONE.' }, { role: 'user', content: 'Today: ' + today + '\nMain question: ' + Q + '\nSub-question: ' + sq + '\n\nSources:\n' + block }], o(520));
     const m = /^\s*FOLLOWUP:\s*(.*)$/im.exec(t); const fu = m && !/^none\b/i.test(m[1].trim()) ? cleanQ(m[1]) : ''; const body = t.replace(/^\s*FOLLOWUP:.*$/im, '').trim();
