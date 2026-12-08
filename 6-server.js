@@ -318,6 +318,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
       out.gnv = global.__gnv.res; }
     if (WS2 && WS2.gnState) out.gn_state = WS2.gnState();
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(out)); } // numbers and states only, no secrets
+  if (req.method === 'POST' && req.url.startsWith('/api/phonebrowser/')) { let PBm = null; try { PBm = require('./phonebrowser'); } catch {} if (PBm && await PBm.route(req, res, async (rq, rs) => { try { const u = await ident(await effSid(rq, rs)); return u && !/^sid:/.test(String(u)) ? u : ''; } catch { return ''; } })) return; }
   if (req.method === 'GET' && /^\/api\/bshot\/[0-9a-f]{32}\.jpg$/.test(req.url.split('?')[0])) { // browser-session screenshots: unguessable id, 30 min, never cached
     let b = null; try { b = require('./browsersession').shot(req.url.split('?')[0].slice(11, 43)); } catch {}
     if (!b) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('gone'); }
