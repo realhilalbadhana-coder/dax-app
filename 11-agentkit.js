@@ -165,6 +165,7 @@ async function browsePage(url, F) {
   if (r.status === 401 || r.status === 403) return { ok: false, msg: 'The browser service refused the request (access not set up). Tell the user plainly; do not retry.' };
   if (!r.ok) return { ok: false, msg: 'The browser service is not answering (HTTP ' + r.status + '). Tell the user plainly; do not retry.' };
   let j; try { j = await r.json(); } catch { return { ok: false, msg: 'The browser service sent an unreadable answer.' }; }
+  if (j && /^chrome-error:/i.test(String(j.url || ''))) return { ok: false, msg: 'The browser could not open that page (it was blocked or failed to load). Tell the user plainly; do not retry.' };
   if (!j || !j.ok || !j.text) return { ok: false, msg: 'The browser could not read that page' + (j && j.error ? ' (' + String(j.error).replace(/\s+/g, ' ').slice(0, 120) + ')' : '') + '.' };
   return { ok: true, url: String(j.url || u), title: String(j.title || '').slice(0, 160), text: String(j.text).replace(/\s+/g, ' ').trim().slice(0, 4000) };
 }
