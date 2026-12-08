@@ -105,6 +105,16 @@ test('backup provider is used only when every Groq model is rate limited', async
   const { job, ev } = await collect('Explain B deeply'); assert.equal(job.status, 'done'); assert.ok(orCalls >= 2, 'backup used ' + orCalls); assert.ok(ev.some(e => e.activity && /free backup model/.test(e.activity.message)));
 });
 
+test('backup is tried before giving up when a 429 wait would pass the deadline', async () => {
+  let orCalls = 0; const f = async (url, init) => { if (/openrouter/.test(url)) { orCalls++; const b = JSON.parse(init.body); return { ok: true, json: async () => ({ choices: [{ message: { content: /plan web/.test(b.messages[0].content) ? '{"title":"T","subquestions":[{"step":"a","q":"Q1","queries":["q1"]}]}' : 'Backup note [1].' } }] }) }; } return { ok: false, status: 429, headers: { get: () => '5' } }; };
+  const search = async q => [{ title: 'T', url: 'https://a.example.com/p', snippet: 'explain deeply s', page: 'p'.repeat(300) }];
+  process.env.DR_OPENROUTER = '1'; const old = process.env.DR_MAX_MS; process.env.DR_MAX_MS = '1';
+  DR.init({ groq: null, readPages: async () => {}, KEYS: { groq: 'g', openrouter: 'o' }, fetch: f, search, models: () => ['m1'], metaSrc: l => l.map((r, i) => ({ t: r.title, u: r.url, n: i + 1 })), imgFrame: null, buildCitations: null });
+  process.env.DR_CALL_GAP_MS = '1';
+  try { await collect('Explain C deeply'); } finally { if (old === undefined) delete process.env.DR_MAX_MS; else process.env.DR_MAX_MS = old; }
+  assert.ok(orCalls >= 1, 'backup tried before giving up: ' + orCalls);
+});
+
 test('images only from cited pages; ranking prefers on-topic non-wikipedia pages, one per site', async () => {
   let frameSrcs = null; const calls = [];
   mk({ search: async q => { calls.push(q); return [
