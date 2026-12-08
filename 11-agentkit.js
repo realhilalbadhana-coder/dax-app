@@ -429,7 +429,7 @@ async function handleChat(o) {
   };
   const offered = new Set(['web_search', 'create_file', 'remember', 'reminder']);
   if (handlers.has('browse_page')) offered.add('browse_page');
-  if (BS) { for (const t of BS.TOOLS) if (handlers.has(t.function.name)) offered.add(t.function.name); try { BS.setUser(sid, lu.content); } catch {} }
+  if (BS) { for (const t of BS.TOOLS) if (handlers.has(t.function.name)) offered.add(t.function.name); try { BS.setUser(sid, lu.content); BS.setUid(sid, uid); } catch {} }
   for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
   const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL, REMEMBER_TOOL, REMINDER_TOOL];
   let memOffU = false; try { memOffU = await D.memOff(uid); } catch {}
