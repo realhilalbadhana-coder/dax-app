@@ -140,6 +140,15 @@ test('image filter: keeps specific images, drops logos and generic graphics', as
   assert.ok(!got.includes('https://img.example.com/site-logo.png'), 'logo dropped'); assert.ok(!got.includes('https://img.example.com/photo-3.jpg'), 'image from a page whose title lacks the keywords dropped');
 });
 
+test('thin results trigger targeted site searches; plenty of results do not', async () => {
+  const qs = []; mk({ search: async q => { qs.push(q); return []; } });
+  const DRm = require(process.env.SRC ? path.join(process.env.SRC, 'deepresearch.js') : path.join(__dirname, '..', '22-deepresearch.js'));
+  DRm.init({ srcDom: r => new URL(r.url).hostname });
+  await collect('Is an electric car worth it in India: prices and subsidy');
+  assert.ok(qs.some(q => /^site:cardekho\.com /.test(q)), 'car site query added: ' + qs.slice(0, 6).join(' | '));
+  assert.ok(qs.some(q => /^site:(pib\.gov\.in|gov\.in) /.test(q)), 'government site query added');
+});
+
 test('images only from cited pages; ranking prefers on-topic non-wikipedia pages, one per site', async () => {
   let frameSrcs = null; const calls = [];
   mk({ search: async q => { calls.push(q); return [
