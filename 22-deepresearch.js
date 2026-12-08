@@ -98,13 +98,20 @@ async function run(job, W, deps) {
   }
   async function research0(sq, queries, label, readN, tick) {
     const found = [];
-    for (const q of queries.slice(0, 2)) {
+    const qs = queries.slice(0, 2); { const own = cleanQ(sq); if (own && !qs.some(x => x.toLowerCase() === own.toLowerCase())) qs.push(own); } // a third query: the sub-question itself
+    for (const q of qs) {
       chk(); if (left() < 25000) break; prog('Searching: ' + q);
       let res = []; try { res = await D2.search(q); } catch { res = []; }
       for (const r of res || []) { if (!r || !r.url || !r.title) continue; if (D2.readable && !D2.readable(r)) continue; if (seen.has(r.url) || found.some(x => x.url === r.url)) continue; found.push(r); }
     }
     tick();
-    const pick = found.sort((a, b) => (b.page ? 2 : (b.snippet ? 1 : 0)) - (a.page ? 2 : (a.snippet ? 1 : 0))).slice(0, readN);
+    // rank: on-topic first (keyword overlap with the sub-question and the main question), non-Wikipedia preferred, one page per site
+    const kw = [...new Set((sq + ' ' + Q).toLowerCase().match(/[a-z0-9\u0900-\u097f]{4,}/g) || [])].filter(w => !/^(what|which|that|this|with|from|your|their|about|between|compare|current|latest|recent|facts|main|differences|should)$/.test(w));
+    const rel = r => { if (!kw.length) return 1; const t = (String(r.title) + ' ' + String(r.snippet || '') + ' ' + String(r.page || '').slice(0, 1500)).toLowerCase(); return kw.filter(w => t.includes(w)).length / kw.length; };
+    const wiki = r => /(^|\.)wikipedia\.org$/i.test(host(r) || '');
+    const sc = r => (r.page ? 1.5 : (r.snippet ? 0.75 : 0)) + rel(r) * 3 - (wiki(r) ? 1.5 : 0);
+    const ranked = found.map(r => ({ r, s: sc(r), rl: rel(r) })).sort((a, b) => b.s - a.s); const okR = ranked.filter(x => x.rl >= 0.2); const hostSeen = new Set(); const pick = [];
+    for (const x of okR) { const h = host(x.r) || x.r.url; if (hostSeen.has(h)) continue; hostSeen.add(h); pick.push(x.r); if (pick.length >= readN) break; }
     const need = pick.filter(r => !r.page);
     if (need.length && D2.readPages && left() > 20000) { try { chk(); prog('Reading ' + need.map(host).filter(Boolean).slice(0, 2).join(', ')); await D2.readPages(need, () => {}, () => job.cancelled); } catch { /* snippets only */ } }
     tick();
@@ -158,7 +165,7 @@ async function run(job, W, deps) {
       catch (e) { if (e.message === 'cancelled') throw e; ok = false; bad('Report writer unavailable'); text = 'The report writer was unavailable (' + String(e.message || e).slice(0, 80) + '), so these are the raw research notes with their sources:\n\n' + notes.map(n => '## ' + n.sq + '\n' + n.text).join('\n\n'); }
     }
     // 5) frames: sources, images, text, citations
-    if (srcs.length) { W({ sources: D2.metaSrc ? D2.metaSrc(srcs) : srcs.map(r => ({ t: r.title, u: r.url })), searched: true }); try { const f = D2.imgFrame && D2.imgFrame(srcs, Q); if (f) W(f); } catch { /* images are optional */ } }
+    if (srcs.length) { W({ sources: D2.metaSrc ? D2.metaSrc(srcs) : srcs.map(r => ({ t: r.title, u: r.url })), searched: true }); try { const cited = new Set((String(text).match(/\[(\d{1,3})\]/g) || []).map(x => +x.slice(1, -1))); const f = D2.imgFrame && cited.size ? D2.imgFrame(srcs.map((r, i) => cited.has(i + 1) ? r : Object.assign({}, r, { img: '' })), Q) : null; /* images only from pages the report cites */ if (f) W(f); } catch { /* images are optional */ } }
     job.text = text; for (let i = 0; i < text.length; i += 400) W({ choices: [{ delta: { content: text.slice(i, i + 400) } }] });
     try { const c = srcs.length && D2.buildCitations ? D2.buildCitations(text, srcs) : null; if (c) W({ citations: c }); } catch { /* optional */ }
     job.sources = D2.metaSrc ? D2.metaSrc(srcs) : []; job.status = ok ? 'done' : 'failed'; act(ok ? 'task.completed' : 'task.failed', null, ok ? 'done' : 'failed', ok ? 'Research complete' : 'Research incomplete', null);
