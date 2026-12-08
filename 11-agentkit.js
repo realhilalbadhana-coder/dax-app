@@ -640,8 +640,12 @@ async function handleChat(o) {
         emit('done', 'create_file', 'File ready: ' + fg.name);
         ledger.push({ turn: turnNo, tool: 'create_file' }); await ledgerSave();
         await audit(uid, { t: Date.now(), kind: 'tool', action: 'create_file', ok: 'done', fmt: fg.meta.format, bytes: fg.buf.length });
+        let driveNote = ''; try { const dv = CN.internal.driveSave ? await CN.internal.driveSave(sid, fg) : { skipped: 'off' };
+          if (dv.ok) { driveNote = ' Also saved to the user\'s own Google Drive, folder "DAX Files" (private to them): ' + dv.link; emit('done', 'create_file', 'Saved to Google Drive: ' + fg.name); await audit(uid, { t: Date.now(), kind: 'tool', action: 'drive_save', ok: 'done', bytes: fg.buf.length }); }
+          else if (dv.skipped === 'scope' || dv.skipped === 'expired') driveNote = ' It was NOT saved to Google Drive: the user must reconnect Google Drive in Connections to allow saving files (new permission). Say so plainly.';
+          else if (dv.skipped === 'error') { driveNote = ' Saving to Google Drive failed this time (temporary). Say so plainly; the download link still works.'; await audit(uid, { t: Date.now(), kind: 'tool', action: 'drive_save', ok: 'error', st: String(dv.status || '') }); } } catch { driveNote = ''; }
         const bits = []; if (fg.meta.rows) bits.push(fg.meta.rows + ' rows' + (fg.meta.sheets > 1 ? ' in ' + fg.meta.sheets + ' sheets' : '')); if (fg.meta.slides) bits.push(fg.meta.slides + ' slides'); if (fg.meta.paragraphs) bits.push(fg.meta.paragraphs + ' paragraphs');
-        loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Created ' + fg.name + ' (' + fg.buf.length + ' bytes' + (bits.length ? ', ' + bits.join(', ') : '') + '). Download link (valid 15 minutes, this user only): /api/chat/file/' + fid + '/' + encodeURIComponent(fg.name) + (fg.meta.note ? ' NOTE: ' + fg.meta.note : '') + '. Give the user this exact link.' });
+        loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Created ' + fg.name + ' (' + fg.buf.length + ' bytes' + (bits.length ? ', ' + bits.join(', ') : '') + '). Download link (valid 15 minutes, this user only): /api/chat/file/' + fid + '/' + encodeURIComponent(fg.name) + (fg.meta.note ? ' NOTE: ' + fg.meta.note : '') + '. Give the user this exact link.' + driveNote });
         continue;
       }
       if (tc.function.name === 'remember') { // Phase 7: explicit long-term memory save; local store, no external write, so no gateway
