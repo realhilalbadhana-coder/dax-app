@@ -329,12 +329,6 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
     let b = null; try { b = require('./browsersession').shot(req.url.split('?')[0].slice(11, 43)); } catch {}
     if (!b) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('gone'); }
     res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' }); return res.end(b); }
-  if (req.method === 'GET' && req.url.split('?')[0] === '/api/health/bdiag') { // TEMPORARY no-LLM diagnostic: one GET and one POST to the browser service, raw status only. No secrets returned.
-    const out = { at: new Date().toISOString(), base_host: '', calls: [] }; const base = String(process.env.BROWSER_URL || '').replace(/\/+$/, ''); try { out.base_host = new URL(base).host; } catch {}
-    const one = async (label, method, path, body) => { const t0 = Date.now(); try { const r = await fetch(base + path, { method, headers: { authorization: 'Bearer ' + (process.env.BROWSER_TOKEN || ''), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(40000) }); const bt = await r.text(); out.calls.push({ label, status: r.status, ms: Date.now() - t0, ctype: r.headers.get('content-type'), server: r.headers.get('server'), via: r.headers.get('via'), body: bt.replace(/[a-f0-9]{12,}/g, '<hex>').slice(0, 160) }); return bt; } catch (e) { out.calls.push({ label, error: String(e && e.message || e).slice(0, 120), ms: Date.now() - t0 }); return ''; } };
-    await one('GET /health', 'GET', '/health'); const ob = await one('POST /session/open', 'POST', '/session/open', { url: 'https://example.com' });
-    try { const id = JSON.parse(ob).id || JSON.parse(ob).session_id || JSON.parse(ob).bid; if (id) await one('DELETE session', 'DELETE', '/session/' + id); } catch {}
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(out)); }
   if (req.method === 'GET' && (req.url === '/api/health' || req.url.startsWith('/api/health?'))) { // Phase 10: uptime probe. No auth, no secrets, Redis ping cached 30s so polling cannot burn the free command quota
     if (!global.__hl || Date.now() - global.__hl.t > 30000) { let st = 'unset'; if (RU && RT) { try { await rc(['PING']); st = 'up'; } catch { st = 'down'; } } global.__hl = { t: Date.now(), redis: st }; }
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
