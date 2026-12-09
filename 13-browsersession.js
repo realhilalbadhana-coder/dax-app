@@ -133,7 +133,7 @@ async function run(name, args, ctx) {
     if (!phone && via === 'auto' && !pOn && /\.in$/.test(h.host)) note = '\nNOTE: this is a .in site and the phone browser is offline, so the cloud browser is used. Many .in sites block it; if it times out, ask the user to open the DAX app so the phone can open it.';
     E('start', name, (phone ? 'Opening on your phone: ' : 'Opening ') + h.host);
     const c = await call('POST', '/session/open', { url: h.url }, F, RT);
-    if (!c.ok) { E('fail', name, 'Browser unavailable'); return { text: c.msg }; }
+    if (!c.ok) { E('fail', name, String(c.msg || 'Browser unavailable').replace(/ Tell the user plainly.*$/, '').slice(0, 90)); return { text: c.msg + ' Do not state anything about the page from memory; say the browser could not open it.' }; }
     const j = c.j; if (!j || !j.ok || !j.session) { E('fail', name, 'Could not open page'); return { text: 'The browser could not open that page' + (j && j.error ? ' (' + String(j.error).replace(/\s+/g, ' ').slice(0, 220) + ')' : '') + '. Tell the user plainly.' }; }
     const st = { bid: String(j.session), host: String(j.host || h.host).toLowerCase(), url: String(j.url || h.url), why: why.slice(0, 200), at: now, pending: null, phone, uid, els: j.elements || [], shot: j.screenshot_jpeg_b64 || null, lastJ: j }; ST.set(sid, st);
     E('done', name, 'Opened ' + st.host);
