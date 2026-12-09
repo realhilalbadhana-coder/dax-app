@@ -1,0 +1,6573 @@
+{
+ "schemaVersion": "dax-lecture/1",
+ "scriptId": "phy11-ch01-lecture1",
+ "rootScriptId": "phy11-ch01-lecture1",
+ "revision": 1,
+ "status": "DRAFT",
+ "label": "Units and Measurements - L1: Units kya hain, SI system",
+ "accessTier": "free",
+ "metadata": {
+  "subject": "Physics",
+  "classLevel": "Class 11",
+  "board": "JKBOSE/NCERT",
+  "chapter": "Units and Measurements",
+  "ncertSection": "keph101 1.1-1.2",
+  "voice": "gemini-achird",
+  "fontFamily": "Kalam",
+  "language": "Hinglish",
+  "script": "roman",
+  "tone": "friendly-bhai"
+ },
+ "slides": [
+  {
+   "id": "sl1",
+   "label": "Kya hai ek unit",
+   "background": "#f6efe3",
+   "elements": [
+    {
+     "id": "title",
+     "type": "text",
+     "content": "Units and Measurements",
+     "hidden": true,
+     "style": {
+      "fontSize": 58,
+      "color": "#2b2320",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 90,
+      "w": 900,
+      "h": 90
+     }
+    },
+    {
+     "id": "t-unit",
+     "type": "text",
+     "content": "Unit = napne ka reference standard",
+     "hidden": true,
+     "style": {
+      "fontSize": 42,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 210,
+      "w": 900,
+      "h": 70
+     }
+    },
+    {
+     "id": "t-formula",
+     "type": "text",
+     "content": "measurement = <b>number</b> + <b>unit</b>",
+     "hidden": true,
+     "style": {
+      "fontSize": 44,
+      "color": "#b3402a"
+     },
+     "position": {
+      "x": 90,
+      "y": 300,
+      "w": 900,
+      "h": 70
+     }
+    },
+    {
+     "id": "mcq1",
+     "type": "mcq",
+     "hidden": true,
+     "position": {
+      "x": 90,
+      "y": 380,
+      "w": 900,
+      "h": 210
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl2",
+   "label": "Base vs derived units",
+   "background": "#eef4ec",
+   "elements": [
+    {
+     "id": "t-base",
+     "type": "text",
+     "content": "Saari quantities connected hain",
+     "hidden": true,
+     "style": {
+      "fontSize": 40,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 80,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "t-base2",
+     "type": "text",
+     "content": "<b>base</b> units se bante hain <b>derived</b> units",
+     "hidden": true,
+     "style": {
+      "fontSize": 40,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 150,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "fig-speed",
+     "type": "embed",
+     "src": "figs/fig-speed.html",
+     "hidden": true,
+     "position": {
+      "x": 240,
+      "y": 170,
+      "w": 600,
+      "h": 343
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl3",
+   "label": "Purane systems",
+   "background": "#f3eee8",
+   "elements": [
+    {
+     "id": "t-old",
+     "type": "text",
+     "content": "Purane systems: CGS, FPS, MKS",
+     "hidden": true,
+     "style": {
+      "fontSize": 40,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 60,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "tbl-old",
+     "type": "embed",
+     "src": "figs/tbl-old.html",
+     "hidden": true,
+     "position": {
+      "x": 200,
+      "y": 120,
+      "w": 680,
+      "h": 380
+     }
+    },
+    {
+     "id": "mcq2",
+     "type": "mcq",
+     "hidden": true,
+     "position": {
+      "x": 90,
+      "y": 370,
+      "w": 900,
+      "h": 220
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl4",
+   "label": "SI system - 7 base units",
+   "background": "#eef2f6",
+   "elements": [
+    {
+     "id": "t-si",
+     "type": "text",
+     "content": "SI = International System of Units",
+     "hidden": true,
+     "style": {
+      "fontSize": 44,
+      "color": "#2b2320",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 50,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "tbl-si",
+     "type": "embed",
+     "src": "figs/tbl-si.html",
+     "hidden": true,
+     "position": {
+      "x": 200,
+      "y": 100,
+      "w": 680,
+      "h": 370
+     }
+    },
+    {
+     "id": "tbl-si2",
+     "type": "text",
+     "content": "7 base -&gt; infinite derived. Yehi SI ki taqat.",
+     "hidden": true,
+     "style": {
+      "fontSize": 36,
+      "color": "#2b6f3f",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 478,
+      "w": 900,
+      "h": 45
+     }
+    },
+    {
+     "id": "t-supp",
+     "type": "text",
+     "content": "+2 supplementary: radian, steradian",
+     "hidden": true,
+     "style": {
+      "fontSize": 34,
+      "color": "#4a3f35"
+     },
+     "position": {
+      "x": 90,
+      "y": 528,
+      "w": 900,
+      "h": 45
+     }
+    },
+    {
+     "id": "mcq3",
+     "type": "mcq",
+     "hidden": true,
+     "position": {
+      "x": 90,
+      "y": 370,
+      "w": 900,
+      "h": 220
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl5",
+   "label": "Recap",
+   "background": "#f6efe3",
+   "elements": [
+    {
+     "id": "t-recap",
+     "type": "text",
+     "content": "Recap: unit zaroori hai | base se derived | CGS-FPS-MKS | SI ke 7 + 2",
+     "hidden": true,
+     "style": {
+      "fontSize": 34,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 120,
+      "w": 900,
+      "h": 120
+     }
+    },
+    {
+     "id": "t-next",
+     "type": "text",
+     "content": "Next: significant figures + dimensional analysis",
+     "hidden": true,
+     "style": {
+      "fontSize": 36,
+      "color": "#b3402a",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 300,
+      "w": 900,
+      "h": 60
+     }
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "id": "s01",
+   "label": "Kya hai ek unit",
+   "slideId": "sl1",
+   "elementIds": [
+    "title"
+   ],
+   "audio": {
+    "src": "audio/s01.mp3",
+    "text": "Units and Measurements - Lecture 1",
+    "spokenText": "To bhai, namaste. Aaj hum shuru kar rahe hain Class 11 Physics ka pehla chapter, Units and Measurements. Chalo seedha shuru karte hain.",
+    "voice": "gemini-achird",
+    "durationMs": 8100
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 190,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 630,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1530,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1910,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 2050,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2230,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2430,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2570,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 7950,
+     "kind": "word",
+     "word": 22
+    }
+   ],
+   "words": [
+    {
+     "t": "To",
+     "start": 0,
+     "end": 340
+    },
+    {
+     "t": "bhai,",
+     "start": 340,
+     "end": 640
+    },
+    {
+     "t": "namaste.",
+     "start": 780,
+     "end": 1140
+    },
+    {
+     "t": "Aaj",
+     "start": 1680,
+     "end": 2060
+    },
+    {
+     "t": "hum",
+     "start": 2060,
+     "end": 2200
+    },
+    {
+     "t": "shuru",
+     "start": 2200,
+     "end": 2380
+    },
+    {
+     "t": "kar",
+     "start": 2380,
+     "end": 2580
+    },
+    {
+     "t": "rahe",
+     "start": 2580,
+     "end": 2720
+    },
+    {
+     "t": "hain",
+     "start": 2720,
+     "end": 7562
+    },
+    {
+     "t": "Class",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "11",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "Physics",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "ka",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "pehla",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "chapter,",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "Units",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "and",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "Measurements.",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "Chalo",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "seedha",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "shuru",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "karte",
+     "start": 8100,
+     "end": 8100
+    },
+    {
+     "t": "hain.",
+     "start": 8100,
+     "end": 8100
+    }
+   ]
+  },
+  {
+   "id": "s02",
+   "label": "Kya hai ek unit",
+   "slideId": "sl1",
+   "elementIds": [
+    "t-unit"
+   ],
+   "audio": {
+    "src": "audio/s02.mp3",
+    "text": "Unit = napne ka reference standard",
+    "spokenText": "Socho tumhe ek table ki lambai batani hai. Tum keh sakte ho, table dedh foot lamba hai. Foot yahan ek unit hai. Matlab, kisi bhi cheez ko napne ke liye humein ek reference standard chahiye. Usi reference standard ko kehte hain unit.",
+    "voice": "gemini-achird",
+    "durationMs": 14700
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 570,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 1150,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1150,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1470,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1670,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 1970,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2330,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2770,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 3030,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3170,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 3470,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 3950,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 4210,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 4730,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 4790,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 5110,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 5730,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 6010,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 6510,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 6650,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 6890,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 7670,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 8330,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 8630,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 8810,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 9010,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 9130,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 9510,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 9670,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 9930,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 10250,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 10570,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 10870,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 11330,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 11950,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 12470,
+     "kind": "word",
+     "word": 36
+    },
+    {
+     "t": 12770,
+     "kind": "word",
+     "word": 37
+    },
+    {
+     "t": 13330,
+     "kind": "word",
+     "word": 38
+    },
+    {
+     "t": 13510,
+     "kind": "word",
+     "word": 39
+    },
+    {
+     "t": 13790,
+     "kind": "word",
+     "word": 40
+    },
+    {
+     "t": 14090,
+     "kind": "word",
+     "word": 41
+    }
+   ],
+   "words": [
+    {
+     "t": "Socho",
+     "start": 0,
+     "end": 720
+    },
+    {
+     "t": "tumhe",
+     "start": 720,
+     "end": 1300
+    },
+    {
+     "t": "ek",
+     "start": 1300,
+     "end": 1570
+    },
+    {
+     "t": "table",
+     "start": 1300,
+     "end": 1620
+    },
+    {
+     "t": "ki",
+     "start": 1620,
+     "end": 1820
+    },
+    {
+     "t": "lambai",
+     "start": 1820,
+     "end": 2120
+    },
+    {
+     "t": "batani",
+     "start": 2120,
+     "end": 2480
+    },
+    {
+     "t": "hai.",
+     "start": 2480,
+     "end": 2620
+    },
+    {
+     "t": "Tum",
+     "start": 2920,
+     "end": 3180
+    },
+    {
+     "t": "keh",
+     "start": 3180,
+     "end": 3320
+    },
+    {
+     "t": "sakte",
+     "start": 3320,
+     "end": 3620
+    },
+    {
+     "t": "ho,",
+     "start": 3620,
+     "end": 3740
+    },
+    {
+     "t": "table",
+     "start": 4100,
+     "end": 4360
+    },
+    {
+     "t": "dedh",
+     "start": 4360,
+     "end": 4880
+    },
+    {
+     "t": "foot",
+     "start": 4880,
+     "end": 4940
+    },
+    {
+     "t": "lamba",
+     "start": 4940,
+     "end": 5260
+    },
+    {
+     "t": "hai.",
+     "start": 5260,
+     "end": 5320
+    },
+    {
+     "t": "Foot",
+     "start": 5880,
+     "end": 6160
+    },
+    {
+     "t": "yahan",
+     "start": 6160,
+     "end": 6660
+    },
+    {
+     "t": "ek",
+     "start": 6660,
+     "end": 6800
+    },
+    {
+     "t": "unit",
+     "start": 6800,
+     "end": 7040
+    },
+    {
+     "t": "hai.",
+     "start": 7040,
+     "end": 7180
+    },
+    {
+     "t": "Matlab,",
+     "start": 7820,
+     "end": 8120
+    },
+    {
+     "t": "kisi",
+     "start": 8480,
+     "end": 8780
+    },
+    {
+     "t": "bhi",
+     "start": 8780,
+     "end": 8960
+    },
+    {
+     "t": "cheez",
+     "start": 8960,
+     "end": 9160
+    },
+    {
+     "t": "ko",
+     "start": 9160,
+     "end": 9280
+    },
+    {
+     "t": "napne",
+     "start": 9280,
+     "end": 9660
+    },
+    {
+     "t": "ke",
+     "start": 9660,
+     "end": 9820
+    },
+    {
+     "t": "liye",
+     "start": 9820,
+     "end": 10080
+    },
+    {
+     "t": "humein",
+     "start": 10080,
+     "end": 10368
+    },
+    {
+     "t": "ek",
+     "start": 10400,
+     "end": 10688
+    },
+    {
+     "t": "reference",
+     "start": 10720,
+     "end": 11020
+    },
+    {
+     "t": "standard",
+     "start": 11020,
+     "end": 11480
+    },
+    {
+     "t": "chahiye.",
+     "start": 11480,
+     "end": 11860
+    },
+    {
+     "t": "Usi",
+     "start": 12100,
+     "end": 12620
+    },
+    {
+     "t": "reference",
+     "start": 12620,
+     "end": 12920
+    },
+    {
+     "t": "standard",
+     "start": 12920,
+     "end": 13480
+    },
+    {
+     "t": "ko",
+     "start": 13480,
+     "end": 13660
+    },
+    {
+     "t": "kehte",
+     "start": 13660,
+     "end": 13940
+    },
+    {
+     "t": "hain",
+     "start": 13940,
+     "end": 14240
+    },
+    {
+     "t": "unit.",
+     "start": 14240,
+     "end": 14700
+    }
+   ]
+  },
+  {
+   "id": "s03",
+   "label": "Kya hai ek unit",
+   "slideId": "sl1",
+   "elementIds": [
+    "t-formula"
+   ],
+   "audio": {
+    "src": "audio/s03.mp3",
+    "text": "Measurement = number + unit",
+    "spokenText": "Aur jab bhi hum koi measurement likhte hain, usme do cheezein hoti hain. Ek number, aur ek unit. Jaise 1.5 foot. Number akela kuch nahi batata. Sirf 1.5? 1.5 kya bhai? Unit ke bina measurement adhoora hai.",
+    "voice": "gemini-achird",
+    "durationMs": 15520
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 190,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 450,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 690,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 790,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 930,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 1230,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 1690,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 1910,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 2410,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 2650,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 3110,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 3250,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 3690,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 3970,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 3970,
+     "kind": "action",
+     "target": "t-formula",
+     "action": "underline"
+    },
+    {
+     "t": 4690,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 5030,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 5170,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 5170,
+     "kind": "action",
+     "target": "t-formula",
+     "action": "underline"
+    },
+    {
+     "t": 5890,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 6330,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 7430,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 8190,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 8630,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 8990,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 9190,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 9310,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 10070,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 10410,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 11340,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 12270,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 12730,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 13570,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 14010,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 14190,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 14370,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 14790,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 15250,
+     "kind": "word",
+     "word": 36
+    }
+   ],
+   "words": [
+    {
+     "t": "Aur",
+     "start": 0,
+     "end": 340
+    },
+    {
+     "t": "jab",
+     "start": 340,
+     "end": 600
+    },
+    {
+     "t": "bhi",
+     "start": 600,
+     "end": 840
+    },
+    {
+     "t": "hum",
+     "start": 840,
+     "end": 940
+    },
+    {
+     "t": "koi",
+     "start": 940,
+     "end": 1080
+    },
+    {
+     "t": "measurement",
+     "start": 1080,
+     "end": 1380
+    },
+    {
+     "t": "likhte",
+     "start": 1380,
+     "end": 1840
+    },
+    {
+     "t": "hain,",
+     "start": 1840,
+     "end": 2060
+    },
+    {
+     "t": "usme",
+     "start": 2060,
+     "end": 2560
+    },
+    {
+     "t": "do",
+     "start": 2560,
+     "end": 2800
+    },
+    {
+     "t": "cheezein",
+     "start": 2800,
+     "end": 3260
+    },
+    {
+     "t": "hoti",
+     "start": 3260,
+     "end": 3400
+    },
+    {
+     "t": "hain.",
+     "start": 3400,
+     "end": 3560
+    },
+    {
+     "t": "Ek",
+     "start": 3840,
+     "end": 4120
+    },
+    {
+     "t": "number,",
+     "start": 4120,
+     "end": 4480
+    },
+    {
+     "t": "aur",
+     "start": 4840,
+     "end": 5180
+    },
+    {
+     "t": "ek",
+     "start": 5180,
+     "end": 5320
+    },
+    {
+     "t": "unit.",
+     "start": 5320,
+     "end": 5620
+    },
+    {
+     "t": "Jaise",
+     "start": 6040,
+     "end": 6480
+    },
+    {
+     "t": "1.5",
+     "start": 6480,
+     "end": 7470
+    },
+    {
+     "t": "foot.",
+     "start": 7580,
+     "end": 7820
+    },
+    {
+     "t": "Number",
+     "start": 8340,
+     "end": 8780
+    },
+    {
+     "t": "akela",
+     "start": 8780,
+     "end": 9140
+    },
+    {
+     "t": "kuch",
+     "start": 9140,
+     "end": 9340
+    },
+    {
+     "t": "nahi",
+     "start": 9340,
+     "end": 9460
+    },
+    {
+     "t": "batata.",
+     "start": 9460,
+     "end": 9760
+    },
+    {
+     "t": "Sirf",
+     "start": 10220,
+     "end": 10560
+    },
+    {
+     "t": "1.5?",
+     "start": 10560,
+     "end": 11397
+    },
+    {
+     "t": "1.5",
+     "start": 11490,
+     "end": 12327
+    },
+    {
+     "t": "kya",
+     "start": 12420,
+     "end": 12880
+    },
+    {
+     "t": "bhai?",
+     "start": 12880,
+     "end": 13140
+    },
+    {
+     "t": "Unit",
+     "start": 13720,
+     "end": 14160
+    },
+    {
+     "t": "ke",
+     "start": 14160,
+     "end": 14340
+    },
+    {
+     "t": "bina",
+     "start": 14340,
+     "end": 14520
+    },
+    {
+     "t": "measurement",
+     "start": 14520,
+     "end": 14940
+    },
+    {
+     "t": "adhoora",
+     "start": 14940,
+     "end": 15400
+    },
+    {
+     "t": "hai.",
+     "start": 15400,
+     "end": 15520
+    }
+   ]
+  },
+  {
+   "id": "s04",
+   "label": "Kya hai ek unit",
+   "slideId": "sl1",
+   "elementIds": [
+    "mcq1"
+   ],
+   "audio": {
+    "src": "audio/s04.mp3",
+    "text": "Quick check!",
+    "spokenText": "Quick check. Agar main bolu, meri height 170 hai. Isme kya missing hai?",
+    "voice": "gemini-achird",
+    "durationMs": 4700
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 190,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 830,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1090,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1170,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1590,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 1830,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 1990,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2710,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 3410,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3630,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 4030,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 4350,
+     "kind": "word",
+     "word": 12
+    }
+   ],
+   "words": [
+    {
+     "t": "Quick",
+     "start": 0,
+     "end": 340
+    },
+    {
+     "t": "check.",
+     "start": 340,
+     "end": 640
+    },
+    {
+     "t": "Agar",
+     "start": 980,
+     "end": 1240
+    },
+    {
+     "t": "main",
+     "start": 1240,
+     "end": 1320
+    },
+    {
+     "t": "bolu,",
+     "start": 1320,
+     "end": 1660
+    },
+    {
+     "t": "meri",
+     "start": 1740,
+     "end": 1980
+    },
+    {
+     "t": "height",
+     "start": 1980,
+     "end": 2140
+    },
+    {
+     "t": "170",
+     "start": 2140,
+     "end": 2860
+    },
+    {
+     "t": "hai.",
+     "start": 2860,
+     "end": 3220
+    },
+    {
+     "t": "Isme",
+     "start": 3560,
+     "end": 3780
+    },
+    {
+     "t": "kya",
+     "start": 3780,
+     "end": 4180
+    },
+    {
+     "t": "missing",
+     "start": 4180,
+     "end": 4500
+    },
+    {
+     "t": "hai?",
+     "start": 4500,
+     "end": 4700
+    }
+   ],
+   "mcq": {
+    "question": "'Meri height 170 hai' - isme kya missing hai?",
+    "options": [
+     "number",
+     "unit",
+     "kuch nahi, sahi hai",
+     "decimal point"
+    ],
+    "answerIndex": 1,
+    "xp": 10,
+    "elementId": "mcq1"
+   }
+  },
+  {
+   "id": "s05",
+   "label": "Base vs derived units",
+   "slideId": "sl2",
+   "elementIds": [
+    "t-base"
+   ],
+   "audio": {
+    "src": "audio/s05.mp3",
+    "text": "Saari quantities connected hain",
+    "spokenText": "Ab physics me quantities to bohot saari hain. Length, mass, time, speed, force, energy, pressure. Lekin ek interesting baat. Ye saari quantities aapas me connected hain. Jaise speed kya hai? Distance upon time. Matlab length aur time se speed banti hai.",
+    "voice": "gemini-achird",
+    "durationMs": 19920
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 290,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 750,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 990,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1570,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1830,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2150,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2450,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 3070,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 3910,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 4650,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 5530,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 6370,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 7230,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 8070,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 9110,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 9470,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 9550,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 9890,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 10850,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 10990,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 11550,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 12030,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 12630,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 12730,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 13070,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 14010,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 14190,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 14710,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 14950,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 15650,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 15910,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 16150,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 17110,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 17350,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 18070,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 18390,
+     "kind": "word",
+     "word": 36
+    },
+    {
+     "t": 18650,
+     "kind": "word",
+     "word": 37
+    },
+    {
+     "t": 18890,
+     "kind": "word",
+     "word": 38
+    },
+    {
+     "t": 19330,
+     "kind": "word",
+     "word": 39
+    },
+    {
+     "t": 19610,
+     "kind": "word",
+     "word": 40
+    }
+   ],
+   "words": [
+    {
+     "t": "Ab",
+     "start": 0,
+     "end": 440
+    },
+    {
+     "t": "physics",
+     "start": 440,
+     "end": 900
+    },
+    {
+     "t": "me",
+     "start": 900,
+     "end": 1140
+    },
+    {
+     "t": "quantities",
+     "start": 1140,
+     "end": 1720
+    },
+    {
+     "t": "to",
+     "start": 1720,
+     "end": 1980
+    },
+    {
+     "t": "bohot",
+     "start": 1980,
+     "end": 2300
+    },
+    {
+     "t": "saari",
+     "start": 2300,
+     "end": 2600
+    },
+    {
+     "t": "hain.",
+     "start": 2600,
+     "end": 3220
+    },
+    {
+     "t": "Length,",
+     "start": 3220,
+     "end": 3620
+    },
+    {
+     "t": "mass,",
+     "start": 4060,
+     "end": 4300
+    },
+    {
+     "t": "time,",
+     "start": 4800,
+     "end": 5080
+    },
+    {
+     "t": "speed,",
+     "start": 5680,
+     "end": 5900
+    },
+    {
+     "t": "force,",
+     "start": 6520,
+     "end": 6820
+    },
+    {
+     "t": "energy,",
+     "start": 7380,
+     "end": 7720
+    },
+    {
+     "t": "pressure.",
+     "start": 8220,
+     "end": 8520
+    },
+    {
+     "t": "Lekin",
+     "start": 9260,
+     "end": 9620
+    },
+    {
+     "t": "ek",
+     "start": 9620,
+     "end": 9700
+    },
+    {
+     "t": "interesting",
+     "start": 9700,
+     "end": 10040
+    },
+    {
+     "t": "baat.",
+     "start": 10040,
+     "end": 10360
+    },
+    {
+     "t": "Ye",
+     "start": 11000,
+     "end": 11140
+    },
+    {
+     "t": "saari",
+     "start": 11140,
+     "end": 11700
+    },
+    {
+     "t": "quantities",
+     "start": 11700,
+     "end": 12180
+    },
+    {
+     "t": "aapas",
+     "start": 12180,
+     "end": 12780
+    },
+    {
+     "t": "me",
+     "start": 12780,
+     "end": 12880
+    },
+    {
+     "t": "connected",
+     "start": 12880,
+     "end": 13220
+    },
+    {
+     "t": "hain.",
+     "start": 13220,
+     "end": 14080
+    },
+    {
+     "t": "Jaise",
+     "start": 14160,
+     "end": 14340
+    },
+    {
+     "t": "speed",
+     "start": 14340,
+     "end": 14860
+    },
+    {
+     "t": "kya",
+     "start": 14860,
+     "end": 15100
+    },
+    {
+     "t": "hai?",
+     "start": 15100,
+     "end": 15260
+    },
+    {
+     "t": "Distance",
+     "start": 15800,
+     "end": 16060
+    },
+    {
+     "t": "upon",
+     "start": 16060,
+     "end": 16300
+    },
+    {
+     "t": "time.",
+     "start": 16300,
+     "end": 16560
+    },
+    {
+     "t": "Matlab",
+     "start": 17260,
+     "end": 17500
+    },
+    {
+     "t": "length",
+     "start": 17500,
+     "end": 18220
+    },
+    {
+     "t": "aur",
+     "start": 18220,
+     "end": 18540
+    },
+    {
+     "t": "time",
+     "start": 18540,
+     "end": 18800
+    },
+    {
+     "t": "se",
+     "start": 18800,
+     "end": 19040
+    },
+    {
+     "t": "speed",
+     "start": 19040,
+     "end": 19480
+    },
+    {
+     "t": "banti",
+     "start": 19480,
+     "end": 19760
+    },
+    {
+     "t": "hai.",
+     "start": 19760,
+     "end": 19920
+    }
+   ]
+  },
+  {
+   "id": "s06",
+   "label": "Base vs derived units",
+   "slideId": "sl2",
+   "elementIds": [
+    "t-base2"
+   ],
+   "audio": {
+    "src": "audio/s06.mp3",
+    "text": "Base units se bante hain derived units",
+    "spokenText": "Isliye humein har quantity ke liye alag unit nahi chahiye. Kuch basic quantities ke units chahiye, jinhe kehte hain base units, ya fundamental units. Jaise length, mass, time. Aur baaki sab ke units inhi se bana lete hain. Unhe kehte hain derived units.",
+    "voice": "gemini-achird",
+    "durationMs": 16240
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 460,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 1070,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1290,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1730,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1970,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2150,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2470,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2690,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 2910,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3450,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 3830,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 4150,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 4690,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 4910,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 5110,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 5570,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 5820,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 6070,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 6070,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 6070,
+     "kind": "action",
+     "target": "t-base2",
+     "action": "underline"
+    },
+    {
+     "t": 6641,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 7213,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 7784,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 8356,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 8927,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 9499,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 10150,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 10670,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 10970,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 11790,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 12390,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 12570,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 12730,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 13110,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 13430,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 13550,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 13710,
+     "kind": "word",
+     "word": 36
+    },
+    {
+     "t": 14030,
+     "kind": "word",
+     "word": 37
+    },
+    {
+     "t": 14150,
+     "kind": "word",
+     "word": 38
+    },
+    {
+     "t": 14710,
+     "kind": "word",
+     "word": 39
+    },
+    {
+     "t": 14990,
+     "kind": "word",
+     "word": 40
+    },
+    {
+     "t": 15070,
+     "kind": "word",
+     "word": 41
+    },
+    {
+     "t": 15070,
+     "kind": "action",
+     "target": "t-base2",
+     "action": "underline"
+    },
+    {
+     "t": 15630,
+     "kind": "word",
+     "word": 42
+    }
+   ],
+   "words": [
+    {
+     "t": "Isliye",
+     "start": 0,
+     "end": 549
+    },
+    {
+     "t": "humein",
+     "start": 610,
+     "end": 1159
+    },
+    {
+     "t": "har",
+     "start": 1220,
+     "end": 1440
+    },
+    {
+     "t": "quantity",
+     "start": 1440,
+     "end": 1880
+    },
+    {
+     "t": "ke",
+     "start": 1880,
+     "end": 2120
+    },
+    {
+     "t": "liye",
+     "start": 2120,
+     "end": 2300
+    },
+    {
+     "t": "alag",
+     "start": 2300,
+     "end": 2620
+    },
+    {
+     "t": "unit",
+     "start": 2620,
+     "end": 2840
+    },
+    {
+     "t": "nahi",
+     "start": 2840,
+     "end": 3060
+    },
+    {
+     "t": "chahiye.",
+     "start": 3060,
+     "end": 3400
+    },
+    {
+     "t": "Kuch",
+     "start": 3600,
+     "end": 3980
+    },
+    {
+     "t": "basic",
+     "start": 3980,
+     "end": 4300
+    },
+    {
+     "t": "quantities",
+     "start": 4300,
+     "end": 4840
+    },
+    {
+     "t": "ke",
+     "start": 4840,
+     "end": 5060
+    },
+    {
+     "t": "units",
+     "start": 5060,
+     "end": 5260
+    },
+    {
+     "t": "chahiye,",
+     "start": 5260,
+     "end": 5720
+    },
+    {
+     "t": "jinhe",
+     "start": 5720,
+     "end": 5945
+    },
+    {
+     "t": "kehte",
+     "start": 5970,
+     "end": 6195
+    },
+    {
+     "t": "hain",
+     "start": 6220,
+     "end": 6220
+    },
+    {
+     "t": "base",
+     "start": 6220,
+     "end": 6734
+    },
+    {
+     "t": "units,",
+     "start": 6791,
+     "end": 7305
+    },
+    {
+     "t": "ya",
+     "start": 7363,
+     "end": 7877
+    },
+    {
+     "t": "fundamental",
+     "start": 7934,
+     "end": 8448
+    },
+    {
+     "t": "units.",
+     "start": 8506,
+     "end": 9020
+    },
+    {
+     "t": "Jaise",
+     "start": 9077,
+     "end": 9591
+    },
+    {
+     "t": "length,",
+     "start": 9649,
+     "end": 10163
+    },
+    {
+     "t": "mass,",
+     "start": 10300,
+     "end": 10500
+    },
+    {
+     "t": "time.",
+     "start": 10820,
+     "end": 11120
+    },
+    {
+     "t": "Aur",
+     "start": 11120,
+     "end": 11940
+    },
+    {
+     "t": "baaki",
+     "start": 11940,
+     "end": 12540
+    },
+    {
+     "t": "sab",
+     "start": 12540,
+     "end": 12720
+    },
+    {
+     "t": "ke",
+     "start": 12720,
+     "end": 12880
+    },
+    {
+     "t": "units",
+     "start": 12880,
+     "end": 13260
+    },
+    {
+     "t": "inhi",
+     "start": 13260,
+     "end": 13580
+    },
+    {
+     "t": "se",
+     "start": 13580,
+     "end": 13700
+    },
+    {
+     "t": "bana",
+     "start": 13700,
+     "end": 13860
+    },
+    {
+     "t": "lete",
+     "start": 13860,
+     "end": 14180
+    },
+    {
+     "t": "hain.",
+     "start": 14180,
+     "end": 14300
+    },
+    {
+     "t": "Unhe",
+     "start": 14300,
+     "end": 14860
+    },
+    {
+     "t": "kehte",
+     "start": 14860,
+     "end": 15140
+    },
+    {
+     "t": "hain",
+     "start": 15140,
+     "end": 15220
+    },
+    {
+     "t": "derived",
+     "start": 15220,
+     "end": 15780
+    },
+    {
+     "t": "units.",
+     "start": 15780,
+     "end": 16240
+    }
+   ]
+  },
+  {
+   "id": "s07",
+   "label": "Base vs derived units",
+   "slideId": "sl2",
+   "elementIds": [
+    "fig-speed"
+   ],
+   "audio": {
+    "src": "audio/s07.mp3",
+    "text": "m/s = meter (length) + second (time)",
+    "spokenText": "Example dekho. Speed ka unit hai meter per second. Meter aaya length se, second aaya time se. To meter per second ek derived unit hai, jo do base units se milke bana.",
+    "voice": "gemini-achird",
+    "durationMs": 11360
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 1030,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1550,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1770,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 2010,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2190,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2190,
+     "kind": "action",
+     "target": "fig-speed",
+     "action": "phase1001"
+    },
+    {
+     "t": 2450,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2710,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 2710,
+     "kind": "action",
+     "target": "fig-speed",
+     "action": "phase1002"
+    },
+    {
+     "t": 3430,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3950,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 4250,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 4490,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 5030,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 5470,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 5790,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 5990,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 6490,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 7010,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 7330,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 7570,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 7890,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 8070,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 8410,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 8890,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 9510,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 9630,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 9870,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 10250,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 10610,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 10810,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 11050,
+     "kind": "word",
+     "word": 31
+    }
+   ],
+   "words": [
+    {
+     "t": "Example",
+     "start": 0,
+     "end": 270
+    },
+    {
+     "t": "dekho.",
+     "start": 0,
+     "end": 860
+    },
+    {
+     "t": "Speed",
+     "start": 1180,
+     "end": 1700
+    },
+    {
+     "t": "ka",
+     "start": 1700,
+     "end": 1920
+    },
+    {
+     "t": "unit",
+     "start": 1920,
+     "end": 2160
+    },
+    {
+     "t": "hai",
+     "start": 2160,
+     "end": 2340
+    },
+    {
+     "t": "meter",
+     "start": 2340,
+     "end": 2600
+    },
+    {
+     "t": "per",
+     "start": 2600,
+     "end": 2860
+    },
+    {
+     "t": "second.",
+     "start": 2860,
+     "end": 3200
+    },
+    {
+     "t": "Meter",
+     "start": 3580,
+     "end": 4100
+    },
+    {
+     "t": "aaya",
+     "start": 4100,
+     "end": 4400
+    },
+    {
+     "t": "length",
+     "start": 4400,
+     "end": 4640
+    },
+    {
+     "t": "se,",
+     "start": 4640,
+     "end": 4900
+    },
+    {
+     "t": "second",
+     "start": 5180,
+     "end": 5620
+    },
+    {
+     "t": "aaya",
+     "start": 5620,
+     "end": 5940
+    },
+    {
+     "t": "time",
+     "start": 5940,
+     "end": 6140
+    },
+    {
+     "t": "se.",
+     "start": 6140,
+     "end": 6340
+    },
+    {
+     "t": "To",
+     "start": 6640,
+     "end": 7160
+    },
+    {
+     "t": "meter",
+     "start": 7160,
+     "end": 7480
+    },
+    {
+     "t": "per",
+     "start": 7480,
+     "end": 7720
+    },
+    {
+     "t": "second",
+     "start": 7720,
+     "end": 8040
+    },
+    {
+     "t": "ek",
+     "start": 8040,
+     "end": 8220
+    },
+    {
+     "t": "derived",
+     "start": 8220,
+     "end": 8560
+    },
+    {
+     "t": "unit",
+     "start": 8560,
+     "end": 9040
+    },
+    {
+     "t": "hai,",
+     "start": 9040,
+     "end": 9200
+    },
+    {
+     "t": "jo",
+     "start": 9660,
+     "end": 9780
+    },
+    {
+     "t": "do",
+     "start": 9780,
+     "end": 10020
+    },
+    {
+     "t": "base",
+     "start": 10020,
+     "end": 10400
+    },
+    {
+     "t": "units",
+     "start": 10400,
+     "end": 10760
+    },
+    {
+     "t": "se",
+     "start": 10760,
+     "end": 10960
+    },
+    {
+     "t": "milke",
+     "start": 10960,
+     "end": 11200
+    },
+    {
+     "t": "bana.",
+     "start": 11200,
+     "end": 11360
+    }
+   ]
+  },
+  {
+   "id": "s08",
+   "label": "Base vs derived units",
+   "slideId": "sl2",
+   "elementIds": [],
+   "audio": {
+    "src": "audio/s08.mp3",
+    "text": "Tumhari baari: newton - base ya derived?",
+    "spokenText": "Ab tum batao. Force ka unit hota hai newton. Newton ek base unit hai ya derived unit? Soch ke type karo, base ya derived.",
+    "voice": "gemini-achird",
+    "durationMs": 7700
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 150,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 350,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1030,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1430,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1570,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 1750,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2050,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2090,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 2990,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3310,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 3590,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 3830,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 4190,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 4390,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 4490,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 4730,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 5510,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 5930,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 6030,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 6150,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 6790,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 6970,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 7330,
+     "kind": "word",
+     "word": 23
+    }
+   ],
+   "words": [
+    {
+     "t": "Ab",
+     "start": 0,
+     "end": 300
+    },
+    {
+     "t": "tum",
+     "start": 300,
+     "end": 500
+    },
+    {
+     "t": "batao.",
+     "start": 500,
+     "end": 820
+    },
+    {
+     "t": "Force",
+     "start": 1180,
+     "end": 1580
+    },
+    {
+     "t": "ka",
+     "start": 1580,
+     "end": 1720
+    },
+    {
+     "t": "unit",
+     "start": 1720,
+     "end": 1900
+    },
+    {
+     "t": "hota",
+     "start": 1900,
+     "end": 2200
+    },
+    {
+     "t": "hai",
+     "start": 2200,
+     "end": 2240
+    },
+    {
+     "t": "newton.",
+     "start": 2240,
+     "end": 2580
+    },
+    {
+     "t": "Newton",
+     "start": 3140,
+     "end": 3460
+    },
+    {
+     "t": "ek",
+     "start": 3460,
+     "end": 3740
+    },
+    {
+     "t": "base",
+     "start": 3740,
+     "end": 3980
+    },
+    {
+     "t": "unit",
+     "start": 3980,
+     "end": 4340
+    },
+    {
+     "t": "hai",
+     "start": 4340,
+     "end": 4540
+    },
+    {
+     "t": "ya",
+     "start": 4540,
+     "end": 4640
+    },
+    {
+     "t": "derived",
+     "start": 4640,
+     "end": 4880
+    },
+    {
+     "t": "unit?",
+     "start": 4880,
+     "end": 5280
+    },
+    {
+     "t": "Soch",
+     "start": 5660,
+     "end": 6080
+    },
+    {
+     "t": "ke",
+     "start": 6080,
+     "end": 6180
+    },
+    {
+     "t": "type",
+     "start": 6180,
+     "end": 6300
+    },
+    {
+     "t": "karo,",
+     "start": 6300,
+     "end": 6560
+    },
+    {
+     "t": "base",
+     "start": 6940,
+     "end": 7120
+    },
+    {
+     "t": "ya",
+     "start": 7120,
+     "end": 7480
+    },
+    {
+     "t": "derived.",
+     "start": 7480,
+     "end": 7700
+    }
+   ],
+   "takeInput": {
+    "prompt": "Newton base unit hai ya derived unit?",
+    "rubric": {
+     "v": 1,
+     "type": "reason",
+     "concept": "derived-unit-newton",
+     "answer": "derived - kyuki newton banta hai kg, meter aur second se (kg m/s2)",
+     "accept": [
+      "derived",
+      "derived unit",
+      "derive",
+      "drived"
+     ],
+     "criteria": [
+      "Says newton is a derived unit (bonus: mentions it comes from kg, m, s)"
+     ],
+     "language": "Hinglish"
+    },
+    "xp": 15
+   }
+  },
+  {
+   "id": "s09",
+   "label": "Purane systems",
+   "slideId": "sl3",
+   "elementIds": [
+    "t-old"
+   ],
+   "audio": {
+    "src": "audio/s09.mp3",
+    "text": "Purane systems: CGS, FPS, MKS",
+    "spokenText": "Ab thoda history. Pehle alag alag countries alag systems use karti thi. Teen famous systems the. CGS, jisme centimetre, gram, second. FPS, jisme foot, pound, second. Aur MKS, jisme metre, kilogram, second.",
+    "voice": "gemini-achird",
+    "durationMs": 17020
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 150,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 450,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1850,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 2490,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 2970,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 3190,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 3550,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 4010,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 4350,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 4570,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 4850,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 5350,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 5850,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 6130,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 6430,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 7190,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 8390,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 8630,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 9450,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 9930,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 10830,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 11930,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 12130,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 12910,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 13330,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 14070,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 14210,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 15190,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 15370,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 16130,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 16710,
+     "kind": "word",
+     "word": 31
+    }
+   ],
+   "words": [
+    {
+     "t": "Ab",
+     "start": 0,
+     "end": 270
+    },
+    {
+     "t": "thoda",
+     "start": 300,
+     "end": 570
+    },
+    {
+     "t": "history.",
+     "start": 600,
+     "end": 870
+    },
+    {
+     "t": "Pehle",
+     "start": 2000,
+     "end": 2640
+    },
+    {
+     "t": "alag",
+     "start": 2640,
+     "end": 3120
+    },
+    {
+     "t": "alag",
+     "start": 3120,
+     "end": 3340
+    },
+    {
+     "t": "countries",
+     "start": 3340,
+     "end": 3700
+    },
+    {
+     "t": "alag",
+     "start": 3700,
+     "end": 4160
+    },
+    {
+     "t": "systems",
+     "start": 4160,
+     "end": 4500
+    },
+    {
+     "t": "use",
+     "start": 4500,
+     "end": 4720
+    },
+    {
+     "t": "karti",
+     "start": 4720,
+     "end": 5000
+    },
+    {
+     "t": "thi.",
+     "start": 5000,
+     "end": 5140
+    },
+    {
+     "t": "Teen",
+     "start": 5500,
+     "end": 6000
+    },
+    {
+     "t": "famous",
+     "start": 6000,
+     "end": 6280
+    },
+    {
+     "t": "systems",
+     "start": 6280,
+     "end": 6580
+    },
+    {
+     "t": "the.",
+     "start": 6580,
+     "end": 6760
+    },
+    {
+     "t": "CGS,",
+     "start": 7340,
+     "end": 7980
+    },
+    {
+     "t": "jisme",
+     "start": 8540,
+     "end": 8780
+    },
+    {
+     "t": "centimetre,",
+     "start": 8780,
+     "end": 9420
+    },
+    {
+     "t": "gram,",
+     "start": 9600,
+     "end": 9760
+    },
+    {
+     "t": "second.",
+     "start": 10080,
+     "end": 10220
+    },
+    {
+     "t": "FPS,",
+     "start": 10980,
+     "end": 11400
+    },
+    {
+     "t": "jisme",
+     "start": 12080,
+     "end": 12280
+    },
+    {
+     "t": "foot,",
+     "start": 12280,
+     "end": 12640
+    },
+    {
+     "t": "pound,",
+     "start": 13060,
+     "end": 13220
+    },
+    {
+     "t": "second.",
+     "start": 13480,
+     "end": 13700
+    },
+    {
+     "t": "Aur",
+     "start": 14220,
+     "end": 14360
+    },
+    {
+     "t": "MKS,",
+     "start": 14360,
+     "end": 15020
+    },
+    {
+     "t": "jisme",
+     "start": 15340,
+     "end": 15520
+    },
+    {
+     "t": "metre,",
+     "start": 15520,
+     "end": 15940
+    },
+    {
+     "t": "kilogram,",
+     "start": 16280,
+     "end": 16400
+    },
+    {
+     "t": "second.",
+     "start": 16860,
+     "end": 17020
+    }
+   ]
+  },
+  {
+   "id": "s10",
+   "label": "Purane systems",
+   "slideId": "sl3",
+   "elementIds": [
+    "tbl-old"
+   ],
+   "audio": {
+    "src": "audio/s10.mp3",
+    "text": "Ek hi cheez, teen units = confusion",
+    "spokenText": "Dekho table me. CGS me length ka unit centimetre. FPS me foot. MKS me metre. Mass ke liye gram, pound, kilogram. Time ke liye teeno me second hi tha. Matlab ek hi cheez ke teen alag alag units. Confusion to hona hi tha.",
+    "voice": "gemini-achird",
+    "durationMs": 16080
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 370,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 570,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1210,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1630,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1810,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2170,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2330,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2530,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 2530,
+     "kind": "action",
+     "target": "tbl-old",
+     "action": "phase1001"
+    },
+    {
+     "t": 3610,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3930,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 4210,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 4210,
+     "kind": "action",
+     "target": "tbl-old",
+     "action": "phase1002"
+    },
+    {
+     "t": 4890,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 5330,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 5450,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 5450,
+     "kind": "action",
+     "target": "tbl-old",
+     "action": "phase1003"
+    },
+    {
+     "t": 6450,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 6610,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 6790,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 6930,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 7630,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 8310,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 9210,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 9590,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 9770,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 9890,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 10110,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 10210,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 10470,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 10570,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 11430,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 11650,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 12090,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 12330,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 12610,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 12790,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 13250,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 13770,
+     "kind": "word",
+     "word": 36
+    },
+    {
+     "t": 13990,
+     "kind": "word",
+     "word": 37
+    },
+    {
+     "t": 14890,
+     "kind": "word",
+     "word": 38
+    },
+    {
+     "t": 15370,
+     "kind": "word",
+     "word": 39
+    },
+    {
+     "t": 15550,
+     "kind": "word",
+     "word": 40
+    },
+    {
+     "t": 15770,
+     "kind": "word",
+     "word": 41
+    },
+    {
+     "t": 15830,
+     "kind": "word",
+     "word": 42
+    }
+   ],
+   "words": [
+    {
+     "t": "Dekho",
+     "start": 0,
+     "end": 520
+    },
+    {
+     "t": "table",
+     "start": 520,
+     "end": 720
+    },
+    {
+     "t": "me.",
+     "start": 720,
+     "end": 900
+    },
+    {
+     "t": "CGS",
+     "start": 1360,
+     "end": 1780
+    },
+    {
+     "t": "me",
+     "start": 1780,
+     "end": 1960
+    },
+    {
+     "t": "length",
+     "start": 1960,
+     "end": 2320
+    },
+    {
+     "t": "ka",
+     "start": 2320,
+     "end": 2480
+    },
+    {
+     "t": "unit",
+     "start": 2480,
+     "end": 2680
+    },
+    {
+     "t": "centimetre.",
+     "start": 2680,
+     "end": 3300
+    },
+    {
+     "t": "FPS",
+     "start": 3760,
+     "end": 4080
+    },
+    {
+     "t": "me",
+     "start": 4080,
+     "end": 4360
+    },
+    {
+     "t": "foot.",
+     "start": 4360,
+     "end": 4600
+    },
+    {
+     "t": "MKS",
+     "start": 5040,
+     "end": 5480
+    },
+    {
+     "t": "me",
+     "start": 5480,
+     "end": 5600
+    },
+    {
+     "t": "metre.",
+     "start": 5600,
+     "end": 5900
+    },
+    {
+     "t": "Mass",
+     "start": 6600,
+     "end": 6760
+    },
+    {
+     "t": "ke",
+     "start": 6760,
+     "end": 6940
+    },
+    {
+     "t": "liye",
+     "start": 6940,
+     "end": 7080
+    },
+    {
+     "t": "gram,",
+     "start": 7080,
+     "end": 7260
+    },
+    {
+     "t": "pound,",
+     "start": 7780,
+     "end": 8040
+    },
+    {
+     "t": "kilogram.",
+     "start": 8460,
+     "end": 8660
+    },
+    {
+     "t": "Time",
+     "start": 9360,
+     "end": 9740
+    },
+    {
+     "t": "ke",
+     "start": 9740,
+     "end": 9920
+    },
+    {
+     "t": "liye",
+     "start": 9920,
+     "end": 10040
+    },
+    {
+     "t": "teeno",
+     "start": 10040,
+     "end": 10260
+    },
+    {
+     "t": "me",
+     "start": 10260,
+     "end": 10360
+    },
+    {
+     "t": "second",
+     "start": 10360,
+     "end": 10620
+    },
+    {
+     "t": "hi",
+     "start": 10620,
+     "end": 10720
+    },
+    {
+     "t": "tha.",
+     "start": 10720,
+     "end": 10860
+    },
+    {
+     "t": "Matlab",
+     "start": 11580,
+     "end": 11800
+    },
+    {
+     "t": "ek",
+     "start": 11800,
+     "end": 12240
+    },
+    {
+     "t": "hi",
+     "start": 12240,
+     "end": 12480
+    },
+    {
+     "t": "cheez",
+     "start": 12480,
+     "end": 12760
+    },
+    {
+     "t": "ke",
+     "start": 12760,
+     "end": 12940
+    },
+    {
+     "t": "teen",
+     "start": 12940,
+     "end": 13400
+    },
+    {
+     "t": "alag",
+     "start": 13400,
+     "end": 13920
+    },
+    {
+     "t": "alag",
+     "start": 13920,
+     "end": 14140
+    },
+    {
+     "t": "units.",
+     "start": 14140,
+     "end": 14420
+    },
+    {
+     "t": "Confusion",
+     "start": 15040,
+     "end": 15520
+    },
+    {
+     "t": "to",
+     "start": 15520,
+     "end": 15700
+    },
+    {
+     "t": "hona",
+     "start": 15700,
+     "end": 15920
+    },
+    {
+     "t": "hi",
+     "start": 15920,
+     "end": 15980
+    },
+    {
+     "t": "tha.",
+     "start": 15980,
+     "end": 16080
+    }
+   ]
+  },
+  {
+   "id": "s11",
+   "label": "Purane systems",
+   "slideId": "sl3",
+   "elementIds": [
+    "mcq2"
+   ],
+   "audio": {
+    "src": "audio/s11.mp3",
+    "text": "Guess lock karo!",
+    "spokenText": "Lock your guess. MKS system me mass ka unit kya tha?",
+    "voice": "gemini-achird",
+    "durationMs": 4100
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 310,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 510,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1790,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 2310,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 2590,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2810,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 3270,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 3410,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 3610,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3830,
+     "kind": "word",
+     "word": 10
+    }
+   ],
+   "words": [
+    {
+     "t": "Lock",
+     "start": 0,
+     "end": 460
+    },
+    {
+     "t": "your",
+     "start": 460,
+     "end": 660
+    },
+    {
+     "t": "guess.",
+     "start": 660,
+     "end": 1000
+    },
+    {
+     "t": "MKS",
+     "start": 1940,
+     "end": 2460
+    },
+    {
+     "t": "system",
+     "start": 2460,
+     "end": 2740
+    },
+    {
+     "t": "me",
+     "start": 2740,
+     "end": 2960
+    },
+    {
+     "t": "mass",
+     "start": 2960,
+     "end": 3420
+    },
+    {
+     "t": "ka",
+     "start": 3420,
+     "end": 3560
+    },
+    {
+     "t": "unit",
+     "start": 3560,
+     "end": 3760
+    },
+    {
+     "t": "kya",
+     "start": 3760,
+     "end": 3980
+    },
+    {
+     "t": "tha?",
+     "start": 3980,
+     "end": 4100
+    }
+   ],
+   "mcq": {
+    "question": "MKS system me mass ka unit?",
+    "options": [
+     "gram",
+     "pound",
+     "kilogram",
+     "quintal"
+    ],
+    "answerIndex": 2,
+    "xp": 10,
+    "elementId": "mcq2"
+   }
+  },
+  {
+   "id": "s12",
+   "label": "SI system - 7 base units",
+   "slideId": "sl4",
+   "elementIds": [
+    "t-si"
+   ],
+   "audio": {
+    "src": "audio/s12.mp3",
+    "text": "SI = International System of Units",
+    "spokenText": "Isi confusion ko khatam karne ke liye duniya ne milkar ek system banaya. SI, Systeme International d'Unites. French naam hai, matlab International System of Units. Aaj poori duniya science me yehi use karti hai.",
+    "voice": "gemini-achird",
+    "durationMs": 13080
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 470,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 870,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1090,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1330,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1590,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 1690,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 1930,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2390,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 2550,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3410,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 3550,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 3830,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 4690,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 6010,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 6230,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 6710,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 7630,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 8030,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 8370,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 8490,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 8670,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 9090,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 9510,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 9710,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 10450,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 10650,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 11070,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 11370,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 11810,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 12010,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 12350,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 12550,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 12870,
+     "kind": "word",
+     "word": 33
+    }
+   ],
+   "words": [
+    {
+     "t": "Isi",
+     "start": 0,
+     "end": 620
+    },
+    {
+     "t": "confusion",
+     "start": 620,
+     "end": 1020
+    },
+    {
+     "t": "ko",
+     "start": 1020,
+     "end": 1240
+    },
+    {
+     "t": "khatam",
+     "start": 1240,
+     "end": 1480
+    },
+    {
+     "t": "karne",
+     "start": 1480,
+     "end": 1740
+    },
+    {
+     "t": "ke",
+     "start": 1740,
+     "end": 1840
+    },
+    {
+     "t": "liye",
+     "start": 1840,
+     "end": 2080
+    },
+    {
+     "t": "duniya",
+     "start": 2080,
+     "end": 2540
+    },
+    {
+     "t": "ne",
+     "start": 2540,
+     "end": 2700
+    },
+    {
+     "t": "milkar",
+     "start": 2700,
+     "end": 3560
+    },
+    {
+     "t": "ek",
+     "start": 3560,
+     "end": 3700
+    },
+    {
+     "t": "system",
+     "start": 3700,
+     "end": 3980
+    },
+    {
+     "t": "banaya.",
+     "start": 3980,
+     "end": 4320
+    },
+    {
+     "t": "SI,",
+     "start": 4840,
+     "end": 5220
+    },
+    {
+     "t": "Systeme",
+     "start": 6160,
+     "end": 6380
+    },
+    {
+     "t": "International",
+     "start": 6380,
+     "end": 6860
+    },
+    {
+     "t": "d'Unites.",
+     "start": 6860,
+     "end": 7382
+    },
+    {
+     "t": "French",
+     "start": 7780,
+     "end": 8180
+    },
+    {
+     "t": "naam",
+     "start": 8180,
+     "end": 8520
+    },
+    {
+     "t": "hai,",
+     "start": 8520,
+     "end": 8560
+    },
+    {
+     "t": "matlab",
+     "start": 8640,
+     "end": 8820
+    },
+    {
+     "t": "International",
+     "start": 8820,
+     "end": 9240
+    },
+    {
+     "t": "System",
+     "start": 9240,
+     "end": 9660
+    },
+    {
+     "t": "of",
+     "start": 9660,
+     "end": 9860
+    },
+    {
+     "t": "Units.",
+     "start": 9860,
+     "end": 10180
+    },
+    {
+     "t": "Aaj",
+     "start": 10600,
+     "end": 10800
+    },
+    {
+     "t": "poori",
+     "start": 10800,
+     "end": 11220
+    },
+    {
+     "t": "duniya",
+     "start": 11220,
+     "end": 11520
+    },
+    {
+     "t": "science",
+     "start": 11520,
+     "end": 11960
+    },
+    {
+     "t": "me",
+     "start": 11960,
+     "end": 12160
+    },
+    {
+     "t": "yehi",
+     "start": 12160,
+     "end": 12500
+    },
+    {
+     "t": "use",
+     "start": 12500,
+     "end": 12700
+    },
+    {
+     "t": "karti",
+     "start": 12700,
+     "end": 13020
+    },
+    {
+     "t": "hai.",
+     "start": 13020,
+     "end": 13080
+    }
+   ]
+  },
+  {
+   "id": "s13",
+   "label": "SI system - 7 base units",
+   "slideId": "sl4",
+   "elementIds": [
+    "tbl-si"
+   ],
+   "audio": {
+    "src": "audio/s13.mp3",
+    "text": "SI ke 7 base units",
+    "spokenText": "SI me sirf saat base units hain. Saat. Length ke liye metre, mass ke liye kilogram, time ke liye second, electric current ke liye ampere, temperature ke liye kelvin, amount of substance ke liye mole, aur luminous intensity ke liye candela.",
+    "voice": "gemini-achird",
+    "durationMs": 15540
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 530,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 770,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1270,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1270,
+     "kind": "action",
+     "target": "tbl-si",
+     "action": "phase1001"
+    },
+    {
+     "t": 1690,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1990,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2330,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2910,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 3670,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 4070,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 4230,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 4410,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 4410,
+     "kind": "action",
+     "target": "tbl-si",
+     "action": "phase1002"
+    },
+    {
+     "t": 5170,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 5270,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 5510,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 5690,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 5690,
+     "kind": "action",
+     "target": "tbl-si",
+     "action": "phase1003"
+    },
+    {
+     "t": 6570,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 6690,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 6910,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 7130,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 7130,
+     "kind": "action",
+     "target": "tbl-si",
+     "action": "phase1004"
+    },
+    {
+     "t": 8030,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 8250,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 8650,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 8850,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 9030,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 9910,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 10210,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 10470,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 10690,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 11570,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 11790,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 12070,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 12390,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 12670,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 12850,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 13610,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 13710,
+     "kind": "word",
+     "word": 36
+    },
+    {
+     "t": 14270,
+     "kind": "word",
+     "word": 37
+    },
+    {
+     "t": 14510,
+     "kind": "word",
+     "word": 38
+    },
+    {
+     "t": 14890,
+     "kind": "word",
+     "word": 39
+    },
+    {
+     "t": 15070,
+     "kind": "word",
+     "word": 40
+    }
+   ],
+   "words": [
+    {
+     "t": "SI",
+     "start": 0,
+     "end": 680
+    },
+    {
+     "t": "me",
+     "start": 680,
+     "end": 920
+    },
+    {
+     "t": "sirf",
+     "start": 920,
+     "end": 1420
+    },
+    {
+     "t": "saat",
+     "start": 1420,
+     "end": 1840
+    },
+    {
+     "t": "base",
+     "start": 1840,
+     "end": 2140
+    },
+    {
+     "t": "units",
+     "start": 2140,
+     "end": 2480
+    },
+    {
+     "t": "hain.",
+     "start": 2480,
+     "end": 2800
+    },
+    {
+     "t": "Saat.",
+     "start": 3060,
+     "end": 3420
+    },
+    {
+     "t": "Length",
+     "start": 3820,
+     "end": 4220
+    },
+    {
+     "t": "ke",
+     "start": 4220,
+     "end": 4380
+    },
+    {
+     "t": "liye",
+     "start": 4380,
+     "end": 4560
+    },
+    {
+     "t": "metre,",
+     "start": 4560,
+     "end": 4900
+    },
+    {
+     "t": "mass",
+     "start": 5320,
+     "end": 5420
+    },
+    {
+     "t": "ke",
+     "start": 5420,
+     "end": 5660
+    },
+    {
+     "t": "liye",
+     "start": 5660,
+     "end": 5840
+    },
+    {
+     "t": "kilogram,",
+     "start": 5840,
+     "end": 6160
+    },
+    {
+     "t": "time",
+     "start": 6720,
+     "end": 6840
+    },
+    {
+     "t": "ke",
+     "start": 6840,
+     "end": 7060
+    },
+    {
+     "t": "liye",
+     "start": 7060,
+     "end": 7280
+    },
+    {
+     "t": "second,",
+     "start": 7280,
+     "end": 7620
+    },
+    {
+     "t": "electric",
+     "start": 8180,
+     "end": 8400
+    },
+    {
+     "t": "current",
+     "start": 8400,
+     "end": 8800
+    },
+    {
+     "t": "ke",
+     "start": 8800,
+     "end": 9000
+    },
+    {
+     "t": "liye",
+     "start": 9000,
+     "end": 9180
+    },
+    {
+     "t": "ampere,",
+     "start": 9180,
+     "end": 9540
+    },
+    {
+     "t": "temperature",
+     "start": 10060,
+     "end": 10360
+    },
+    {
+     "t": "ke",
+     "start": 10360,
+     "end": 10620
+    },
+    {
+     "t": "liye",
+     "start": 10620,
+     "end": 10840
+    },
+    {
+     "t": "kelvin,",
+     "start": 10840,
+     "end": 11140
+    },
+    {
+     "t": "amount",
+     "start": 11720,
+     "end": 11940
+    },
+    {
+     "t": "of",
+     "start": 11940,
+     "end": 12220
+    },
+    {
+     "t": "substance",
+     "start": 12220,
+     "end": 12540
+    },
+    {
+     "t": "ke",
+     "start": 12540,
+     "end": 12820
+    },
+    {
+     "t": "liye",
+     "start": 12820,
+     "end": 13000
+    },
+    {
+     "t": "mole,",
+     "start": 13000,
+     "end": 13200
+    },
+    {
+     "t": "aur",
+     "start": 13760,
+     "end": 13860
+    },
+    {
+     "t": "luminous",
+     "start": 13860,
+     "end": 14420
+    },
+    {
+     "t": "intensity",
+     "start": 14420,
+     "end": 14660
+    },
+    {
+     "t": "ke",
+     "start": 14660,
+     "end": 15040
+    },
+    {
+     "t": "liye",
+     "start": 15040,
+     "end": 15220
+    },
+    {
+     "t": "candela.",
+     "start": 15220,
+     "end": 15540
+    }
+   ]
+  },
+  {
+   "id": "s14",
+   "label": "SI system - 7 base units",
+   "slideId": "sl4",
+   "elementIds": [
+    "tbl-si2"
+   ],
+   "audio": {
+    "src": "audio/s14.mp3",
+    "text": "7 base -> infinite derived",
+    "spokenText": "Aur in saaton se hum baaki saari quantities ke units bana sakte hain. Speed, force, energy, pressure, sab. Yehi SI ki taqat hai. Saat base units, infinite derived units.",
+    "voice": "gemini-achird",
+    "durationMs": 12260
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 190,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 290,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 750,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 930,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1210,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 1610,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2210,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2610,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 2870,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3050,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 3250,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 3570,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 4090,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 4830,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 5430,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 5950,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 6510,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 7510,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 7770,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 8030,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 8250,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 8570,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 9190,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 9610,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 9810,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 10730,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 11070,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 11590,
+     "kind": "word",
+     "word": 28
+    }
+   ],
+   "words": [
+    {
+     "t": "Aur",
+     "start": 0,
+     "end": 340
+    },
+    {
+     "t": "in",
+     "start": 340,
+     "end": 440
+    },
+    {
+     "t": "saaton",
+     "start": 440,
+     "end": 900
+    },
+    {
+     "t": "se",
+     "start": 900,
+     "end": 1080
+    },
+    {
+     "t": "hum",
+     "start": 1080,
+     "end": 1360
+    },
+    {
+     "t": "baaki",
+     "start": 1360,
+     "end": 1760
+    },
+    {
+     "t": "saari",
+     "start": 1760,
+     "end": 2360
+    },
+    {
+     "t": "quantities",
+     "start": 2360,
+     "end": 2760
+    },
+    {
+     "t": "ke",
+     "start": 2760,
+     "end": 3020
+    },
+    {
+     "t": "units",
+     "start": 3020,
+     "end": 3200
+    },
+    {
+     "t": "bana",
+     "start": 3200,
+     "end": 3400
+    },
+    {
+     "t": "sakte",
+     "start": 3400,
+     "end": 3720
+    },
+    {
+     "t": "hain.",
+     "start": 3720,
+     "end": 4120
+    },
+    {
+     "t": "Speed,",
+     "start": 4240,
+     "end": 4580
+    },
+    {
+     "t": "force,",
+     "start": 4980,
+     "end": 5200
+    },
+    {
+     "t": "energy,",
+     "start": 5580,
+     "end": 5760
+    },
+    {
+     "t": "pressure,",
+     "start": 6100,
+     "end": 6320
+    },
+    {
+     "t": "sab.",
+     "start": 6660,
+     "end": 6820
+    },
+    {
+     "t": "Yehi",
+     "start": 7660,
+     "end": 7920
+    },
+    {
+     "t": "SI",
+     "start": 7920,
+     "end": 8180
+    },
+    {
+     "t": "ki",
+     "start": 8180,
+     "end": 8400
+    },
+    {
+     "t": "taqat",
+     "start": 8400,
+     "end": 8720
+    },
+    {
+     "t": "hai.",
+     "start": 8720,
+     "end": 8840
+    },
+    {
+     "t": "Saat",
+     "start": 9340,
+     "end": 9760
+    },
+    {
+     "t": "base",
+     "start": 9760,
+     "end": 9960
+    },
+    {
+     "t": "units,",
+     "start": 9960,
+     "end": 10320
+    },
+    {
+     "t": "infinite",
+     "start": 10880,
+     "end": 11220
+    },
+    {
+     "t": "derived",
+     "start": 11220,
+     "end": 11740
+    },
+    {
+     "t": "units.",
+     "start": 11740,
+     "end": 12260
+    }
+   ]
+  },
+  {
+   "id": "s15",
+   "label": "SI system - 7 base units",
+   "slideId": "sl4",
+   "elementIds": [
+    "t-supp"
+   ],
+   "audio": {
+    "src": "audio/s15.mp3",
+    "text": "+2 supplementary: radian, steradian",
+    "spokenText": "Ek chhota sa add-on. Saat base units ke alawa do supplementary units bhi hain. Plane angle ke liye radian, aur solid angle ke liye steradian. Ye dono dimensionless hote hain, matlab inka koi dimension formula nahi hota. Wo hum agle section me dekhenge.",
+    "voice": "gemini-achird",
+    "durationMs": 15860
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 130,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 530,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 750,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 1570,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 2130,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2350,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2690,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2870,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 3150,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3770,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 4550,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 4790,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 4990,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 5590,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 5910,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 6210,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 6410,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 6570,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 7490,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 7590,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 7910,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 8210,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 8470,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 8590,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 9810,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 9990,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 10350,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 11010,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 11290,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 11890,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 12150,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 12550,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 12690,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 12990,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 13470,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 13710,
+     "kind": "word",
+     "word": 36
+    },
+    {
+     "t": 14270,
+     "kind": "word",
+     "word": 37
+    },
+    {
+     "t": 14470,
+     "kind": "word",
+     "word": 38
+    },
+    {
+     "t": 14670,
+     "kind": "word",
+     "word": 39
+    },
+    {
+     "t": 15010,
+     "kind": "word",
+     "word": 40
+    },
+    {
+     "t": 15250,
+     "kind": "word",
+     "word": 41
+    },
+    {
+     "t": 15410,
+     "kind": "word",
+     "word": 42
+    }
+   ],
+   "words": [
+    {
+     "t": "Ek",
+     "start": 0,
+     "end": 280
+    },
+    {
+     "t": "chhota",
+     "start": 280,
+     "end": 680
+    },
+    {
+     "t": "sa",
+     "start": 680,
+     "end": 900
+    },
+    {
+     "t": "add-on.",
+     "start": 900,
+     "end": 1206
+    },
+    {
+     "t": "Saat",
+     "start": 1720,
+     "end": 2280
+    },
+    {
+     "t": "base",
+     "start": 2280,
+     "end": 2500
+    },
+    {
+     "t": "units",
+     "start": 2500,
+     "end": 2840
+    },
+    {
+     "t": "ke",
+     "start": 2840,
+     "end": 3020
+    },
+    {
+     "t": "alawa",
+     "start": 3020,
+     "end": 3300
+    },
+    {
+     "t": "do",
+     "start": 3300,
+     "end": 3920
+    },
+    {
+     "t": "supplementary",
+     "start": 3920,
+     "end": 4700
+    },
+    {
+     "t": "units",
+     "start": 4700,
+     "end": 4940
+    },
+    {
+     "t": "bhi",
+     "start": 4940,
+     "end": 5140
+    },
+    {
+     "t": "hain.",
+     "start": 5140,
+     "end": 5740
+    },
+    {
+     "t": "Plane",
+     "start": 5740,
+     "end": 6060
+    },
+    {
+     "t": "angle",
+     "start": 6060,
+     "end": 6360
+    },
+    {
+     "t": "ke",
+     "start": 6360,
+     "end": 6560
+    },
+    {
+     "t": "liye",
+     "start": 6560,
+     "end": 6720
+    },
+    {
+     "t": "radian,",
+     "start": 6720,
+     "end": 7140
+    },
+    {
+     "t": "aur",
+     "start": 7640,
+     "end": 7740
+    },
+    {
+     "t": "solid",
+     "start": 7740,
+     "end": 8060
+    },
+    {
+     "t": "angle",
+     "start": 8060,
+     "end": 8360
+    },
+    {
+     "t": "ke",
+     "start": 8360,
+     "end": 8620
+    },
+    {
+     "t": "liye",
+     "start": 8620,
+     "end": 8740
+    },
+    {
+     "t": "steradian.",
+     "start": 8740,
+     "end": 9280
+    },
+    {
+     "t": "Ye",
+     "start": 9960,
+     "end": 10140
+    },
+    {
+     "t": "dono",
+     "start": 10140,
+     "end": 10500
+    },
+    {
+     "t": "dimensionless",
+     "start": 10500,
+     "end": 11160
+    },
+    {
+     "t": "hote",
+     "start": 11160,
+     "end": 11440
+    },
+    {
+     "t": "hain,",
+     "start": 11440,
+     "end": 11560
+    },
+    {
+     "t": "matlab",
+     "start": 12040,
+     "end": 12300
+    },
+    {
+     "t": "inka",
+     "start": 12300,
+     "end": 12700
+    },
+    {
+     "t": "koi",
+     "start": 12700,
+     "end": 12840
+    },
+    {
+     "t": "dimension",
+     "start": 12840,
+     "end": 13140
+    },
+    {
+     "t": "formula",
+     "start": 13140,
+     "end": 13620
+    },
+    {
+     "t": "nahi",
+     "start": 13620,
+     "end": 13860
+    },
+    {
+     "t": "hota.",
+     "start": 13860,
+     "end": 14080
+    },
+    {
+     "t": "Wo",
+     "start": 14420,
+     "end": 14620
+    },
+    {
+     "t": "hum",
+     "start": 14620,
+     "end": 14820
+    },
+    {
+     "t": "agle",
+     "start": 14820,
+     "end": 15160
+    },
+    {
+     "t": "section",
+     "start": 15160,
+     "end": 15400
+    },
+    {
+     "t": "me",
+     "start": 15400,
+     "end": 15560
+    },
+    {
+     "t": "dekhenge.",
+     "start": 15560,
+     "end": 15860
+    }
+   ]
+  },
+  {
+   "id": "s16",
+   "label": "SI system - 7 base units",
+   "slideId": "sl4",
+   "elementIds": [
+    "mcq3"
+   ],
+   "audio": {
+    "src": "audio/s16.mp3",
+    "text": "Final check!",
+    "spokenText": "Final check. Temperature ka SI unit kya hai?",
+    "voice": "gemini-achird",
+    "durationMs": 3280
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 390,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 1290,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 1810,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 2050,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 2550,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2810,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 3030,
+     "kind": "word",
+     "word": 7
+    }
+   ],
+   "words": [
+    {
+     "t": "Final",
+     "start": 0,
+     "end": 540
+    },
+    {
+     "t": "check.",
+     "start": 540,
+     "end": 860
+    },
+    {
+     "t": "Temperature",
+     "start": 1440,
+     "end": 1960
+    },
+    {
+     "t": "ka",
+     "start": 1960,
+     "end": 2200
+    },
+    {
+     "t": "SI",
+     "start": 2200,
+     "end": 2700
+    },
+    {
+     "t": "unit",
+     "start": 2700,
+     "end": 2960
+    },
+    {
+     "t": "kya",
+     "start": 2960,
+     "end": 3180
+    },
+    {
+     "t": "hai?",
+     "start": 3180,
+     "end": 3280
+    }
+   ],
+   "mcq": {
+    "question": "Temperature ka SI unit?",
+    "options": [
+     "celsius",
+     "fahrenheit",
+     "kelvin",
+     "degree"
+    ],
+    "answerIndex": 2,
+    "xp": 10,
+    "elementId": "mcq3"
+   }
+  },
+  {
+   "id": "s17",
+   "label": "Recap",
+   "slideId": "sl5",
+   "elementIds": [
+    "t-recap"
+   ],
+   "audio": {
+    "src": "audio/s17.mp3",
+    "text": "Recap: unit, base/derived, CGS-FPS-MKS, SI ke 7",
+    "spokenText": "To aaj humne kya seekha. Ek, measurement ke liye unit chahiye, number akela adhoora hai. Do, base units se derived units bante hain. Teen, purane systems the CGS, FPS, MKS. Aur chaar, aaj ka standard hai SI, jisme saat base units hain, aur do supplementary.",
+    "voice": "gemini-achird",
+    "durationMs": 19920
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 210,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 410,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 570,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 770,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1490,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 2370,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2630,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2910,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 3090,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3390,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 4230,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 4470,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 4910,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 5270,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 6070,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 6870,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 7030,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 7390,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 7610,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 7970,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 8410,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 8730,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 9470,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 10210,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 10450,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 10750,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 11010,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 12330,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 13210,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 13810,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 14390,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 15250,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 15650,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 15770,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 16130,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 16350,
+     "kind": "word",
+     "word": 36
+    },
+    {
+     "t": 17250,
+     "kind": "word",
+     "word": 37
+    },
+    {
+     "t": 17450,
+     "kind": "word",
+     "word": 38
+    },
+    {
+     "t": 17670,
+     "kind": "word",
+     "word": 39
+    },
+    {
+     "t": 18090,
+     "kind": "word",
+     "word": 40
+    },
+    {
+     "t": 18430,
+     "kind": "word",
+     "word": 41
+    },
+    {
+     "t": 18690,
+     "kind": "word",
+     "word": 42
+    },
+    {
+     "t": 18930,
+     "kind": "word",
+     "word": 43
+    },
+    {
+     "t": 19110,
+     "kind": "word",
+     "word": 44
+    }
+   ],
+   "words": [
+    {
+     "t": "To",
+     "start": 0,
+     "end": 360
+    },
+    {
+     "t": "aaj",
+     "start": 360,
+     "end": 560
+    },
+    {
+     "t": "humne",
+     "start": 560,
+     "end": 720
+    },
+    {
+     "t": "kya",
+     "start": 720,
+     "end": 920
+    },
+    {
+     "t": "seekha.",
+     "start": 920,
+     "end": 1280
+    },
+    {
+     "t": "Ek,",
+     "start": 1640,
+     "end": 2100
+    },
+    {
+     "t": "measurement",
+     "start": 2520,
+     "end": 2780
+    },
+    {
+     "t": "ke",
+     "start": 2780,
+     "end": 3060
+    },
+    {
+     "t": "liye",
+     "start": 3060,
+     "end": 3240
+    },
+    {
+     "t": "unit",
+     "start": 3240,
+     "end": 3540
+    },
+    {
+     "t": "chahiye,",
+     "start": 3540,
+     "end": 3980
+    },
+    {
+     "t": "number",
+     "start": 4380,
+     "end": 4620
+    },
+    {
+     "t": "akela",
+     "start": 4620,
+     "end": 5060
+    },
+    {
+     "t": "adhoora",
+     "start": 5060,
+     "end": 5420
+    },
+    {
+     "t": "hai.",
+     "start": 5420,
+     "end": 5580
+    },
+    {
+     "t": "Do,",
+     "start": 6220,
+     "end": 6380
+    },
+    {
+     "t": "base",
+     "start": 7020,
+     "end": 7180
+    },
+    {
+     "t": "units",
+     "start": 7180,
+     "end": 7540
+    },
+    {
+     "t": "se",
+     "start": 7540,
+     "end": 7760
+    },
+    {
+     "t": "derived",
+     "start": 7760,
+     "end": 8120
+    },
+    {
+     "t": "units",
+     "start": 8120,
+     "end": 8560
+    },
+    {
+     "t": "bante",
+     "start": 8560,
+     "end": 8880
+    },
+    {
+     "t": "hain.",
+     "start": 8880,
+     "end": 9020
+    },
+    {
+     "t": "Teen,",
+     "start": 9620,
+     "end": 9820
+    },
+    {
+     "t": "purane",
+     "start": 10360,
+     "end": 10600
+    },
+    {
+     "t": "systems",
+     "start": 10600,
+     "end": 10900
+    },
+    {
+     "t": "the",
+     "start": 10900,
+     "end": 11160
+    },
+    {
+     "t": "CGS,",
+     "start": 11160,
+     "end": 11980
+    },
+    {
+     "t": "FPS,",
+     "start": 12480,
+     "end": 12800
+    },
+    {
+     "t": "MKS.",
+     "start": 13360,
+     "end": 13960
+    },
+    {
+     "t": "Aur",
+     "start": 13960,
+     "end": 14540
+    },
+    {
+     "t": "chaar,",
+     "start": 14540,
+     "end": 15080
+    },
+    {
+     "t": "aaj",
+     "start": 15400,
+     "end": 15800
+    },
+    {
+     "t": "ka",
+     "start": 15800,
+     "end": 15920
+    },
+    {
+     "t": "standard",
+     "start": 15920,
+     "end": 16280
+    },
+    {
+     "t": "hai",
+     "start": 16280,
+     "end": 16500
+    },
+    {
+     "t": "SI,",
+     "start": 16500,
+     "end": 16940
+    },
+    {
+     "t": "jisme",
+     "start": 17400,
+     "end": 17600
+    },
+    {
+     "t": "saat",
+     "start": 17600,
+     "end": 17820
+    },
+    {
+     "t": "base",
+     "start": 17820,
+     "end": 18240
+    },
+    {
+     "t": "units",
+     "start": 18240,
+     "end": 18580
+    },
+    {
+     "t": "hain,",
+     "start": 18580,
+     "end": 18840
+    },
+    {
+     "t": "aur",
+     "start": 18840,
+     "end": 19080
+    },
+    {
+     "t": "do",
+     "start": 19080,
+     "end": 19260
+    },
+    {
+     "t": "supplementary.",
+     "start": 19260,
+     "end": 19920
+    }
+   ]
+  },
+  {
+   "id": "s18",
+   "label": "Recap",
+   "slideId": "sl5",
+   "elementIds": [
+    "t-next"
+   ],
+   "audio": {
+    "src": "audio/s18.mp3",
+    "text": "Next: significant figures + dimensional analysis",
+    "spokenText": "Agle lecture me hum dekhenge significant figures, aur phir dimensional analysis, jahan hum units se formulae check karna seekhenge. Tab tak ke liye, XP lo, streak banao, aur doubt ho to poochte rehna. Milte hain agle lecture me.",
+    "voice": "gemini-achird",
+    "durationMs": 12640
+   },
+   "cues": [
+    {
+     "t": 0,
+     "kind": "word",
+     "word": 0
+    },
+    {
+     "t": 330,
+     "kind": "word",
+     "word": 1
+    },
+    {
+     "t": 570,
+     "kind": "word",
+     "word": 2
+    },
+    {
+     "t": 730,
+     "kind": "word",
+     "word": 3
+    },
+    {
+     "t": 810,
+     "kind": "word",
+     "word": 4
+    },
+    {
+     "t": 1130,
+     "kind": "word",
+     "word": 5
+    },
+    {
+     "t": 1610,
+     "kind": "word",
+     "word": 6
+    },
+    {
+     "t": 2410,
+     "kind": "word",
+     "word": 7
+    },
+    {
+     "t": 2670,
+     "kind": "word",
+     "word": 8
+    },
+    {
+     "t": 2850,
+     "kind": "word",
+     "word": 9
+    },
+    {
+     "t": 3310,
+     "kind": "word",
+     "word": 10
+    },
+    {
+     "t": 4330,
+     "kind": "word",
+     "word": 11
+    },
+    {
+     "t": 4690,
+     "kind": "word",
+     "word": 12
+    },
+    {
+     "t": 4890,
+     "kind": "word",
+     "word": 13
+    },
+    {
+     "t": 5230,
+     "kind": "word",
+     "word": 14
+    },
+    {
+     "t": 5430,
+     "kind": "word",
+     "word": 15
+    },
+    {
+     "t": 5970,
+     "kind": "word",
+     "word": 16
+    },
+    {
+     "t": 6030,
+     "kind": "word",
+     "word": 17
+    },
+    {
+     "t": 6310,
+     "kind": "word",
+     "word": 18
+    },
+    {
+     "t": 7350,
+     "kind": "word",
+     "word": 19
+    },
+    {
+     "t": 7490,
+     "kind": "word",
+     "word": 20
+    },
+    {
+     "t": 7650,
+     "kind": "word",
+     "word": 21
+    },
+    {
+     "t": 7750,
+     "kind": "word",
+     "word": 22
+    },
+    {
+     "t": 8030,
+     "kind": "word",
+     "word": 23
+    },
+    {
+     "t": 8290,
+     "kind": "word",
+     "word": 24
+    },
+    {
+     "t": 8810,
+     "kind": "word",
+     "word": 25
+    },
+    {
+     "t": 9070,
+     "kind": "word",
+     "word": 26
+    },
+    {
+     "t": 9490,
+     "kind": "word",
+     "word": 27
+    },
+    {
+     "t": 9950,
+     "kind": "word",
+     "word": 28
+    },
+    {
+     "t": 10270,
+     "kind": "word",
+     "word": 29
+    },
+    {
+     "t": 10490,
+     "kind": "word",
+     "word": 30
+    },
+    {
+     "t": 10610,
+     "kind": "word",
+     "word": 31
+    },
+    {
+     "t": 10910,
+     "kind": "word",
+     "word": 32
+    },
+    {
+     "t": 11550,
+     "kind": "word",
+     "word": 33
+    },
+    {
+     "t": 11850,
+     "kind": "word",
+     "word": 34
+    },
+    {
+     "t": 12010,
+     "kind": "word",
+     "word": 35
+    },
+    {
+     "t": 12050,
+     "kind": "word",
+     "word": 36
+    },
+    {
+     "t": 12330,
+     "kind": "word",
+     "word": 37
+    }
+   ],
+   "words": [
+    {
+     "t": "Agle",
+     "start": 0,
+     "end": 480
+    },
+    {
+     "t": "lecture",
+     "start": 480,
+     "end": 720
+    },
+    {
+     "t": "me",
+     "start": 720,
+     "end": 880
+    },
+    {
+     "t": "hum",
+     "start": 880,
+     "end": 960
+    },
+    {
+     "t": "dekhenge",
+     "start": 960,
+     "end": 1280
+    },
+    {
+     "t": "significant",
+     "start": 1280,
+     "end": 1760
+    },
+    {
+     "t": "figures,",
+     "start": 1760,
+     "end": 2260
+    },
+    {
+     "t": "aur",
+     "start": 2560,
+     "end": 2820
+    },
+    {
+     "t": "phir",
+     "start": 2820,
+     "end": 3000
+    },
+    {
+     "t": "dimensional",
+     "start": 3000,
+     "end": 3460
+    },
+    {
+     "t": "analysis,",
+     "start": 3460,
+     "end": 3980
+    },
+    {
+     "t": "jahan",
+     "start": 4480,
+     "end": 4840
+    },
+    {
+     "t": "hum",
+     "start": 4840,
+     "end": 5040
+    },
+    {
+     "t": "units",
+     "start": 5040,
+     "end": 5380
+    },
+    {
+     "t": "se",
+     "start": 5380,
+     "end": 5580
+    },
+    {
+     "t": "formulae",
+     "start": 5580,
+     "end": 6120
+    },
+    {
+     "t": "check",
+     "start": 6120,
+     "end": 6180
+    },
+    {
+     "t": "karna",
+     "start": 6180,
+     "end": 6460
+    },
+    {
+     "t": "seekhenge.",
+     "start": 6460,
+     "end": 6860
+    },
+    {
+     "t": "Tab",
+     "start": 7500,
+     "end": 7640
+    },
+    {
+     "t": "tak",
+     "start": 7640,
+     "end": 7800
+    },
+    {
+     "t": "ke",
+     "start": 7800,
+     "end": 7900
+    },
+    {
+     "t": "liye,",
+     "start": 7900,
+     "end": 8060
+    },
+    {
+     "t": "XP",
+     "start": 8180,
+     "end": 8440
+    },
+    {
+     "t": "lo,",
+     "start": 8440,
+     "end": 8660
+    },
+    {
+     "t": "streak",
+     "start": 8960,
+     "end": 9220
+    },
+    {
+     "t": "banao,",
+     "start": 9220,
+     "end": 9640
+    },
+    {
+     "t": "aur",
+     "start": 9640,
+     "end": 10100
+    },
+    {
+     "t": "doubt",
+     "start": 10100,
+     "end": 10420
+    },
+    {
+     "t": "ho",
+     "start": 10420,
+     "end": 10640
+    },
+    {
+     "t": "to",
+     "start": 10640,
+     "end": 10760
+    },
+    {
+     "t": "poochte",
+     "start": 10760,
+     "end": 11060
+    },
+    {
+     "t": "rehna.",
+     "start": 11060,
+     "end": 11260
+    },
+    {
+     "t": "Milte",
+     "start": 11700,
+     "end": 12000
+    },
+    {
+     "t": "hain",
+     "start": 12000,
+     "end": 12160
+    },
+    {
+     "t": "agle",
+     "start": 12160,
+     "end": 12200
+    },
+    {
+     "t": "lecture",
+     "start": 12200,
+     "end": 12480
+    },
+    {
+     "t": "me.",
+     "start": 12480,
+     "end": 12640
+    }
+   ]
+  }
+ ]
+}

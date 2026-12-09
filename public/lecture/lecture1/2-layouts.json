@@ -1,0 +1,288 @@
+{
+ "slides": [
+  {
+   "id": "sl1",
+   "label": "Kya hai ek unit",
+   "background": "#f6efe3",
+   "elements": [
+    {
+     "id": "title",
+     "type": "text",
+     "content": "Units and Measurements",
+     "hidden": true,
+     "style": {
+      "fontSize": 58,
+      "color": "#2b2320",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 90,
+      "w": 900,
+      "h": 90
+     }
+    },
+    {
+     "id": "t-unit",
+     "type": "text",
+     "content": "Unit = napne ka reference standard",
+     "hidden": true,
+     "style": {
+      "fontSize": 42,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 210,
+      "w": 900,
+      "h": 70
+     }
+    },
+    {
+     "id": "t-formula",
+     "type": "text",
+     "content": "measurement = <b>number</b> + <b>unit</b>",
+     "hidden": true,
+     "style": {
+      "fontSize": 44,
+      "color": "#b3402a"
+     },
+     "position": {
+      "x": 90,
+      "y": 300,
+      "w": 900,
+      "h": 70
+     }
+    },
+    {
+     "id": "mcq1",
+     "type": "mcq",
+     "hidden": true,
+     "position": {
+      "x": 90,
+      "y": 380,
+      "w": 900,
+      "h": 210
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl2",
+   "label": "Base vs derived units",
+   "background": "#eef4ec",
+   "elements": [
+    {
+     "id": "t-base",
+     "type": "text",
+     "content": "Saari quantities connected hain",
+     "hidden": true,
+     "style": {
+      "fontSize": 40,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 80,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "t-base2",
+     "type": "text",
+     "content": "<b>base</b> units se bante hain <b>derived</b> units",
+     "hidden": true,
+     "style": {
+      "fontSize": 40,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 150,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "fig-speed",
+     "type": "embed",
+     "src": "figs/fig-speed.html",
+     "hidden": true,
+     "position": {
+      "x": 240,
+      "y": 170,
+      "w": 600,
+      "h": 343
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl3",
+   "label": "Purane systems",
+   "background": "#f3eee8",
+   "elements": [
+    {
+     "id": "t-old",
+     "type": "text",
+     "content": "Purane systems: CGS, FPS, MKS",
+     "hidden": true,
+     "style": {
+      "fontSize": 40,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 60,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "tbl-old",
+     "type": "embed",
+     "src": "figs/tbl-old.html",
+     "hidden": true,
+     "position": {
+      "x": 200,
+      "y": 120,
+      "w": 680,
+      "h": 380
+     }
+    },
+    {
+     "id": "mcq2",
+     "type": "mcq",
+     "hidden": true,
+     "position": {
+      "x": 90,
+      "y": 370,
+      "w": 900,
+      "h": 220
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl4",
+   "label": "SI system - 7 base units",
+   "background": "#eef2f6",
+   "elements": [
+    {
+     "id": "t-si",
+     "type": "text",
+     "content": "SI = International System of Units",
+     "hidden": true,
+     "style": {
+      "fontSize": 44,
+      "color": "#2b2320",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 50,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "tbl-si",
+     "type": "embed",
+     "src": "figs/tbl-si.html",
+     "hidden": true,
+     "position": {
+      "x": 200,
+      "y": 100,
+      "w": 680,
+      "h": 370
+     }
+    },
+    {
+     "id": "tbl-si2",
+     "type": "text",
+     "content": "7 base -&gt; infinite derived. Yehi SI ki taqat.",
+     "hidden": true,
+     "style": {
+      "fontSize": 36,
+      "color": "#2b6f3f",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 478,
+      "w": 900,
+      "h": 45
+     }
+    },
+    {
+     "id": "t-supp",
+     "type": "text",
+     "content": "+2 supplementary: radian, steradian",
+     "hidden": true,
+     "style": {
+      "fontSize": 34,
+      "color": "#4a3f35"
+     },
+     "position": {
+      "x": 90,
+      "y": 528,
+      "w": 900,
+      "h": 45
+     }
+    },
+    {
+     "id": "mcq3",
+     "type": "mcq",
+     "hidden": true,
+     "position": {
+      "x": 90,
+      "y": 370,
+      "w": 900,
+      "h": 220
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl5",
+   "label": "Recap",
+   "background": "#f6efe3",
+   "elements": [
+    {
+     "id": "t-recap",
+     "type": "text",
+     "content": "Recap: unit zaroori hai | base se derived | CGS-FPS-MKS | SI ke 7 + 2",
+     "hidden": true,
+     "style": {
+      "fontSize": 34,
+      "color": "#2b2320"
+     },
+     "position": {
+      "x": 90,
+      "y": 120,
+      "w": 900,
+      "h": 120
+     }
+    },
+    {
+     "id": "t-next",
+     "type": "text",
+     "content": "Next: significant figures + dimensional analysis",
+     "hidden": true,
+     "style": {
+      "fontSize": 36,
+      "color": "#b3402a",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 300,
+      "w": 900,
+      "h": 60
+     }
+    }
+   ]
+  }
+ ]
+}
