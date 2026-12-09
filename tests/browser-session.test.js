@@ -65,7 +65,7 @@ test('service asleep / refused / no session support give plain messages', async 
   process.env.BROWSER_URL = 'http://127.0.0.1:9'; process.env.BROWSER_TOKEN = 't'; process.env.DAX_BROWSER_SESSIONS = '1';
   assert.match((await BS.run('browser_open', { url: 'https://example.com/', official_reason: 'official site per search' }, { sid: 't5' })).text, /asleep/);
   const s = await serve((q, r) => { r.statusCode = 404; r.end('{}'); }); cfg(s);
-  assert.match((await BS.run('browser_open', { url: 'https://example.com/', official_reason: 'official site per search' }, { sid: 't5' })).text, /no session support|ended/); s.close();
+  assert.match((await BS.run('browser_open', { url: 'https://example.com/', official_reason: 'official site per search' }, { sid: 't5' })).text, /404.*(may not support|ended)/); s.close();
 });
 test('wiring: tools registered only with the flag, offered, shots sent as images frame, screenshot route', () => {
   const a = fs.readFileSync(path.join(__dirname, '..', '11-agentkit.js'), 'utf8'), v = fs.readFileSync(path.join(__dirname, '..', '6-server.js'), 'utf8');
