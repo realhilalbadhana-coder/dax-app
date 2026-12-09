@@ -1,0 +1,576 @@
+{
+ "version": 2,
+ "skin": "notebook-ink",
+ "slides": [
+  {
+   "id": "sl1",
+   "label": "Kya hai ek unit",
+   "background": "#fdfbf4",
+   "elements": [
+    {
+     "id": "title",
+     "type": "text",
+     "content": "Units and Measurements",
+     "ink": true,
+     "hidden": true,
+     "style": {
+      "fontSize": 52,
+      "color": "#2b4acb",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 52,
+      "w": 900,
+      "h": 80
+     }
+    },
+    {
+     "id": "t-unit",
+     "type": "text",
+     "content": "Unit = napne ka <b>reference standard</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "table ki lambai",
+     "style": {
+      "fontSize": 40,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 90,
+      "y": 168,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "t-ex",
+     "type": "text",
+     "content": "table = <b>1.5 foot</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "dedh foot lamba",
+     "style": {
+      "fontSize": 30,
+      "color": "#6a7290",
+      "italic": true
+     },
+     "position": {
+      "x": 90,
+      "y": 330,
+      "w": 500,
+      "h": 48
+     }
+    },
+    {
+     "id": "t-formula",
+     "type": "text",
+     "content": "measurement = <b>number</b> + <b>unit</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "ek number",
+     "style": {
+      "fontSize": 42,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 90,
+      "y": 252,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "q1",
+     "type": "text",
+     "content": "Q. 'meri height <b>170</b> hai' - isme kya missing hai?",
+     "ink": true,
+     "hidden": true,
+     "quiz": true,
+     "revealAt": "agar main bolu",
+     "style": {
+      "fontSize": 36,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 120,
+      "y": 148,
+      "w": 840,
+      "h": 60
+     }
+    },
+    {
+     "id": "mcq1",
+     "type": "mcq",
+     "hidden": true,
+     "revealAt": "kya missing",
+     "position": {
+      "x": 270,
+      "y": 225,
+      "w": 540,
+      "h": 260
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl2",
+   "label": "Base vs derived units",
+   "background": "#fdfbf4",
+   "elements": [
+    {
+     "id": "t-base",
+     "type": "text",
+     "content": "Saari quantities <b>connected</b> hain",
+     "ink": true,
+     "hidden": true,
+     "style": {
+      "fontSize": 38,
+      "color": "#2b4acb",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 70,
+      "y": 46,
+      "w": 940,
+      "h": 55
+     }
+    },
+    {
+     "id": "t-speedex",
+     "type": "text",
+     "content": "speed = distance / time",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "distance upon time",
+     "style": {
+      "fontSize": 30,
+      "color": "#6a7290",
+      "italic": true
+     },
+     "position": {
+      "x": 70,
+      "y": 118,
+      "w": 400,
+      "h": 48
+     }
+    },
+    {
+     "id": "t-base2",
+     "type": "text",
+     "content": "<b>base</b> units se bante hain <b>derived</b> units",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "isliye humein",
+     "style": {
+      "fontSize": 34,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 70,
+      "y": 196,
+      "w": 390,
+      "h": 100
+     }
+    },
+    {
+     "id": "t-baseex",
+     "type": "text",
+     "content": "length, mass, time → <b>base</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "jaise length",
+     "style": {
+      "fontSize": 29,
+      "color": "#6a7290"
+     },
+     "position": {
+      "x": 70,
+      "y": 306,
+      "w": 390,
+      "h": 48
+     }
+    },
+    {
+     "id": "fig-speed",
+     "type": "embed",
+     "src": "figs/fig-speed.html",
+     "hidden": true,
+     "revealAt": "example dekho",
+     "position": {
+      "x": 480,
+      "y": 150,
+      "w": 560,
+      "h": 320
+     }
+    },
+    {
+     "id": "q-newton",
+     "type": "text",
+     "content": "Q. <b>newton</b> - base unit ya derived unit?",
+     "ink": true,
+     "hidden": true,
+     "quiz": true,
+     "revealAt": "force ka unit",
+     "style": {
+      "fontSize": 38,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 140,
+      "y": 200,
+      "w": 800,
+      "h": 60
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl3",
+   "label": "Purane systems",
+   "background": "#fdfbf4",
+   "elements": [
+    {
+     "id": "t-old",
+     "type": "text",
+     "content": "Purane systems: <b>CGS, FPS, MKS</b>",
+     "ink": true,
+     "hidden": true,
+     "style": {
+      "fontSize": 40,
+      "color": "#2b4acb",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 42,
+      "w": 900,
+      "h": 55
+     }
+    },
+    {
+     "id": "tbl-old",
+     "type": "embed",
+     "src": "figs/tbl-old.html",
+     "hidden": true,
+     "revealAt": "dekho table",
+     "position": {
+      "x": 200,
+      "y": 108,
+      "w": 680,
+      "h": 368
+     }
+    },
+    {
+     "id": "t-conf",
+     "type": "text",
+     "content": "ek hi cheez, teen alag units = <b>confusion!</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "confusion to hona",
+     "style": {
+      "fontSize": 29,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 90,
+      "y": 492,
+      "w": 900,
+      "h": 45
+     }
+    },
+    {
+     "id": "q2",
+     "type": "text",
+     "content": "Q. <b>MKS</b> system me mass ka unit kya tha?",
+     "ink": true,
+     "hidden": true,
+     "quiz": true,
+     "revealAt": "mks system",
+     "style": {
+      "fontSize": 36,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 120,
+      "y": 148,
+      "w": 840,
+      "h": 60
+     }
+    },
+    {
+     "id": "mcq2",
+     "type": "mcq",
+     "hidden": true,
+     "revealAt": "kya tha",
+     "position": {
+      "x": 270,
+      "y": 225,
+      "w": 540,
+      "h": 260
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl4",
+   "label": "SI system - 7 base units",
+   "background": "#fdfbf4",
+   "elements": [
+    {
+     "id": "t-si",
+     "type": "text",
+     "content": "<b>SI</b> = International System of Units",
+     "ink": true,
+     "hidden": true,
+     "style": {
+      "fontSize": 44,
+      "color": "#2b4acb",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 36,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "t-sifr",
+     "type": "text",
+     "content": "Systeme International d'Unites (French)",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "systeme international",
+     "style": {
+      "fontSize": 26,
+      "color": "#6a7290",
+      "italic": true
+     },
+     "position": {
+      "x": 90,
+      "y": 102,
+      "w": 700,
+      "h": 42
+     }
+    },
+    {
+     "id": "tbl-si",
+     "type": "embed",
+     "src": "figs/tbl-si.html",
+     "hidden": true,
+     "revealAt": "sirf saat",
+     "position": {
+      "x": 210,
+      "y": 140,
+      "w": 660,
+      "h": 355
+     }
+    },
+    {
+     "id": "tbl-si2",
+     "type": "text",
+     "content": "7 base units → <b>infinite</b> derived units. Yehi SI ki taqat!",
+     "ink": true,
+     "hidden": true,
+     "box": true,
+     "revealAt": "in saaton se",
+     "style": {
+      "fontSize": 27,
+      "color": "#1e7a34"
+     },
+     "position": {
+      "x": 130,
+      "y": 503,
+      "w": 820,
+      "h": 50
+     }
+    },
+    {
+     "id": "t-supp",
+     "type": "text",
+     "content": "+2 supplementary: <b>radian</b> (plane angle), <b>steradian</b> (solid angle)",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "chhota sa add-on",
+     "style": {
+      "fontSize": 24,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 90,
+      "y": 557,
+      "w": 940,
+      "h": 38
+     }
+    },
+    {
+     "id": "q3",
+     "type": "text",
+     "content": "Q. <b>temperature</b> ka SI unit kya hai?",
+     "ink": true,
+     "hidden": true,
+     "quiz": true,
+     "revealAt": "final check",
+     "style": {
+      "fontSize": 36,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 120,
+      "y": 148,
+      "w": 840,
+      "h": 60
+     }
+    },
+    {
+     "id": "mcq3",
+     "type": "mcq",
+     "hidden": true,
+     "revealAt": "kya hai",
+     "position": {
+      "x": 270,
+      "y": 225,
+      "w": 540,
+      "h": 260
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl5",
+   "label": "Recap",
+   "background": "#fdfbf4",
+   "elements": [
+    {
+     "id": "r-title",
+     "type": "text",
+     "content": "Aaj humne seekha:",
+     "ink": true,
+     "hidden": true,
+     "style": {
+      "fontSize": 44,
+      "color": "#2b4acb",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 50,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "r1",
+     "type": "text",
+     "content": "1. measurement ke liye <b>unit</b> chahiye",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "measurement ke liye",
+     "style": {
+      "fontSize": 30,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 110,
+      "y": 140,
+      "w": 860,
+      "h": 50
+     }
+    },
+    {
+     "id": "r2",
+     "type": "text",
+     "content": "2. <b>base</b> units se bante hain <b>derived</b> units",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "do base units",
+     "style": {
+      "fontSize": 30,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 110,
+      "y": 215,
+      "w": 860,
+      "h": 50
+     }
+    },
+    {
+     "id": "r3",
+     "type": "text",
+     "content": "3. purane systems: <b>CGS, FPS, MKS</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "teen purane",
+     "style": {
+      "fontSize": 30,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 110,
+      "y": 290,
+      "w": 860,
+      "h": 50
+     }
+    },
+    {
+     "id": "r4",
+     "type": "text",
+     "content": "4. <b>SI</b> = aaj ka standard (7 base + 2 supplementary)",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "chaar aaj ka",
+     "style": {
+      "fontSize": 30,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 110,
+      "y": 365,
+      "w": 860,
+      "h": 50
+     }
+    },
+    {
+     "id": "t-next",
+     "type": "text",
+     "content": "Next: <b>significant figures</b> + <b>dimensional analysis</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "agle lecture",
+     "style": {
+      "fontSize": 30,
+      "color": "#2b4acb",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 462,
+      "w": 900,
+      "h": 50
+     }
+    },
+    {
+     "id": "t-streak",
+     "type": "text",
+     "content": "XP lo, streak banao, doubt poochte rehna!",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "xp lo",
+     "style": {
+      "fontSize": 26,
+      "color": "#6a7290",
+      "italic": true
+     },
+     "position": {
+      "x": 90,
+      "y": 520,
+      "w": 900,
+      "h": 45
+     }
+    }
+   ]
+  }
+ ]
+}
