@@ -1,0 +1,299 @@
+{
+ "specVersion": 1,
+ "lecture": "phy11-ch01-lecture1",
+ "title": "Units and Measurements - L1: Units kya hain, SI system",
+ "ncert": {
+  "pdf": "keph101.pdf",
+  "sections": [
+   "1.1",
+   "1.2"
+  ]
+ },
+ "targetMinutes": 9,
+ "voice": "PENDING-HILAL-PICK (hi-IN-SwaraNeural default)",
+ "note": "Authoring spec: har step ka spokenText yahi TTS ko jayega. Roman Hinglish. NCERT facts, original wording.",
+ "slides": [
+  {
+   "id": "sl1",
+   "label": "Kya hai ek unit",
+   "steps": [
+    {
+     "id": "s01",
+     "elements": [
+      "title"
+     ],
+     "spoken": "To bhai, namaste. Aaj hum shuru kar rahe hain Class 11 Physics ka pehla chapter, Units and Measurements. Chalo seedha shuru karte hain.",
+     "caption": "Units and Measurements - Lecture 1",
+     "anchors": [
+      "to=title:underline"
+     ]
+    },
+    {
+     "id": "s02",
+     "elements": [
+      "t-unit",
+      "t-ex"
+     ],
+     "spoken": "Socho tumhe ek table ki lambai batani hai. Tum keh sakte ho, table dedh foot lamba hai. Foot yahan ek unit hai. Matlab, kisi bhi cheez ko napne ke liye humein ek reference standard chahiye. Usi reference standard ko kehte hain unit.",
+     "caption": "Unit = napne ka reference standard"
+    },
+    {
+     "id": "s03",
+     "elements": [
+      "t-formula"
+     ],
+     "spoken": "Aur jab bhi hum koi measurement likhte hain, usme do cheezein hoti hain. Ek number, aur ek unit. Jaise 1.5 foot. Number akela kuch nahi batata. Sirf 1.5? 1.5 kya bhai? Unit ke bina measurement adhoora hai.",
+     "caption": "Measurement = number + unit",
+     "anchors": []
+    },
+    {
+     "id": "s04",
+     "elements": [
+      "q1",
+      "mcq1"
+     ],
+     "spoken": "Quick check. Agar main bolu, meri height 170 hai. Isme kya missing hai?",
+     "caption": "Quick check!",
+     "mcq": {
+      "question": "'Meri height 170 hai' - isme kya missing hai?",
+      "options": [
+       "number",
+       "unit",
+       "kuch nahi, sahi hai",
+       "decimal point"
+      ],
+      "answerIndex": 1,
+      "xp": 10
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl2",
+   "label": "Base vs derived units",
+   "steps": [
+    {
+     "id": "s05",
+     "elements": [
+      "t-base",
+      "t-speedex"
+     ],
+     "spoken": "Ab physics me quantities to bohot saari hain. Length, mass, time, speed, force, energy, pressure. Lekin ek interesting baat. Ye saari quantities aapas me connected hain. Jaise speed kya hai? Distance upon time. Matlab length aur time se speed banti hai.",
+     "caption": "Saari quantities connected hain"
+    },
+    {
+     "id": "s06",
+     "elements": [
+      "t-base2",
+      "t-baseex"
+     ],
+     "spoken": "Isliye humein har quantity ke liye alag unit nahi chahiye. Kuch basic quantities ke units chahiye, jinhe kehte hain base units, ya fundamental units. Jaise length, mass, time. Aur baaki sab ke units inhi se bana lete hain. Unhe kehte hain derived units.",
+     "caption": "Base units se bante hain derived units",
+     "anchors": [
+      "base=t-base2:underline",
+      "derived=t-base2:underline"
+     ]
+    },
+    {
+     "id": "s07",
+     "elements": [
+      "fig-speed"
+     ],
+     "spoken": "Example dekho. Speed ka unit hai meter per second. Meter aaya length se, second aaya time se. To meter per second ek derived unit hai, jo do base units se milke bana.",
+     "caption": "m/s = meter (length) + second (time)",
+     "anchors": [
+      "meter=fig-speed:phase1001",
+      "second=fig-speed:phase1002"
+     ]
+    },
+    {
+     "id": "s08",
+     "elements": [
+      "q-newton"
+     ],
+     "spoken": "Ab tum batao. Force ka unit hota hai newton. Newton ek base unit hai ya derived unit? Soch ke type karo, base ya derived.",
+     "caption": "Tumhari baari: newton - base ya derived?",
+     "takeInput": {
+      "prompt": "Newton base unit hai ya derived unit?",
+      "rubric": {
+       "v": 1,
+       "type": "reason",
+       "concept": "derived-unit-newton",
+       "answer": "derived - kyuki newton banta hai kg, meter aur second se (kg m/s2)",
+       "accept": [
+        "derived",
+        "derived unit",
+        "derive",
+        "drived"
+       ],
+       "criteria": [
+        "Says newton is a derived unit (bonus: mentions it comes from kg, m, s)"
+       ],
+       "language": "Hinglish"
+      },
+      "xp": 15
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl3",
+   "label": "Purane systems",
+   "steps": [
+    {
+     "id": "s09",
+     "elements": [
+      "t-old"
+     ],
+     "spoken": "Ab thoda history. Pehle alag alag countries alag systems use karti thi. Teen famous systems the. CGS, jisme centimetre, gram, second. FPS, jisme foot, pound, second. Aur MKS, jisme metre, kilogram, second.",
+     "caption": "Purane systems: CGS, FPS, MKS"
+    },
+    {
+     "id": "s10",
+     "elements": [
+      "tbl-old",
+      "t-conf"
+     ],
+     "spoken": "Dekho table me. CGS me length ka unit centimetre. FPS me foot. MKS me metre. Mass ke liye gram, pound, kilogram. Time ke liye teeno me second hi tha. Matlab ek hi cheez ke teen alag alag units. Confusion to hona hi tha.",
+     "caption": "Ek hi cheez, teen units = confusion",
+     "anchors": [
+      "centimetre=tbl-old:phase1001",
+      "foot=tbl-old:phase1002",
+      "metre=tbl-old:phase1003"
+     ]
+    },
+    {
+     "id": "s11",
+     "elements": [
+      "q2",
+      "mcq2"
+     ],
+     "spoken": "Lock your guess. MKS system me mass ka unit kya tha?",
+     "caption": "Guess lock karo!",
+     "mcq": {
+      "question": "MKS system me mass ka unit?",
+      "options": [
+       "gram",
+       "pound",
+       "kilogram",
+       "quintal"
+      ],
+      "answerIndex": 2,
+      "xp": 10
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl4",
+   "label": "SI system - 7 base units",
+   "steps": [
+    {
+     "id": "s12",
+     "elements": [
+      "t-si",
+      "t-sifr"
+     ],
+     "spoken": "Isi confusion ko khatam karne ke liye duniya ne milkar ek system banaya. SI, Systeme International d'Unites. French naam hai, matlab International System of Units. Aaj poori duniya science me yehi use karti hai.",
+     "caption": "SI = International System of Units"
+    },
+    {
+     "id": "s13",
+     "elements": [
+      "tbl-si"
+     ],
+     "spoken": "SI me sirf saat base units hain. Saat. Length ke liye metre, mass ke liye kilogram, time ke liye second, electric current ke liye ampere, temperature ke liye kelvin, amount of substance ke liye mole, aur luminous intensity ke liye candela.",
+     "caption": "SI ke 7 base units",
+     "anchors": [
+      "saat=tbl-si:phase1001",
+      "metre=tbl-si:phase1002",
+      "kilogram=tbl-si:phase1003",
+      "second=tbl-si:phase1004"
+     ]
+    },
+    {
+     "id": "s14",
+     "elements": [
+      "tbl-si2"
+     ],
+     "spoken": "Aur in saaton se hum baaki saari quantities ke units bana sakte hain. Speed, force, energy, pressure, sab. Yehi SI ki taqat hai. Saat base units, infinite derived units.",
+     "caption": "7 base -> infinite derived"
+    },
+    {
+     "id": "s15",
+     "elements": [
+      "t-supp"
+     ],
+     "spoken": "Ek chhota sa add-on. Saat base units ke alawa do supplementary units bhi hain. Plane angle ke liye radian, aur solid angle ke liye steradian. Ye dono dimensionless hote hain, matlab inka koi dimension formula nahi hota. Wo hum agle section me dekhenge.",
+     "caption": "+2 supplementary: radian, steradian"
+    },
+    {
+     "id": "s16",
+     "elements": [
+      "q3",
+      "mcq3"
+     ],
+     "spoken": "Final check. Temperature ka SI unit kya hai?",
+     "caption": "Final check!",
+     "mcq": {
+      "question": "Temperature ka SI unit?",
+      "options": [
+       "celsius",
+       "fahrenheit",
+       "kelvin",
+       "degree"
+      ],
+      "answerIndex": 2,
+      "xp": 10
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl5",
+   "label": "Recap",
+   "steps": [
+    {
+     "id": "s17",
+     "elements": [
+      "r-title",
+      "r1",
+      "r2",
+      "r3",
+      "r4"
+     ],
+     "spoken": "To aaj humne kya seekha. Ek, measurement ke liye unit chahiye, number akela adhoora hai. Do, base units se derived units bante hain. Teen, purane systems the CGS, FPS, MKS. Aur chaar, aaj ka standard hai SI, jisme saat base units hain, aur do supplementary.",
+     "caption": "Recap: unit, base/derived, CGS-FPS-MKS, SI ke 7"
+    },
+    {
+     "id": "s18",
+     "elements": [
+      "t-next",
+      "t-streak"
+     ],
+     "spoken": "Agle lecture me hum dekhenge significant figures, aur phir dimensional analysis, jahan hum units se formulae check karna seekhenge. Tab tak ke liye, XP lo, streak banao, aur doubt ho to poochte rehna. Milte hain agle lecture me.",
+     "caption": "Next: significant figures + dimensional analysis"
+    }
+   ]
+  }
+ ],
+ "figures_needed": [
+  {
+   "id": "fig-speed",
+   "desc": "speed = length/time build-up: meter block + second block combine into m/s"
+  },
+  {
+   "id": "tbl-old",
+   "desc": "CGS/FPS/MKS comparison table (3 cols x 3 rows), strokes underline each column as spoken"
+  },
+  {
+   "id": "tbl-si",
+   "desc": "7 base units table, rows highlight one by one"
+  }
+ ],
+ "checks": {
+  "mcq": 3,
+  "takeInput": 1
+ },
+ "estAudioCalls": 18
+}

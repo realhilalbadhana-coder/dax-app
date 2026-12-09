@@ -3,37 +3,70 @@
 <title>DAX Lecture Player</title>
 <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#2b2320;--accent:#c15f3c;--good:#2b6f3f;--bad:#b3402a}
-html,body{margin:0;height:100%;background:#1c1b19;font-family:Kalam,system-ui;color:var(--ink)}
+:root{--ink:#23325f;--blue:#2b4acb;--red:#c13b2a;--green:#1e7a34;--gray:#6a7290;--accent:#c15f3c;--good:#2b6f3f;--bad:#b3402a}
+html,body{margin:0;height:100%;background:#191817;font-family:Kalam,system-ui;color:var(--ink)}
 #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
-#stage{position:relative;width:1080px;height:600px;transform-origin:center;overflow:hidden;border-radius:8px;background:#f6efe3;transition:background .4s}
-.el{position:absolute;opacity:1;transition:opacity .45s}
+#stage{position:relative;width:1080px;height:600px;transform-origin:center;overflow:hidden;border-radius:6px;
+  background-color:#fdfbf4;
+  background-image:linear-gradient(90deg,transparent 68px,#e8a0a080 68px,#e8a0a080 70px,transparent 70px),
+    repeating-linear-gradient(0deg,transparent 0 33px,#dce4f2 33px,#dce4f2 34px);
+  transition:background-color .4s}
+#els{transition:opacity .25s}
+#els.slidefade{opacity:0}
+.el{position:absolute;opacity:1;transition:opacity .5s}
 .el.hidden{opacity:0;pointer-events:none}
-.mcq-opt{display:block;width:100%;margin:5px 0;padding:6px 14px;font:inherit;font-size:21px;text-align:left;background:#fff8;border:2px solid #2b232022;border-radius:12px;cursor:pointer}
-.mcq-opt:hover{border-color:var(--accent)}
-.mcq-opt.right{background:#2b6f3f22;border-color:var(--good)}
-.mcq-opt.wrong{background:#b3402a22;border-color:var(--bad)}
-.mcq-opt.locked{pointer-events:none;opacity:.85}
-#caption{position:absolute;left:0;right:0;bottom:58px;z-index:20;text-align:center;font-size:24px;color:#fff;text-shadow:0 1px 4px #000c;pointer-events:none}
-#caption .w{opacity:.45;transition:opacity .1s}#caption .w.on{opacity:1}
-#hud{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#0009;color:#fff;font-size:18px}
+.el.glow{animation:glowpop 1.1s ease-out}
+@keyframes glowpop{0%{filter:drop-shadow(0 0 12px #ffb347dd)}100%{filter:drop-shadow(0 0 0 #ffb34700)}}
+/* per-letter ink writing */
+.lt{opacity:0;display:inline-block;transform:translateY(3px) rotate(1.5deg);transition:opacity .14s linear,transform .2s ease-out}
+.lt.on{opacity:1;transform:none}
+/* green hand box */
+.boxg{border:3px solid var(--green);border-radius:255px 15px 225px 15px/15px 225px 15px 255px;padding:6px 18px;color:var(--green);display:inline-block}
+/* quiz spotlight: dim the board, keep quiz elements lit */
+body.quiz #els .el{opacity:.12}
+body.quiz #els .el.quiz-el.shown{opacity:1}
+body.quiz #ink{opacity:.12}
+/* MCQ paper cards */
+.mcq-q{font-size:30px;font-weight:700;color:var(--red);margin-bottom:10px}
+.mcq-opt{opacity:0;transform:translateY(10px) rotate(-.8deg);transition:opacity .3s,transform .35s cubic-bezier(.2,.9,.3,1.15),background .2s,border-color .2s;
+  display:block;width:100%;margin:9px 0;padding:10px 20px;font:inherit;font-size:26px;text-align:left;color:var(--ink);
+  background:#fffdf6;border:2px solid #23325f38;border-radius:4px 16px 6px 18px;box-shadow:2px 3px 0 #23325f1e;cursor:pointer}
+.el.shown .mcq-opt{opacity:1;transform:rotate(var(--rot,-.4deg))}
+.mcq-opt:hover{border-color:var(--blue)}
+.mcq-opt.right{background:#2b6f3f1e;border-color:var(--good)}
+.mcq-opt.wrong{background:#b3402a1e;border-color:var(--bad)}
+.mcq-opt.locked{pointer-events:none}
+/* captions: OFF by default, CC toggle */
+#caption{position:absolute;left:0;right:0;bottom:58px;z-index:20;text-align:center;font-size:24px;color:#23325f;text-shadow:0 1px 0 #fff;pointer-events:none;display:none}
+body.cc #caption{display:block}
+#caption .w{opacity:.4;transition:opacity .1s}#caption .w.on{opacity:1;font-weight:700}
+/* HUD: auto-hides while playing */
+#hud{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#23325fd9;color:#fff;font-size:18px;transition:opacity .4s;z-index:30}
+body.playing #hud{opacity:0;pointer-events:none}
+body.playing.showhud #hud{opacity:1;pointer-events:auto}
 #seek{flex:1;height:6px;background:#fff3;border-radius:3px;cursor:pointer;position:relative}
-#seekfill{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:3px;width:0}
+#seekfill{position:absolute;left:0;top:0;bottom:0;background:#ffb347;border-radius:3px;width:0}
 button.ctl{font:inherit;font-size:20px;background:none;border:none;color:#fff;cursor:pointer;padding:4px 10px}
-#xp{position:absolute;top:10px;right:14px;color:#fff;font-size:18px;text-shadow:0 1px 3px #0009}
-#inputbox{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);display:none;background:#fff;color:var(--ink);padding:16px;border-radius:14px;box-shadow:0 4px 24px #0006;width:520px}
-#inputbox input{font:inherit;font-size:22px;width:70%;padding:8px;border:2px solid #ccc;border-radius:8px}
-#inputbox button{font:inherit;font-size:22px;padding:8px 18px;background:var(--accent);color:#fff;border:none;border-radius:8px;cursor:pointer}
-#inputverdict{font-size:20px;margin-top:8px}
-#toast{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#000c;color:#fff;padding:8px 20px;border-radius:20px;font-size:20px;opacity:0;transition:opacity .3s}
+button.ctl.off{opacity:.45}
+#xp{position:absolute;top:12px;right:16px;color:var(--ink);font-size:20px;z-index:25}
+#xp.pop{animation:xppop .6s ease-out}
+@keyframes xppop{30%{transform:scale(1.35) rotate(-4deg);color:var(--green)}}
+/* takeInput paper bar */
+#inputbox{position:absolute;left:50%;bottom:80px;transform:translateX(-50%);display:none;background:#fffdf6;color:var(--ink);
+  padding:12px 16px;border:2px solid #23325f38;border-radius:6px 20px 8px 22px;box-shadow:3px 5px 0 #23325f1e,0 8px 30px #0003;width:560px;z-index:26}
+#inputbox input{font:inherit;font-size:24px;width:72%;padding:8px;border:none;border-bottom:2px dashed #23325f66;background:transparent;color:var(--ink);outline:none}
+#inputbox button{font:inherit;font-size:22px;padding:8px 18px;background:var(--blue);color:#fff;border:none;border-radius:4px 12px 5px 14px;cursor:pointer}
+#inputprompt{display:none}
+#inputverdict{font-size:22px;margin-top:6px}
+#toast{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#23325fe6;color:#fff;padding:8px 22px;border-radius:20px;font-size:20px;opacity:0;transition:opacity .3s;z-index:40}
 </style></head><body>
 <div id="wrap"><div id="stage">
   <div id="els"></div>
-  <svg id="ink" width="1080" height="600" style="position:absolute;inset:0;pointer-events:none"></svg>
+  <svg id="ink" width="1080" height="600" style="position:absolute;inset:0;pointer-events:none;transition:opacity .4s"></svg>
   <div id="caption" style="pointer-events:none"></div>
   <div id="xp">XP 0</div>
   <div id="inputbox"><div id="inputprompt" style="font-size:24px"></div>
-    <div style="margin-top:10px"><input id="inputfield" placeholder="apna jawab..."><button id="inputsend">Lock</button></div>
+    <div><input id="inputfield" placeholder="apna jawab likho..."><button id="inputsend">Lock</button></div>
     <div id="inputverdict"></div></div>
   <div id="toast"></div>
   <div id="hud">
@@ -42,19 +75,21 @@ button.ctl{font:inherit;font-size:20px;background:none;border:none;color:#fff;cu
     <button class="ctl" id="btnNext">&#187;</button>
     <div id="seek"><div id="seekfill"></div></div>
     <span id="timelab">0:00 / 0:00</span>
+    <button class="ctl off" id="btnCC">CC</button>
     <button class="ctl" id="btnDoubt">Doubt?</button>
   </div>
 </div></div>
 <script>
 "use strict";
-/* DAX Lecture Player v0 - audio-clock scheduler, seek-safe.
-   One reveal step = one mp3. Cues fire at word_start-150ms (set by cue compiler).
+/* DAX Lecture Player v2 - notebook skin, line-by-line reveal, ink writing, quiz spotlight.
+   One reveal step = one mp3. Word/reveal/action cues fire at word_start-150ms.
+   Reveal cues (kind:'reveal') un-hide slide elements as the voice reaches them.
    Figures get postMessage cues {type:'dax:phase'} and must rebuild state from frame(T). */
 const Q = new URLSearchParams(location.search);
 const BASE = Q.get('lecture') || '/lecture/lecture1/';
 const STAGE_W = 1080, STAGE_H = 600, SYNC_LEAD = 150;
 const $ = id => document.getElementById(id);
-let script=null, stepIdx=0, audio=new Audio(), playing=false, cuePtr=0, xp=0;
+let script=null, stepIdx=0, audio=new Audio(), playing=false, cuePtr=0, xp=0, ccOn=false;
 let elMap={}, figWin={}, strokeState={};
 
 function fit(){ const s=Math.min(innerWidth/STAGE_W, innerHeight/STAGE_H); $('stage').style.transform=`scale(${s})`; }
@@ -62,28 +97,63 @@ addEventListener('resize', fit); fit();
 
 function toast(m){ const t=$('toast'); t.textContent=m; t.style.opacity=1; setTimeout(()=>t.style.opacity=0,1800); }
 function fmt(ms){ ms=Math.max(0,ms|0); const s=ms/1000|0; return (s/60|0)+':'+String(s%60).padStart(2,'0'); }
+function addXp(n){ xp+=n; localStorage.setItem('daxlec-xp:'+script.scriptId,xp); const x=$('xp'); x.textContent='XP '+xp; x.classList.remove('pop'); void x.offsetWidth; x.classList.add('pop'); }
 
 async function boot(){
   script = await (await fetch(BASE.replace(/\/?$/,'/')+'script.json')).json();
+  xp = +(Q.get('startxp')||localStorage.getItem('daxlec-xp:'+script.scriptId)||0);
+  $('xp').textContent='XP '+xp;
   buildSlide(script.slides[0]);
   const saved = +localStorage.getItem('daxlec:'+script.scriptId) || 0;
   if (saved>0 && saved<script.steps.length) { stepIdx=saved; }
   loadStep(stepIdx, 0);
 }
 
+function splitInk(node){
+  const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+  const texts=[]; while(walker.nextNode())texts.push(walker.currentNode);
+  for(const t of texts){
+    const frag=document.createDocumentFragment();
+    for(const word of t.textContent.split(/(\s+)/)){
+      if(!word) continue;
+      if(/^\s+$/.test(word)){ frag.appendChild(document.createTextNode(word)); continue; }
+      const w=document.createElement('span'); w.style.display='inline-block'; w.style.whiteSpace='pre';
+      for(const ch of word){ const s=document.createElement('span'); s.className='lt'; s.textContent=ch; w.appendChild(s); }
+      frag.appendChild(w);
+    }
+    t.parentNode.replaceChild(frag,t);
+  }
+}
+function inkWrite(n, instant){
+  const spans=n.querySelectorAll('.lt');
+  spans.forEach((s,i)=>{ s.classList.remove('on'); s.style.transitionDelay=instant?'0s':(i*34)+'ms'; });
+  requestAnimationFrame(()=>requestAnimationFrame(()=>spans.forEach(s=>s.classList.add('on'))));
+}
+function revealEl(id, instant){
+  const n=elMap[id]; if(!n||n.classList.contains('shown'))return;
+  n.classList.remove('hidden'); n.classList.add('shown');
+  if(n.dataset.ink) inkWrite(n, !!instant);
+  if(n.classList.contains('quiz-el')) document.body.classList.add('quiz');
+  if(!instant){ n.classList.add('glow'); setTimeout(()=>n.classList.remove('glow'),1200); }
+}
+
 function buildSlide(slide){
-  $('stage').style.background = slide.background || '#f6efe3';
+  $('stage').style.backgroundColor = slide.background || '#fdfbf4';
   const box=$('els'); box.innerHTML=''; elMap={}; figWin={};
   for(const el of slide.elements){
     let node;
     if(el.type==='text'){ node=document.createElement('div'); node.innerHTML=el.content;
-      Object.assign(node.style,{fontSize:(el.style?.fontSize||32)+'px',color:el.style?.color||'#2b2320',fontWeight:el.style?.fontWeight||400}); }
+      Object.assign(node.style,{fontSize:(el.style?.fontSize||32)+'px',color:el.style?.color||'#23325f',
+        fontWeight:el.style?.fontWeight||400,fontStyle:el.style?.italic?'italic':'normal',lineHeight:el.style?.lineHeight||1.25});
+      if(el.box) node.classList.add('boxg'); }
     else if(el.type==='embed'){ node=document.createElement('iframe');
       node.src=BASE+el.src; node.style.border='none'; node.setAttribute('sandbox','allow-scripts');
       node.onload=()=>{ figWin[el.id]=node.contentWindow; }; }
     else if(el.type==='mcq'){ node=document.createElement('div'); node.dataset.mcq='1'; }
     if(!node) continue;
-    node.className='el'+(el.hidden?' hidden':''); node.dataset.elid=el.id;
+    node.className='el hidden'+(el.quiz||el.type==='mcq'?' quiz-el':'');
+    if(el.ink && el.type==='text'){ node.dataset.ink='1'; splitInk(node); }
+    node.dataset.elid=el.id;
     const p=el.position||{x:0,y:0,w:200,h:100};
     Object.assign(node.style,{left:p.x+'px',top:p.y+'px',width:p.w+'px',height:p.h+'px'});
     box.appendChild(node); elMap[el.id]=node;
@@ -92,15 +162,16 @@ function buildSlide(slide){
 
 function renderMcq(step){
   const m=step.mcq, host=elMap[m.elementId]; if(!host) return;
-  host.innerHTML='<div style="font-size:28px;font-weight:700">'+m.question+'</div>';
+  host.innerHTML='';
   m.options.forEach((opt,i)=>{
-    const b=document.createElement('button'); b.className='mcq-opt'; b.textContent=opt;
+    const b=document.createElement('button'); b.className='mcq-opt'; b.textContent=String.fromCharCode(65+i)+' · '+opt;
+    b.style.transitionDelay=(i*170)+'ms'; b.style.setProperty('--rot',(i%2? .5:-.5)+'deg');
     b.onclick=()=>{
       [...host.children].forEach(n=>n.classList&&n.classList.add('locked'));
       m.answered=true;
-      if(m.answerIndex==null){ b.classList.add('right'); toast('Guess locked!'); setTimeout(resume,900); }
-      else if(i===m.answerIndex){ b.classList.add('right'); xp+=m.xp||10; $('xp').textContent='XP '+xp; toast('Sahi jawab! +'+ (m.xp||10) +' XP'); setTimeout(next,900); }
-      else { b.classList.add('wrong'); host.children[1+m.answerIndex].classList.add('right'); toast('Sahi: '+m.options[m.answerIndex]); setTimeout(next,1400); }
+      if(m.answerIndex==null){ b.classList.add('right'); toast('Guess lock ho gaya!'); setTimeout(resume,900); }
+      else if(i===m.answerIndex){ b.classList.add('right'); addXp(m.xp||10); toast('Sahi jawab! +'+ (m.xp||10) +' XP'); setTimeout(next,1000); }
+      else { b.classList.add('wrong'); host.children[m.answerIndex].classList.add('right'); toast('Sahi: '+m.options[m.answerIndex]); setTimeout(next,1500); }
     };
     host.appendChild(b);
   });
@@ -112,8 +183,9 @@ function captionFor(step){
 }
 
 function strokesFor(step){
-  const ink=$('ink'); ink.innerHTML=''; strokeState={};
-  // demo strokes: underline actions drawn as hand lines under target elements
+  const ink=$('ink');
+  if(ink.dataset.slide!==step.slideId){ ink.innerHTML=''; ink.dataset.slide=step.slideId; }
+  strokeState={};
   for(const c of step.cues){
     if(c.kind!=='action') continue;
     if(c.action==='underline'){
@@ -123,8 +195,8 @@ function strokesFor(step){
       const p=document.createElementNS('http://www.w3.org/2000/svg','path');
       const mid=(x1+x2)/2;
       p.setAttribute('d',`M ${x1} ${y} Q ${mid} ${y+7} ${x2} ${y}`);
-      p.setAttribute('stroke','#b3402a'); p.setAttribute('stroke-width','3'); p.setAttribute('fill','none'); p.setAttribute('stroke-linecap','round');
-      const len=p.getTotalLength?0:0; ink.appendChild(p);
+      p.setAttribute('stroke','#c13b2a'); p.setAttribute('stroke-width','3'); p.setAttribute('fill','none'); p.setAttribute('stroke-linecap','round');
+      ink.appendChild(p);
       strokeState[c.target+':'+c.action]={node:p,t:c.t,dur:600};
     }
     if(c.action.startsWith('phase')){
@@ -136,14 +208,21 @@ function strokesFor(step){
 function loadStep(i, seekMs){
   stepIdx=i; const step=script.steps[i];
   const slide=script.slides.find(s=>s.id===step.slideId);
-  if($('els').dataset.slide!==slide.id){ buildSlide(slide); $('els').dataset.slide=slide.id; }
-  // element visibility: show elements from all steps up to and including this one on this slide
-  for(const el of slide.elements){ elMap[el.id].classList.toggle('hidden', !!el.hidden); }
-  for(let k=0;k<=i;k++){ const st=script.steps[k]; if(st.slideId===slide.id) st.elementIds.forEach(id=>elMap[id]?.classList.remove('hidden')); }
+  document.body.classList.remove('quiz');
+  if($('els').dataset.slide!==slide.id){
+    const box=$('els'); box.classList.add('slidefade');
+    buildSlide(slide); $('els').dataset.slide=slide.id;
+    requestAnimationFrame(()=>box.classList.remove('slidefade'));
+  } else {
+    for(const el of slide.elements){ const n=elMap[el.id]; n.classList.add('hidden'); n.classList.remove('shown','glow');
+      n.querySelectorAll('.lt').forEach(s=>s.classList.remove('on')); }
+  }
+  // instantly show everything earlier steps on this slide already taught
+  for(let k=0;k<i;k++){ const st=script.steps[k]; if(st.slideId===slide.id) st.elementIds.forEach(id=>revealEl(id,true)); }
   if(step.mcq) renderMcq(step);
   captionFor(step); strokesFor(step);
   cuePtr=0; audio.src=BASE+step.audio.src; audio.currentTime=(seekMs||0)/1000;
-  while(cuePtr<step.cues.length && step.cues[cuePtr].t<= (seekMs||0)) { fireCue(step.cues[cuePtr], true); cuePtr++; }
+  while(cuePtr<step.cues.length && step.cues[cuePtr].t<=(seekMs||0)) { fireCue(step.cues[cuePtr], true); cuePtr++; }
   if(step.takeInput) $('inputbox').style.display='none';
   $('timelab').textContent=fmt(seekMs)+' / --:--';
   if(playing) audio.play();
@@ -151,6 +230,7 @@ function loadStep(i, seekMs){
 
 function fireCue(cue, instant){
   if(cue.kind==='word'){ const s=document.getElementById('cw'+cue.word); if(s) s.classList.add('on'); return; }
+  if(cue.kind==='reveal'){ revealEl(cue.target, instant); return; }
   if(cue.kind!=='action') return;
   const key=cue.target+':'+cue.action, st=strokeState[key];
   if(st&&st.node){ st.node.style.transition=instant?'':'stroke-dashoffset .6s';
@@ -161,13 +241,16 @@ function fireCue(cue, instant){
 
 function tick(){
   if(!audio.paused){
-    const step=script.steps[stepIdx], t=audio.currentTime*1000;
-    while(cuePtr<step.cues.length && step.cues[cuePtr].t<=t) fireCue(step.cues[cuePtr++]);
-    $('timelab').textContent=fmt(t)+' / '+fmt(audio.duration*1000||0);
-    const total=script.steps.reduce((a,s)=>a+(s.durationMs||0),0);
-    const done=script.steps.slice(0,stepIdx).reduce((a,s)=>a+(s.durationMs||0),0)+t;
-    $('seekfill').style.width=(total?done/total*100:0)+'%';
+    const t=audio.currentTime*1000, step=script&&script.steps[stepIdx];
+    if(step){
+      while(cuePtr<step.cues.length && step.cues[cuePtr].t<=t) fireCue(step.cues[cuePtr++]);
+      $('timelab').textContent=fmt(t)+' / '+fmt(audio.duration*1000||0);
+      const total=script.steps.reduce((a,s)=>a+(s.durationMs||0),0);
+      const done=script.steps.slice(0,stepIdx).reduce((a,s)=>a+(s.durationMs||0),0)+t;
+      $('seekfill').style.width=(total?done/total*100:0)+'%';
+    }
   }
+  document.body.classList.toggle('playing', playing && !audio.paused);
   requestAnimationFrame(tick);
 }
 audio.addEventListener('loadedmetadata',()=>{ const s=script.steps[stepIdx]; s.durationMs=audio.duration*1000; });
@@ -182,18 +265,24 @@ function showInput(s){
   $('inputsend').onclick=()=>{
     const v=$('inputfield').value.trim().toLowerCase();
     const ok=s.takeInput.rubric.accept.some(a=>v===a.toLowerCase()||v.includes(a.toLowerCase()));
-    if(ok){ $('inputverdict').innerHTML='<span style="color:var(--good)">Sahi! +'+(s.takeInput.xp||10)+' XP</span>'; xp+=s.takeInput.xp||10; $('xp').textContent='XP '+xp; setTimeout(()=>{$('inputbox').style.display='none';next();},1200); }
+    if(ok){ $('inputverdict').innerHTML='<span style="color:var(--good)">Sahi! +'+(s.takeInput.xp||10)+' XP</span>'; addXp(s.takeInput.xp||10); setTimeout(()=>{$('inputbox').style.display='none';next();},1200); }
     else { $('inputverdict').innerHTML='<span style="color:var(--bad)">Model answer: '+s.takeInput.rubric.answer+'</span>'; setTimeout(()=>{$('inputbox').style.display='none';next();},2200); }
   };
 }
 function resume(){ playing=true; audio.play(); }
-function next(){ if(stepIdx<script.steps.length-1){ localStorage.setItem('daxlec:'+script.scriptId, stepIdx+1); loadStep(stepIdx+1,0); } else { playing=false; toast('Lecture khatam! Total XP '+xp); localStorage.removeItem('daxlec:'+script.scriptId); } }
+function next(){ document.body.classList.remove('quiz');
+  if(stepIdx<script.steps.length-1){ localStorage.setItem('daxlec:'+script.scriptId, stepIdx+1); loadStep(stepIdx+1,0); }
+  else { playing=false; toast('Lecture khatam! Total XP '+xp); localStorage.removeItem('daxlec:'+script.scriptId); localStorage.removeItem('daxlec-xp:'+script.scriptId); } }
 $('btnPlay').onclick=()=>{ if(audio.paused){playing=true;audio.play();$('btnPlay').innerHTML='&#10073;&#10073;';} else {playing=false;audio.pause();$('btnPlay').innerHTML='&#9654;';} };
 $('btnNext').onclick=()=>{ playing=true; next(); };
 $('btnPrev').onclick=()=>{ if(stepIdx>0){ playing=true; loadStep(stepIdx-1,0);} };
+$('btnCC').onclick=()=>{ ccOn=!ccOn; document.body.classList.toggle('cc',ccOn); $('btnCC').classList.toggle('off',!ccOn); };
 $('seek').onclick=e=>{ const r=e.currentTarget.getBoundingClientRect(); const frac=(e.clientX-r.left)/r.width;
   const total=script.steps.reduce((a,s)=>a+(s.durationMs||0),0); let target=frac*total, acc=0;
   for(let i=0;i<script.steps.length;i++){ const d=script.steps[i].durationMs||0; if(target<=acc+d){ playing=true; loadStep(i,target-acc); break; } acc+=d; } };
 $('btnDoubt').onclick=()=>{ toast('Doubt engine: production me lecture yahan rukta hai aur live AI jawab deta hai'); };
+let hudTimer;
+addEventListener('mousemove',()=>{ document.body.classList.add('showhud'); clearTimeout(hudTimer); hudTimer=setTimeout(()=>document.body.classList.remove('showhud'),2200); });
+addEventListener('touchstart',()=>{ document.body.classList.add('showhud'); clearTimeout(hudTimer); hudTimer=setTimeout(()=>document.body.classList.remove('showhud'),2200); },{passive:true});
 tick(); boot();
 </script></body></html>

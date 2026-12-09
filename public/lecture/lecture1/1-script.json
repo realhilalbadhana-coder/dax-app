@@ -22,66 +22,110 @@
   {
    "id": "sl1",
    "label": "Kya hai ek unit",
-   "background": "#f6efe3",
+   "background": "#fdfbf4",
    "elements": [
     {
      "id": "title",
      "type": "text",
      "content": "Units and Measurements",
+     "ink": true,
      "hidden": true,
      "style": {
-      "fontSize": 58,
-      "color": "#2b2320",
+      "fontSize": 52,
+      "color": "#2b4acb",
       "fontWeight": 700
      },
      "position": {
       "x": 90,
-      "y": 90,
+      "y": 52,
       "w": 900,
-      "h": 90
+      "h": 80
      }
     },
     {
      "id": "t-unit",
      "type": "text",
-     "content": "Unit = napne ka reference standard",
+     "content": "Unit = napne ka <b>reference standard</b>",
+     "ink": true,
      "hidden": true,
+     "revealAt": "table ki lambai",
      "style": {
-      "fontSize": 42,
-      "color": "#2b2320"
+      "fontSize": 40,
+      "color": "#23325f"
      },
      "position": {
       "x": 90,
-      "y": 210,
+      "y": 168,
       "w": 900,
-      "h": 70
+      "h": 60
+     }
+    },
+    {
+     "id": "t-ex",
+     "type": "text",
+     "content": "table = <b>1.5 foot</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "dedh foot lamba",
+     "style": {
+      "fontSize": 30,
+      "color": "#6a7290",
+      "italic": true
+     },
+     "position": {
+      "x": 90,
+      "y": 330,
+      "w": 500,
+      "h": 48
      }
     },
     {
      "id": "t-formula",
      "type": "text",
      "content": "measurement = <b>number</b> + <b>unit</b>",
+     "ink": true,
      "hidden": true,
+     "revealAt": "ek number",
      "style": {
-      "fontSize": 44,
-      "color": "#b3402a"
+      "fontSize": 42,
+      "color": "#23325f"
      },
      "position": {
       "x": 90,
-      "y": 300,
+      "y": 252,
       "w": 900,
-      "h": 70
+      "h": 60
+     }
+    },
+    {
+     "id": "q1",
+     "type": "text",
+     "content": "Q. 'meri height <b>170</b> hai' - isme kya missing hai?",
+     "ink": true,
+     "hidden": true,
+     "quiz": true,
+     "revealAt": "agar main bolu",
+     "style": {
+      "fontSize": 36,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 120,
+      "y": 148,
+      "w": 840,
+      "h": 60
      }
     },
     {
      "id": "mcq1",
      "type": "mcq",
      "hidden": true,
+     "revealAt": "kya missing",
      "position": {
-      "x": 90,
-      "y": 380,
-      "w": 900,
-      "h": 210
+      "x": 270,
+      "y": 225,
+      "w": 540,
+      "h": 260
      }
     }
    ]
@@ -89,38 +133,79 @@
   {
    "id": "sl2",
    "label": "Base vs derived units",
-   "background": "#eef4ec",
+   "background": "#fdfbf4",
    "elements": [
     {
      "id": "t-base",
      "type": "text",
-     "content": "Saari quantities connected hain",
+     "content": "Saari quantities <b>connected</b> hain",
+     "ink": true,
      "hidden": true,
      "style": {
-      "fontSize": 40,
-      "color": "#2b2320"
+      "fontSize": 38,
+      "color": "#2b4acb",
+      "fontWeight": 700
      },
      "position": {
-      "x": 90,
-      "y": 80,
-      "w": 900,
-      "h": 60
+      "x": 70,
+      "y": 46,
+      "w": 940,
+      "h": 55
+     }
+    },
+    {
+     "id": "t-speedex",
+     "type": "text",
+     "content": "speed = distance / time",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "distance upon time",
+     "style": {
+      "fontSize": 30,
+      "color": "#6a7290",
+      "italic": true
+     },
+     "position": {
+      "x": 70,
+      "y": 118,
+      "w": 400,
+      "h": 48
      }
     },
     {
      "id": "t-base2",
      "type": "text",
      "content": "<b>base</b> units se bante hain <b>derived</b> units",
+     "ink": true,
      "hidden": true,
+     "revealAt": "isliye humein",
      "style": {
-      "fontSize": 40,
-      "color": "#2b2320"
+      "fontSize": 34,
+      "color": "#23325f"
      },
      "position": {
-      "x": 90,
-      "y": 150,
-      "w": 900,
-      "h": 60
+      "x": 70,
+      "y": 196,
+      "w": 390,
+      "h": 100
+     }
+    },
+    {
+     "id": "t-baseex",
+     "type": "text",
+     "content": "length, mass, time → <b>base</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "jaise length",
+     "style": {
+      "fontSize": 29,
+      "color": "#6a7290"
+     },
+     "position": {
+      "x": 70,
+      "y": 306,
+      "w": 390,
+      "h": 48
      }
     },
     {
@@ -128,11 +213,31 @@
      "type": "embed",
      "src": "figs/fig-speed.html",
      "hidden": true,
+     "revealAt": "example dekho",
      "position": {
-      "x": 240,
-      "y": 170,
-      "w": 600,
-      "h": 343
+      "x": 480,
+      "y": 150,
+      "w": 560,
+      "h": 320
+     }
+    },
+    {
+     "id": "q-newton",
+     "type": "text",
+     "content": "Q. <b>newton</b> - base unit ya derived unit?",
+     "ink": true,
+     "hidden": true,
+     "quiz": true,
+     "revealAt": "force ka unit",
+     "style": {
+      "fontSize": 38,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 140,
+      "y": 200,
+      "w": 800,
+      "h": 60
      }
     }
    ]
@@ -140,22 +245,24 @@
   {
    "id": "sl3",
    "label": "Purane systems",
-   "background": "#f3eee8",
+   "background": "#fdfbf4",
    "elements": [
     {
      "id": "t-old",
      "type": "text",
-     "content": "Purane systems: CGS, FPS, MKS",
+     "content": "Purane systems: <b>CGS, FPS, MKS</b>",
+     "ink": true,
      "hidden": true,
      "style": {
       "fontSize": 40,
-      "color": "#2b2320"
+      "color": "#2b4acb",
+      "fontWeight": 700
      },
      "position": {
       "x": 90,
-      "y": 60,
+      "y": 42,
       "w": 900,
-      "h": 60
+      "h": 55
      }
     },
     {
@@ -163,22 +270,61 @@
      "type": "embed",
      "src": "figs/tbl-old.html",
      "hidden": true,
+     "revealAt": "dekho table",
      "position": {
       "x": 200,
-      "y": 120,
+      "y": 108,
       "w": 680,
-      "h": 380
+      "h": 368
+     }
+    },
+    {
+     "id": "t-conf",
+     "type": "text",
+     "content": "ek hi cheez, teen alag units = <b>confusion!</b>",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "confusion to hona",
+     "style": {
+      "fontSize": 29,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 90,
+      "y": 492,
+      "w": 900,
+      "h": 45
+     }
+    },
+    {
+     "id": "q2",
+     "type": "text",
+     "content": "Q. <b>MKS</b> system me mass ka unit kya tha?",
+     "ink": true,
+     "hidden": true,
+     "quiz": true,
+     "revealAt": "mks system",
+     "style": {
+      "fontSize": 36,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 120,
+      "y": 148,
+      "w": 840,
+      "h": 60
      }
     },
     {
      "id": "mcq2",
      "type": "mcq",
      "hidden": true,
+     "revealAt": "kya tha",
      "position": {
-      "x": 90,
-      "y": 370,
-      "w": 900,
-      "h": 220
+      "x": 270,
+      "y": 225,
+      "w": 540,
+      "h": 260
      }
     }
    ]
@@ -186,16 +332,142 @@
   {
    "id": "sl4",
    "label": "SI system - 7 base units",
-   "background": "#eef2f6",
+   "background": "#fdfbf4",
    "elements": [
     {
      "id": "t-si",
      "type": "text",
-     "content": "SI = International System of Units",
+     "content": "<b>SI</b> = International System of Units",
+     "ink": true,
      "hidden": true,
      "style": {
       "fontSize": 44,
-      "color": "#2b2320",
+      "color": "#2b4acb",
+      "fontWeight": 700
+     },
+     "position": {
+      "x": 90,
+      "y": 36,
+      "w": 900,
+      "h": 60
+     }
+    },
+    {
+     "id": "t-sifr",
+     "type": "text",
+     "content": "Systeme International d'Unites (French)",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "systeme international",
+     "style": {
+      "fontSize": 26,
+      "color": "#6a7290",
+      "italic": true
+     },
+     "position": {
+      "x": 90,
+      "y": 102,
+      "w": 700,
+      "h": 42
+     }
+    },
+    {
+     "id": "tbl-si",
+     "type": "embed",
+     "src": "figs/tbl-si.html",
+     "hidden": true,
+     "revealAt": "sirf saat",
+     "position": {
+      "x": 210,
+      "y": 140,
+      "w": 660,
+      "h": 355
+     }
+    },
+    {
+     "id": "tbl-si2",
+     "type": "text",
+     "content": "7 base units → <b>infinite</b> derived units. Yehi SI ki taqat!",
+     "ink": true,
+     "hidden": true,
+     "box": true,
+     "revealAt": "in saaton se",
+     "style": {
+      "fontSize": 27,
+      "color": "#1e7a34"
+     },
+     "position": {
+      "x": 130,
+      "y": 503,
+      "w": 820,
+      "h": 50
+     }
+    },
+    {
+     "id": "t-supp",
+     "type": "text",
+     "content": "+2 supplementary: <b>radian</b> (plane angle), <b>steradian</b> (solid angle)",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "chhota sa add-on",
+     "style": {
+      "fontSize": 24,
+      "color": "#23325f"
+     },
+     "position": {
+      "x": 90,
+      "y": 557,
+      "w": 940,
+      "h": 38
+     }
+    },
+    {
+     "id": "q3",
+     "type": "text",
+     "content": "Q. <b>temperature</b> ka SI unit kya hai?",
+     "ink": true,
+     "hidden": true,
+     "quiz": true,
+     "revealAt": "final check",
+     "style": {
+      "fontSize": 36,
+      "color": "#c13b2a"
+     },
+     "position": {
+      "x": 120,
+      "y": 148,
+      "w": 840,
+      "h": 60
+     }
+    },
+    {
+     "id": "mcq3",
+     "type": "mcq",
+     "hidden": true,
+     "revealAt": "kya hai",
+     "position": {
+      "x": 270,
+      "y": 225,
+      "w": 540,
+      "h": 260
+     }
+    }
+   ]
+  },
+  {
+   "id": "sl5",
+   "label": "Recap",
+   "background": "#fdfbf4",
+   "elements": [
+    {
+     "id": "r-title",
+     "type": "text",
+     "content": "Aaj humne seekha:",
+     "ink": true,
+     "hidden": true,
+     "style": {
+      "fontSize": 44,
+      "color": "#2b4acb",
       "fontWeight": 700
      },
      "position": {
@@ -206,99 +478,113 @@
      }
     },
     {
-     "id": "tbl-si",
-     "type": "embed",
-     "src": "figs/tbl-si.html",
+     "id": "r1",
+     "type": "text",
+     "content": "1. measurement ke liye <b>unit</b> chahiye",
+     "ink": true,
      "hidden": true,
+     "revealAt": "measurement ke liye",
+     "style": {
+      "fontSize": 30,
+      "color": "#23325f"
+     },
      "position": {
-      "x": 200,
-      "y": 100,
-      "w": 680,
-      "h": 370
+      "x": 110,
+      "y": 140,
+      "w": 860,
+      "h": 50
      }
     },
     {
-     "id": "tbl-si2",
+     "id": "r2",
      "type": "text",
-     "content": "7 base -&gt; infinite derived. Yehi SI ki taqat.",
+     "content": "2. <b>base</b> units se bante hain <b>derived</b> units",
+     "ink": true,
      "hidden": true,
+     "revealAt": "do base units",
      "style": {
-      "fontSize": 36,
-      "color": "#2b6f3f",
-      "fontWeight": 700
+      "fontSize": 30,
+      "color": "#23325f"
      },
      "position": {
-      "x": 90,
-      "y": 478,
-      "w": 900,
-      "h": 45
+      "x": 110,
+      "y": 215,
+      "w": 860,
+      "h": 50
      }
     },
     {
-     "id": "t-supp",
+     "id": "r3",
      "type": "text",
-     "content": "+2 supplementary: radian, steradian",
+     "content": "3. purane systems: <b>CGS, FPS, MKS</b>",
+     "ink": true,
      "hidden": true,
+     "revealAt": "teen purane",
      "style": {
-      "fontSize": 34,
-      "color": "#4a3f35"
+      "fontSize": 30,
+      "color": "#23325f"
      },
      "position": {
-      "x": 90,
-      "y": 528,
-      "w": 900,
-      "h": 45
+      "x": 110,
+      "y": 290,
+      "w": 860,
+      "h": 50
      }
     },
     {
-     "id": "mcq3",
-     "type": "mcq",
-     "hidden": true,
-     "position": {
-      "x": 90,
-      "y": 370,
-      "w": 900,
-      "h": 220
-     }
-    }
-   ]
-  },
-  {
-   "id": "sl5",
-   "label": "Recap",
-   "background": "#f6efe3",
-   "elements": [
-    {
-     "id": "t-recap",
+     "id": "r4",
      "type": "text",
-     "content": "Recap: unit zaroori hai | base se derived | CGS-FPS-MKS | SI ke 7 + 2",
+     "content": "4. <b>SI</b> = aaj ka standard (7 base + 2 supplementary)",
+     "ink": true,
      "hidden": true,
+     "revealAt": "chaar aaj ka",
      "style": {
-      "fontSize": 34,
-      "color": "#2b2320"
+      "fontSize": 30,
+      "color": "#23325f"
      },
      "position": {
-      "x": 90,
-      "y": 120,
-      "w": 900,
-      "h": 120
+      "x": 110,
+      "y": 365,
+      "w": 860,
+      "h": 50
      }
     },
     {
      "id": "t-next",
      "type": "text",
-     "content": "Next: significant figures + dimensional analysis",
+     "content": "Next: <b>significant figures</b> + <b>dimensional analysis</b>",
+     "ink": true,
      "hidden": true,
+     "revealAt": "agle lecture",
      "style": {
-      "fontSize": 36,
-      "color": "#b3402a",
+      "fontSize": 30,
+      "color": "#2b4acb",
       "fontWeight": 700
      },
      "position": {
       "x": 90,
-      "y": 300,
+      "y": 462,
       "w": 900,
-      "h": 60
+      "h": 50
+     }
+    },
+    {
+     "id": "t-streak",
+     "type": "text",
+     "content": "XP lo, streak banao, doubt poochte rehna!",
+     "ink": true,
+     "hidden": true,
+     "revealAt": "xp lo",
+     "style": {
+      "fontSize": 26,
+      "color": "#6a7290",
+      "italic": true
+     },
+     "position": {
+      "x": 90,
+      "y": 520,
+      "w": 900,
+      "h": 45
      }
     }
    ]
@@ -324,6 +610,17 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "action",
+     "target": "title",
+     "action": "underline"
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "title"
     },
     {
      "t": 190,
@@ -559,7 +856,8 @@
    "label": "Kya hai ek unit",
    "slideId": "sl1",
    "elementIds": [
-    "t-unit"
+    "t-unit",
+    "t-ex"
    ],
    "audio": {
     "src": "audio/s02.mp3",
@@ -588,6 +886,11 @@
      "t": 1150,
      "kind": "word",
      "word": 3
+    },
+    {
+     "t": 1200,
+     "kind": "reveal",
+     "target": "t-unit"
     },
     {
      "t": 1470,
@@ -638,6 +941,11 @@
      "t": 4210,
      "kind": "word",
      "word": 13
+    },
+    {
+     "t": 4260,
+     "kind": "reveal",
+     "target": "t-ex"
     },
     {
      "t": 4730,
@@ -1079,15 +1387,14 @@
      "word": 13
     },
     {
-     "t": 3970,
-     "kind": "word",
-     "word": 14
+     "t": 3740,
+     "kind": "reveal",
+     "target": "t-formula"
     },
     {
      "t": 3970,
-     "kind": "action",
-     "target": "t-formula",
-     "action": "underline"
+     "kind": "word",
+     "word": 14
     },
     {
      "t": 4690,
@@ -1103,12 +1410,6 @@
      "t": 5170,
      "kind": "word",
      "word": 17
-    },
-    {
-     "t": 5170,
-     "kind": "action",
-     "target": "t-formula",
-     "action": "underline"
     },
     {
      "t": 5890,
@@ -1399,6 +1700,7 @@
    "label": "Kya hai ek unit",
    "slideId": "sl1",
    "elementIds": [
+    "q1",
     "mcq1"
    ],
    "audio": {
@@ -1423,6 +1725,11 @@
      "t": 830,
      "kind": "word",
      "word": 2
+    },
+    {
+     "t": 880,
+     "kind": "reveal",
+     "target": "q1"
     },
     {
      "t": 1090,
@@ -1463,6 +1770,11 @@
      "t": 3630,
      "kind": "word",
      "word": 10
+    },
+    {
+     "t": 3680,
+     "kind": "reveal",
+     "target": "mcq1"
     },
     {
      "t": 4030,
@@ -1560,7 +1872,8 @@
    "label": "Base vs derived units",
    "slideId": "sl2",
    "elementIds": [
-    "t-base"
+    "t-base",
+    "t-speedex"
    ],
    "audio": {
     "src": "audio/s05.mp3",
@@ -1574,6 +1887,11 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "t-base"
     },
     {
      "t": 290,
@@ -1724,6 +2042,11 @@
      "t": 15650,
      "kind": "word",
      "word": 30
+    },
+    {
+     "t": 15700,
+     "kind": "reveal",
+     "target": "t-speedex"
     },
     {
      "t": 15910,
@@ -1989,7 +2312,8 @@
    "label": "Base vs derived units",
    "slideId": "sl2",
    "elementIds": [
-    "t-base2"
+    "t-base2",
+    "t-baseex"
    ],
    "audio": {
     "src": "audio/s06.mp3",
@@ -2003,6 +2327,11 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "t-base2"
     },
     {
      "t": 460,
@@ -2129,6 +2458,11 @@
      "t": 8927,
      "kind": "word",
      "word": 24
+    },
+    {
+     "t": 8977,
+     "kind": "reveal",
+     "target": "t-baseex"
     },
     {
      "t": 9499,
@@ -2471,6 +2805,11 @@
      "word": 1
     },
     {
+     "t": 0,
+     "kind": "reveal",
+     "target": "fig-speed"
+    },
+    {
      "t": 1030,
      "kind": "word",
      "word": 2
@@ -2800,7 +3139,9 @@
    "id": "s08",
    "label": "Base vs derived units",
    "slideId": "sl2",
-   "elementIds": [],
+   "elementIds": [
+    "q-newton"
+   ],
    "audio": {
     "src": "audio/s08.mp3",
     "text": "Tumhari baari: newton - base ya derived?",
@@ -2828,6 +3169,11 @@
      "t": 1030,
      "kind": "word",
      "word": 3
+    },
+    {
+     "t": 1080,
+     "kind": "reveal",
+     "target": "q-newton"
     },
     {
      "t": 1430,
@@ -3092,6 +3438,11 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "t-old"
     },
     {
      "t": 150,
@@ -3417,7 +3768,8 @@
    "label": "Purane systems",
    "slideId": "sl3",
    "elementIds": [
-    "tbl-old"
+    "tbl-old",
+    "t-conf"
    ],
    "audio": {
     "src": "audio/s10.mp3",
@@ -3431,6 +3783,11 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "tbl-old"
     },
     {
      "t": 370,
@@ -3639,6 +3996,11 @@
      "t": 14890,
      "kind": "word",
      "word": 38
+    },
+    {
+     "t": 14940,
+     "kind": "reveal",
+     "target": "t-conf"
     },
     {
      "t": 15370,
@@ -3884,6 +4246,7 @@
    "label": "Purane systems",
    "slideId": "sl3",
    "elementIds": [
+    "q2",
     "mcq2"
    ],
    "audio": {
@@ -3915,6 +4278,11 @@
      "word": 3
     },
     {
+     "t": 1840,
+     "kind": "reveal",
+     "target": "q2"
+    },
+    {
      "t": 2310,
      "kind": "word",
      "word": 4
@@ -3943,6 +4311,11 @@
      "t": 3610,
      "kind": "word",
      "word": 9
+    },
+    {
+     "t": 3660,
+     "kind": "reveal",
+     "target": "mcq2"
     },
     {
      "t": 3830,
@@ -4025,7 +4398,8 @@
    "label": "SI system - 7 base units",
    "slideId": "sl4",
    "elementIds": [
-    "t-si"
+    "t-si",
+    "t-sifr"
    ],
    "audio": {
     "src": "audio/s12.mp3",
@@ -4039,6 +4413,11 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "t-si"
     },
     {
      "t": 470,
@@ -4109,6 +4488,11 @@
      "t": 6010,
      "kind": "word",
      "word": 14
+    },
+    {
+     "t": 6060,
+     "kind": "reveal",
+     "target": "t-sifr"
     },
     {
      "t": 6230,
@@ -4408,6 +4792,11 @@
      "t": 770,
      "kind": "word",
      "word": 2
+    },
+    {
+     "t": 820,
+     "kind": "reveal",
+     "target": "tbl-si"
     },
     {
      "t": 1270,
@@ -4858,6 +5247,11 @@
      "word": 1
     },
     {
+     "t": 240,
+     "kind": "reveal",
+     "target": "tbl-si2"
+    },
+    {
      "t": 290,
      "kind": "word",
      "word": 2
@@ -5165,6 +5559,11 @@
      "t": 130,
      "kind": "word",
      "word": 1
+    },
+    {
+     "t": 180,
+     "kind": "reveal",
+     "target": "t-supp"
     },
     {
      "t": 530,
@@ -5595,6 +5994,7 @@
    "label": "SI system - 7 base units",
    "slideId": "sl4",
    "elementIds": [
+    "q3",
     "mcq3"
    ],
    "audio": {
@@ -5609,6 +6009,11 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "q3"
     },
     {
      "t": 390,
@@ -5639,6 +6044,11 @@
      "t": 2810,
      "kind": "word",
      "word": 6
+    },
+    {
+     "t": 2860,
+     "kind": "reveal",
+     "target": "mcq3"
     },
     {
      "t": 3030,
@@ -5706,7 +6116,11 @@
    "label": "Recap",
    "slideId": "sl5",
    "elementIds": [
-    "t-recap"
+    "r-title",
+    "r1",
+    "r2",
+    "r3",
+    "r4"
    ],
    "audio": {
     "src": "audio/s17.mp3",
@@ -5720,6 +6134,11 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "r-title"
     },
     {
      "t": 210,
@@ -5750,6 +6169,11 @@
      "t": 2370,
      "kind": "word",
      "word": 6
+    },
+    {
+     "t": 2420,
+     "kind": "reveal",
+     "target": "r1"
     },
     {
      "t": 2630,
@@ -5797,6 +6221,11 @@
      "word": 15
     },
     {
+     "t": 6120,
+     "kind": "reveal",
+     "target": "r2"
+    },
+    {
      "t": 6870,
      "kind": "word",
      "word": 16
@@ -5837,6 +6266,11 @@
      "word": 23
     },
     {
+     "t": 9520,
+     "kind": "reveal",
+     "target": "r3"
+    },
+    {
      "t": 10210,
      "kind": "word",
      "word": 24
@@ -5875,6 +6309,11 @@
      "t": 14390,
      "kind": "word",
      "word": 31
+    },
+    {
+     "t": 14440,
+     "kind": "reveal",
+     "target": "r4"
     },
     {
      "t": 15250,
@@ -6175,7 +6614,8 @@
    "label": "Recap",
    "slideId": "sl5",
    "elementIds": [
-    "t-next"
+    "t-next",
+    "t-streak"
    ],
    "audio": {
     "src": "audio/s18.mp3",
@@ -6189,6 +6629,11 @@
      "t": 0,
      "kind": "word",
      "word": 0
+    },
+    {
+     "t": 0,
+     "kind": "reveal",
+     "target": "t-next"
     },
     {
      "t": 330,
@@ -6304,6 +6749,11 @@
      "t": 8030,
      "kind": "word",
      "word": 23
+    },
+    {
+     "t": 8080,
+     "kind": "reveal",
+     "target": "t-streak"
     },
     {
      "t": 8290,
