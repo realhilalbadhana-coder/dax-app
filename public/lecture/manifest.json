@@ -1,0 +1,24 @@
+{
+ "subjects": [
+  {
+   "id": "phy11",
+   "name": "Physics, Class 11",
+   "chapters": [
+    {
+     "id": "ch01",
+     "name": "Units and Measurements",
+     "lectures": [
+      {
+       "id": "phy11-ch01-lecture1",
+       "title": "Units and Measurements - L1: Units kya hain, SI system",
+       "durationMs": 228020,
+       "steps": 18,
+       "tier": "free",
+       "url": "/lecture/index.html?lecture=/lecture/lecture1/"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

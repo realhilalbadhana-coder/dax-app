@@ -1,0 +1,199 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DAX Lecture Player</title>
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#2b2320;--accent:#c15f3c;--good:#2b6f3f;--bad:#b3402a}
+html,body{margin:0;height:100%;background:#1c1b19;font-family:Kalam,system-ui;color:var(--ink)}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#stage{position:relative;width:1080px;height:600px;transform-origin:center;overflow:hidden;border-radius:8px;background:#f6efe3;transition:background .4s}
+.el{position:absolute;opacity:1;transition:opacity .45s}
+.el.hidden{opacity:0;pointer-events:none}
+.mcq-opt{display:block;width:100%;margin:5px 0;padding:6px 14px;font:inherit;font-size:21px;text-align:left;background:#fff8;border:2px solid #2b232022;border-radius:12px;cursor:pointer}
+.mcq-opt:hover{border-color:var(--accent)}
+.mcq-opt.right{background:#2b6f3f22;border-color:var(--good)}
+.mcq-opt.wrong{background:#b3402a22;border-color:var(--bad)}
+.mcq-opt.locked{pointer-events:none;opacity:.85}
+#caption{position:absolute;left:0;right:0;bottom:58px;z-index:20;text-align:center;font-size:24px;color:#fff;text-shadow:0 1px 4px #000c;pointer-events:none}
+#caption .w{opacity:.45;transition:opacity .1s}#caption .w.on{opacity:1}
+#hud{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#0009;color:#fff;font-size:18px}
+#seek{flex:1;height:6px;background:#fff3;border-radius:3px;cursor:pointer;position:relative}
+#seekfill{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:3px;width:0}
+button.ctl{font:inherit;font-size:20px;background:none;border:none;color:#fff;cursor:pointer;padding:4px 10px}
+#xp{position:absolute;top:10px;right:14px;color:#fff;font-size:18px;text-shadow:0 1px 3px #0009}
+#inputbox{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);display:none;background:#fff;color:var(--ink);padding:16px;border-radius:14px;box-shadow:0 4px 24px #0006;width:520px}
+#inputbox input{font:inherit;font-size:22px;width:70%;padding:8px;border:2px solid #ccc;border-radius:8px}
+#inputbox button{font:inherit;font-size:22px;padding:8px 18px;background:var(--accent);color:#fff;border:none;border-radius:8px;cursor:pointer}
+#inputverdict{font-size:20px;margin-top:8px}
+#toast{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#000c;color:#fff;padding:8px 20px;border-radius:20px;font-size:20px;opacity:0;transition:opacity .3s}
+</style></head><body>
+<div id="wrap"><div id="stage">
+  <div id="els"></div>
+  <svg id="ink" width="1080" height="600" style="position:absolute;inset:0;pointer-events:none"></svg>
+  <div id="caption" style="pointer-events:none"></div>
+  <div id="xp">XP 0</div>
+  <div id="inputbox"><div id="inputprompt" style="font-size:24px"></div>
+    <div style="margin-top:10px"><input id="inputfield" placeholder="apna jawab..."><button id="inputsend">Lock</button></div>
+    <div id="inputverdict"></div></div>
+  <div id="toast"></div>
+  <div id="hud">
+    <button class="ctl" id="btnPlay">&#9654;</button>
+    <button class="ctl" id="btnPrev">&#171;</button>
+    <button class="ctl" id="btnNext">&#187;</button>
+    <div id="seek"><div id="seekfill"></div></div>
+    <span id="timelab">0:00 / 0:00</span>
+    <button class="ctl" id="btnDoubt">Doubt?</button>
+  </div>
+</div></div>
+<script>
+"use strict";
+/* DAX Lecture Player v0 - audio-clock scheduler, seek-safe.
+   One reveal step = one mp3. Cues fire at word_start-150ms (set by cue compiler).
+   Figures get postMessage cues {type:'dax:phase'} and must rebuild state from frame(T). */
+const Q = new URLSearchParams(location.search);
+const BASE = Q.get('lecture') || '/lecture/lecture1/';
+const STAGE_W = 1080, STAGE_H = 600, SYNC_LEAD = 150;
+const $ = id => document.getElementById(id);
+let script=null, stepIdx=0, audio=new Audio(), playing=false, cuePtr=0, xp=0;
+let elMap={}, figWin={}, strokeState={};
+
+function fit(){ const s=Math.min(innerWidth/STAGE_W, innerHeight/STAGE_H); $('stage').style.transform=`scale(${s})`; }
+addEventListener('resize', fit); fit();
+
+function toast(m){ const t=$('toast'); t.textContent=m; t.style.opacity=1; setTimeout(()=>t.style.opacity=0,1800); }
+function fmt(ms){ ms=Math.max(0,ms|0); const s=ms/1000|0; return (s/60|0)+':'+String(s%60).padStart(2,'0'); }
+
+async function boot(){
+  script = await (await fetch(BASE.replace(/\/?$/,'/')+'script.json')).json();
+  buildSlide(script.slides[0]);
+  const saved = +localStorage.getItem('daxlec:'+script.scriptId) || 0;
+  if (saved>0 && saved<script.steps.length) { stepIdx=saved; }
+  loadStep(stepIdx, 0);
+}
+
+function buildSlide(slide){
+  $('stage').style.background = slide.background || '#f6efe3';
+  const box=$('els'); box.innerHTML=''; elMap={}; figWin={};
+  for(const el of slide.elements){
+    let node;
+    if(el.type==='text'){ node=document.createElement('div'); node.innerHTML=el.content;
+      Object.assign(node.style,{fontSize:(el.style?.fontSize||32)+'px',color:el.style?.color||'#2b2320',fontWeight:el.style?.fontWeight||400}); }
+    else if(el.type==='embed'){ node=document.createElement('iframe');
+      node.src=BASE+el.src; node.style.border='none'; node.setAttribute('sandbox','allow-scripts');
+      node.onload=()=>{ figWin[el.id]=node.contentWindow; }; }
+    else if(el.type==='mcq'){ node=document.createElement('div'); node.dataset.mcq='1'; }
+    if(!node) continue;
+    node.className='el'+(el.hidden?' hidden':''); node.dataset.elid=el.id;
+    const p=el.position||{x:0,y:0,w:200,h:100};
+    Object.assign(node.style,{left:p.x+'px',top:p.y+'px',width:p.w+'px',height:p.h+'px'});
+    box.appendChild(node); elMap[el.id]=node;
+  }
+}
+
+function renderMcq(step){
+  const m=step.mcq, host=elMap[m.elementId]; if(!host) return;
+  host.innerHTML='<div style="font-size:28px;font-weight:700">'+m.question+'</div>';
+  m.options.forEach((opt,i)=>{
+    const b=document.createElement('button'); b.className='mcq-opt'; b.textContent=opt;
+    b.onclick=()=>{
+      [...host.children].forEach(n=>n.classList&&n.classList.add('locked'));
+      m.answered=true;
+      if(m.answerIndex==null){ b.classList.add('right'); toast('Guess locked!'); setTimeout(resume,900); }
+      else if(i===m.answerIndex){ b.classList.add('right'); xp+=m.xp||10; $('xp').textContent='XP '+xp; toast('Sahi jawab! +'+ (m.xp||10) +' XP'); setTimeout(next,900); }
+      else { b.classList.add('wrong'); host.children[1+m.answerIndex].classList.add('right'); toast('Sahi: '+m.options[m.answerIndex]); setTimeout(next,1400); }
+    };
+    host.appendChild(b);
+  });
+}
+
+function captionFor(step){
+  const cap=$('caption'); cap.innerHTML='';
+  (step.words||[]).forEach((w,i)=>{ const s=document.createElement('span'); s.className='w'; s.id='cw'+i; s.textContent=w.t+' '; cap.appendChild(s); });
+}
+
+function strokesFor(step){
+  const ink=$('ink'); ink.innerHTML=''; strokeState={};
+  // demo strokes: underline actions drawn as hand lines under target elements
+  for(const c of step.cues){
+    if(c.kind!=='action') continue;
+    if(c.action==='underline'){
+      const r=elMap[c.target]?.getBoundingClientRect(); if(!r) continue;
+      const sr=$('stage').getBoundingClientRect(), scale=sr.width/STAGE_W;
+      const y=(r.bottom-sr.top)/scale-6, x1=(r.left-sr.left)/scale, x2=(r.right-sr.left)/scale;
+      const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+      const mid=(x1+x2)/2;
+      p.setAttribute('d',`M ${x1} ${y} Q ${mid} ${y+7} ${x2} ${y}`);
+      p.setAttribute('stroke','#b3402a'); p.setAttribute('stroke-width','3'); p.setAttribute('fill','none'); p.setAttribute('stroke-linecap','round');
+      const len=p.getTotalLength?0:0; ink.appendChild(p);
+      strokeState[c.target+':'+c.action]={node:p,t:c.t,dur:600};
+    }
+    if(c.action.startsWith('phase')){
+      strokeState[c.target+':'+c.action]={fig:c.target,phase:+c.action.slice(5),t:c.t};
+    }
+  }
+}
+
+function loadStep(i, seekMs){
+  stepIdx=i; const step=script.steps[i];
+  const slide=script.slides.find(s=>s.id===step.slideId);
+  if($('els').dataset.slide!==slide.id){ buildSlide(slide); $('els').dataset.slide=slide.id; }
+  // element visibility: show elements from all steps up to and including this one on this slide
+  for(const el of slide.elements){ elMap[el.id].classList.toggle('hidden', !!el.hidden); }
+  for(let k=0;k<=i;k++){ const st=script.steps[k]; if(st.slideId===slide.id) st.elementIds.forEach(id=>elMap[id]?.classList.remove('hidden')); }
+  if(step.mcq) renderMcq(step);
+  captionFor(step); strokesFor(step);
+  cuePtr=0; audio.src=BASE+step.audio.src; audio.currentTime=(seekMs||0)/1000;
+  while(cuePtr<step.cues.length && step.cues[cuePtr].t<= (seekMs||0)) { fireCue(step.cues[cuePtr], true); cuePtr++; }
+  if(step.takeInput) $('inputbox').style.display='none';
+  $('timelab').textContent=fmt(seekMs)+' / --:--';
+  if(playing) audio.play();
+}
+
+function fireCue(cue, instant){
+  if(cue.kind==='word'){ const s=document.getElementById('cw'+cue.word); if(s) s.classList.add('on'); return; }
+  if(cue.kind!=='action') return;
+  const key=cue.target+':'+cue.action, st=strokeState[key];
+  if(st&&st.node){ st.node.style.transition=instant?'':'stroke-dashoffset .6s';
+    if(!instant){ const L=st.node.getTotalLength(); st.node.style.strokeDasharray=L; st.node.style.strokeDashoffset=L;
+      requestAnimationFrame(()=>requestAnimationFrame(()=>st.node.style.strokeDashoffset=0)); } }
+  if(st&&st.fig&&figWin[st.fig]) figWin[st.fig].postMessage({type:'dax:phase',phase:st.phase},'*');
+}
+
+function tick(){
+  if(!audio.paused){
+    const step=script.steps[stepIdx], t=audio.currentTime*1000;
+    while(cuePtr<step.cues.length && step.cues[cuePtr].t<=t) fireCue(step.cues[cuePtr++]);
+    $('timelab').textContent=fmt(t)+' / '+fmt(audio.duration*1000||0);
+    const total=script.steps.reduce((a,s)=>a+(s.durationMs||0),0);
+    const done=script.steps.slice(0,stepIdx).reduce((a,s)=>a+(s.durationMs||0),0)+t;
+    $('seekfill').style.width=(total?done/total*100:0)+'%';
+  }
+  requestAnimationFrame(tick);
+}
+audio.addEventListener('loadedmetadata',()=>{ const s=script.steps[stepIdx]; s.durationMs=audio.duration*1000; });
+audio.addEventListener('ended',()=>{ const s=script.steps[stepIdx];
+  if(s.mcq && !s.mcq.answered) return; // wait for answer
+  if(s.takeInput){ showInput(s); return; }
+  next();
+});
+function showInput(s){
+  $('inputprompt').textContent=s.takeInput.prompt; $('inputbox').style.display='block'; $('inputverdict').textContent='';
+  $('inputfield').value=''; $('inputfield').focus();
+  $('inputsend').onclick=()=>{
+    const v=$('inputfield').value.trim().toLowerCase();
+    const ok=s.takeInput.rubric.accept.some(a=>v===a.toLowerCase()||v.includes(a.toLowerCase()));
+    if(ok){ $('inputverdict').innerHTML='<span style="color:var(--good)">Sahi! +'+(s.takeInput.xp||10)+' XP</span>'; xp+=s.takeInput.xp||10; $('xp').textContent='XP '+xp; setTimeout(()=>{$('inputbox').style.display='none';next();},1200); }
+    else { $('inputverdict').innerHTML='<span style="color:var(--bad)">Model answer: '+s.takeInput.rubric.answer+'</span>'; setTimeout(()=>{$('inputbox').style.display='none';next();},2200); }
+  };
+}
+function resume(){ playing=true; audio.play(); }
+function next(){ if(stepIdx<script.steps.length-1){ localStorage.setItem('daxlec:'+script.scriptId, stepIdx+1); loadStep(stepIdx+1,0); } else { playing=false; toast('Lecture khatam! Total XP '+xp); localStorage.removeItem('daxlec:'+script.scriptId); } }
+$('btnPlay').onclick=()=>{ if(audio.paused){playing=true;audio.play();$('btnPlay').innerHTML='&#10073;&#10073;';} else {playing=false;audio.pause();$('btnPlay').innerHTML='&#9654;';} };
+$('btnNext').onclick=()=>{ playing=true; next(); };
+$('btnPrev').onclick=()=>{ if(stepIdx>0){ playing=true; loadStep(stepIdx-1,0);} };
+$('seek').onclick=e=>{ const r=e.currentTarget.getBoundingClientRect(); const frac=(e.clientX-r.left)/r.width;
+  const total=script.steps.reduce((a,s)=>a+(s.durationMs||0),0); let target=frac*total, acc=0;
+  for(let i=0;i<script.steps.length;i++){ const d=script.steps[i].durationMs||0; if(target<=acc+d){ playing=true; loadStep(i,target-acc); break; } acc+=d; } };
+$('btnDoubt').onclick=()=>{ toast('Doubt engine: production me lecture yahan rukta hai aur live AI jawab deta hai'); };
+tick(); boot();
+</script></body></html>
