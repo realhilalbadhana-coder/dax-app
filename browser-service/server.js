@@ -173,9 +173,9 @@ async function openSession(url) {
     await state.close().catch(() => {});
     return { status: 200, body: { ok: false, error: 'could not load page (' + String(e.message || e).replace(/\s+/g, ' ').slice(0, 120) + ')' } };
   }
-  await new Promise(r => setTimeout(r, 1200));
+  await new Promise(r => setTimeout(r, 700));
   const had = await page.evaluate(IN_PAGE.cookie).catch(() => false);
-  if (had) await new Promise(r => setTimeout(r, 700));
+  if (had) await new Promise(r => setTimeout(r, 400));
   const j = await fullState(state, had ? 'Cookie banner was dismissed.' : undefined);
   state.host = j.host || v.host; state.url = j.url || v.url;
   SESSIONS.set(state.id, state);
@@ -252,8 +252,11 @@ async function doAct(state, body) {
     if (a === 'hover') { if (!sel) return { status: 200, body: { ok: false, error: 'element not found', host: state.host, url: page.url() } }; await safe(() => page.hover(sel)); }
     else if (a === 'click') {
       await safe(async () => { const h = await page.$(sel); if (!h) throw new Error('element not found'); await h.evaluate(e => e.scrollIntoViewIfNeeded ? e.scrollIntoViewIfNeeded({ block: 'center' }) : e.scrollIntoView({ block: 'center' })); await h.click(); });
-      if (/^(select)$/i.test(el && el.tag || '')) { /* dropdown opened; nothing more */ }
-      await new Promise(r => setTimeout(r, 700));
+      if (err) { // the node can detach or be covered: one retry, then a JS click as the last resort
+        err = null;
+        await safe(async () => { const h = await page.$(sel); if (!h) throw new Error('element not found'); await h.evaluate(e => { if (e instanceof HTMLElement) e.click(); }); });
+      }
+      await new Promise(r => setTimeout(r, 400));
     }
     else if (a === 'type') {
       const txt = String(body.text == null ? '' : body.text).slice(0, 500);
@@ -262,19 +265,26 @@ async function doAct(state, body) {
         await h.evaluate(e => e.scrollIntoViewIfNeeded ? e.scrollIntoViewIfNeeded({ block: 'center' }) : e.scrollIntoView({ block: 'center' }));
         await h.click({ clickCount: 3 }).catch(() => {});
         await page.keyboard.press('Backspace');
-        await h.type(txt, { delay: 15 });
+        await h.type(txt, { delay: 8 });
       });
+      if (!err) { // verify the field really holds what was asked: one silent retry when it does not
+        const got = await page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; return 'value' in e ? String(e.value || '') : String(e.innerText || ''); }, sel).catch(() => null);
+        if (got != null && got.trim() !== txt.trim()) {
+          err = null;
+          await safe(async () => { const h = await page.$(sel); if (!h) throw new Error('element not found'); await h.click({ clickCount: 3 }).catch(() => {}); await page.keyboard.press('Backspace'); await h.type(txt, { delay: 8 }); });
+        }
+      }
     }
     else if (a === 'select') {
       const want = String(body.text == null ? '' : body.text).toLowerCase().trim();
-      const val = await page.evaluate((sel, want) => { const s = document.querySelector(sel); if (!s || s.tagName !== 'SELECT') return null; const os = Array.from(s.options); const m = os.find(o => (o.text || '').toLowerCase().trim() === want) || os.find(o => (o.text || '').toLowerCase().startsWith(want)) || os.find(o => (o.value || '').toLowerCase() === want); return m ? m.value : null; }, sel, want);
+      const val = await page.evaluate((sel, want) => { const s = document.querySelector(sel); if (!s || s.tagName !== 'SELECT') return null; const os = Array.from(s.options); const m = os.find(o => (o.text || '').toLowerCase().trim() === want) || os.find(o => (o.text || '').toLowerCase().startsWith(want)) || os.find(o => (o.value || '').toLowerCase() === want) || os.find(o => (o.text || '').toLowerCase().includes(want)); return m ? m.value : null; }, sel, want);
       if (val == null) { err = 'option not found: ' + want.slice(0, 60); }
       else await safe(async () => { const h = await page.$(sel); await h.select(val); });
     }
     else if (a === 'check') {
       const want = !/^(false|no|off|0|uncheck)/i.test(String(body.text || 'true'));
       const now = el ? !!el.checked : null;
-      if (now !== want) await safe(() => page.click(sel));
+      if (now !== want) await safe(async () => { const h = await page.$(sel); if (!h) throw new Error('element not found'); await h.evaluate(e => e.scrollIntoViewIfNeeded ? e.scrollIntoViewIfNeeded({ block: 'center' }) : e.scrollIntoView({ block: 'center' })); await h.click(); });
       else if (!sel) return { status: 200, body: { ok: false, error: 'element not found', host: state.host, url: page.url() } };
     }
     else return { status: 200, body: { ok: false, error: 'unknown action: ' + a, host: state.host, url: page.url() } };
@@ -285,7 +295,7 @@ async function doAct(state, body) {
     if (j) return { status: 200, body: { ok: false, error: err + ' (page re-read below; element numbers may have changed)', ...j } };
     return { status: 200, body: { ok: false, error: err, host: state.host, url: page.url() } };
   }
-  await new Promise(r => setTimeout(r, 600));
+  await new Promise(r => setTimeout(r, 350));
   if (state.dialog) {
     const j = await fullState(state).catch(() => null);
     return { status: 200, body: j || { ok: false, error: 'dialog open', host: state.host, url: page.url() } };

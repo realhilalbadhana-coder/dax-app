@@ -579,3 +579,15 @@ a.cp.wk{outline:1px dashed var(--mut);outline-offset:-1px}
 .drh{display:flex;align-items:center;justify-content:space-between;gap:10px}.drh .drt{margin-bottom:6px}
 
 .rimgs.hero .ri:has(img[src*="/api/bshot/"]){aspect-ratio:auto}.rimgs.hero .ri img[src*="/api/bshot/"]{height:auto;object-fit:contain;background:#fff}
+
+/* browser result card */
+.bcard{border:1px solid rgba(128,185,24,.35);background:var(--s1);border-radius:14px;overflow:hidden;margin:6px 0 10px;max-width:520px}
+.bcard .bcbar{display:flex;align-items:center;gap:5px;padding:8px 12px;border-bottom:1px solid rgba(128,185,24,.25)}
+.bcard .bcbar i{width:8px;height:8px;border-radius:50%;background:var(--mut);opacity:.5;display:inline-block}
+.bcard .bcbar span{margin-left:6px;font-size:11px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcard img{display:block;width:100%;height:auto;background:#fff}
+.bcard .bcmeta{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px}
+.bcard .bcmeta b{font-size:12px;font-weight:600;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcard .bcst{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:3px 9px;border-radius:999px;background:rgba(128,185,24,.18);color:var(--fill,#80B918);flex:none}
+.bcard .bcst.needs_ok{background:rgba(240,180,40,.22);color:#d9a012}
+.bcard .bcst.submitted{background:rgba(60,180,90,.2);color:#2e9e57}

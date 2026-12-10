@@ -38,7 +38,7 @@ async function groqStream(res,messages){
   if(!KEYS.groq){J(res,503,{error:'doubt engine offline (no model key)'});return;}
   SSE(res);
   const r=await fetch(GROQ,{method:'POST',headers:{authorization:'Bearer '+KEYS.groq,'content-type':'application/json'},
-    body:JSON.stringify({model:'llama-3.3-70b-versatile',messages,stream:true,max_tokens:600})});
+    body:JSON.stringify({model:'openai/gpt-oss-120b',messages,stream:true,max_tokens:600})});
   if(!r.ok||!r.body){res.write('data: '+JSON.stringify({error:'model failed, try again'})+'\n\n');res.end();return;}
   const rd=r.body.getReader();const dec=new TextDecoder();let buf='';
   for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
@@ -98,7 +98,7 @@ exports.route=async(req,res,uid)=>{
     const rub=JSON.stringify(b.rubric||{}).slice(0,1500);
     try{
       const r=await fetch(GROQ,{method:'POST',headers:{authorization:'Bearer '+KEYS.groq,'content-type':'application/json'},
-        body:JSON.stringify({model:'llama-3.1-8b-instant',max_tokens:80,response_format:{type:'json_object'},
+        body:JSON.stringify({model:'openai/gpt-oss-120b',max_tokens:80,response_format:{type:'json_object'},
           messages:[{role:'system',content:'Grade a student answer against this rubric: '+rub+'. Reply JSON {"correct":true|false,"feedback":"one short line, student language (Hinglish ok)"}'},
                     {role:'user',content:String(b.answer||'').slice(0,500)}]})});
       const j=await r.json();
