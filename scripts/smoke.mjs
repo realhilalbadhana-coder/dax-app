@@ -12,7 +12,8 @@ try {
   const r = await fetch(BASE + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'groq:openai/gpt-oss-120b', chatId: 'smoke-' + Date.now(), messages: [{ role: 'user', content: 'Reply with exactly: OK' }] }) });
   if (!r.ok || !r.body) { console.log('FAIL chat HTTP', r.status); process.exit(1); }
   const dec = new TextDecoder(); let buf = '', out = '';
-  for (;;) { const { done, value } = await r.body.read(); if (done) break; buf += dec.decode(value, { stream: true });
+  const reader = r.body.getReader();
+  for (;;) { const { done, value } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true });
     let i; while ((i = buf.indexOf('\n\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 2);
       if (!line.startsWith('data: ') || line.includes('[DONE]')) continue;
       try { const j = JSON.parse(line.slice(6)); const d = j.choices && j.choices[0] && j.choices[0].delta; if (d && d.content) out += d.content; } catch {} } }
