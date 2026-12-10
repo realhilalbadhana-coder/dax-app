@@ -591,3 +591,6 @@ a.cp.wk{outline:1px dashed var(--mut);outline-offset:-1px}
 .bcard .bcst{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:3px 9px;border-radius:999px;background:rgba(128,185,24,.18);color:var(--fill,#80B918);flex:none}
 .bcard .bcst.needs_ok{background:rgba(240,180,40,.22);color:#d9a012}
 .bcard .bcst.submitted{background:rgba(60,180,90,.2);color:#2e9e57}
+
+/* model choice is disabled: DAX picks its own model automatically */
+#model{display:none!important}

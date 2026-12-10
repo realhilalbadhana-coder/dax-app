@@ -486,7 +486,7 @@ window.openSettings=async function(sec){sec=sec||'General';history.replaceState(
   sp.hidden=false;const me=await meNow();const s=S();
   sp.innerHTML=`<div id="setnav"><button class="sx" id="sclose" aria-label="Close settings">${ic('x')}</button>${SEC.map(([n,i])=>`<button class="sn${n===sec?' on':''}" data-s="${n}">${ic(i)}<span>${n}</span></button>`).join('')}</div><div id="setmain"><div class="in"><h2>${sec}</h2><div id="sbody"></div></div></div>`;
   const B=sp.querySelector('#sbody');
-  if(sec==='General'){B.innerHTML=row('Default model','Used for new messages','<select class="sel" id="s-mod">'+[...md_.options].map(o=>`<option value="${esc(o.value)}"${o.value===md_.value?' selected':''}>${esc(o.textContent)}</option>`).join('')+'</select>')+row('Greeting name',me?'Shows your username on the home screen':'Log in to use your name','<button class="tg'+(s.gname===false?'':' on')+'" id="s-gn" aria-label="Toggle greeting name"></button>')+row('Notifications','Scheduled task alerts','<button class="sbtn" id="s-bell">Open</button>');
+  if(sec==='General'){B.innerHTML=row('Greeting name',me?'Shows your username on the home screen':'Log in to use your name','<button class="tg'+(s.gname===false?'':' on')+'" id="s-gn" aria-label="Toggle greeting name"></button>')+row('Notifications','Scheduled task alerts','<button class="sbtn" id="s-bell">Open</button>');
     B.querySelector('#s-mod').onchange=e=>{md_.value=e.target.value;md_.dispatchEvent(new Event('change'))};
     B.querySelector('#s-gn').onclick=e=>{const on=!e.currentTarget.classList.contains('on');e.currentTarget.classList.toggle('on',on);sv({gname:on});if(!on)window.__uname='';renderAll()};
     B.querySelector('#s-bell').onclick=()=>{sp.hidden=true;bellSheet()}}
