@@ -217,7 +217,7 @@ paint(bm);continue}if(j.citations){bm.cites=j.citations;paint(bm);continue}if(j.
   }catch(e){if(e.name==='AbortError'){bm.content=(bm.content?bm.content+'\n\n':'')+'(stopped)';if(bm.act){bm.act.steps.forEach(s=>{if(s.state==='run')s.state='cancel'});if(bm.act.status==='run')bm.act.status='cancel';paint(bm)}}}
   bm.streaming=false;if(curB!==bm){curB.streaming=false;paint(curB)}paint(bm);
   if(bm.toAgent){bm.task=bm.toAgent;bm.run={status:'run',steps:[],shot:'',url:'',error:''};paint(bm);await runAgent(bm,bm.task);return}
-  if(!bm.content&&!bm.action)bm.content='(no reply, try another model)'}
+  if(!bm.content&&!bm.action)bm.content='(no reply, please try again)'}
 function stepTitle(a,d){if(a==='goto')return 'Open '+host(d);if(a==='click')return 'Click link #'+d;if(a==='back')return 'Go back';if(a==='search')return 'Search: '+d;if(a==='done')return 'Write the answer';return a}
 async function runAgent(bm,text){const R=bm.run;
   ctl=new AbortController();const r=await api('POST','/api/agent',{task:text},ctl.signal);

@@ -37,8 +37,7 @@ const GROQ='https://api.groq.com/openai/v1/chat/completions';
 async function groqStream(res,messages){
   if(!KEYS.groq){J(res,503,{error:'doubt engine offline (no model key)'});return;}
   SSE(res);
-  const r=await fetch(GROQ,{method:'POST',headers:{authorization:'Bearer '+KEYS.groq,'content-type':'application/json'},
-    body:JSON.stringify({model:'openai/gpt-oss-120b',messages,stream:true,max_tokens:600})});
+  const r=await require('./modelchain')(KEYS,{model:'openai/gpt-oss-120b',messages,stream:true,max_tokens:600},30000);
   if(!r.ok||!r.body){res.write('data: '+JSON.stringify({error:'model failed, try again'})+'\n\n');res.end();return;}
   const rd=r.body.getReader();const dec=new TextDecoder();let buf='';
   for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
