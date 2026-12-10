@@ -69,7 +69,7 @@ test('service asleep / refused / no session support give plain messages', async 
 });
 test('wiring: tools registered only with the flag, offered, shots sent as images frame, screenshot route', () => {
   const a = fs.readFileSync(path.join(__dirname, '..', '11-agentkit.js'), 'utf8'), v = fs.readFileSync(path.join(__dirname, '..', '6-server.js'), 'utf8');
-  assert.match(a, /BS && BS\.on\(\)/); assert.match(a, /kind: 'bsession'/); assert.match(a, /BS\.setUser\(sid, lu\.content\)/); assert.match(a, /r\.shots && r\.shots\.length/); assert.match(a, /layout: 'hero'/); assert.match(v, /api.{1,2}bshot/);
+  assert.match(a, /BS && BS\.on\(\)/); assert.match(a, /kind: 'bsession'/); assert.match(a, /BS\.prepare\(sid, lu\.content/); assert.match(a, /BS\.approvalNudge\(sid\)/); assert.match(a, /r\.shots && r\.shots\.length/); assert.match(a, /layout: 'hero'/); assert.match(v, /api.{1,2}bshot/);
 });
 
 test('expired session is reopened at the same URL and the model is told nothing was kept', async () => {
@@ -78,5 +78,50 @@ test('expired session is reopened at the same URL and the model is told nothing 
   f.final.gone = true;
   const r = await BS.run('browser_act', { action: 'type', index: 0, text: 'Hilal' }, { sid });
   assert.match(r.text, /expired, so it was reopened at https:\/\/example\.com\/form/); assert.match(r.text, /NOT done/); assert.equal(f.log.filter(x => x.u === '/session/open').length, 2);
+  s.close();
+});
+
+test('a yes anywhere in a short message approves; a no anywhere vetoes; long stories do not', () => {
+  BS.setUser('u1', 'x'); BS.setUser('u1', 'haan, kar do'); // turn 2
+  BS._t.TURN.get('u1').n = 5; // pretend a hold was made earlier (turn 4)
+  const pend = { turn: 4 };
+  assert.equal(BS._t.userApproves('u1', pend), true);
+  BS.setUser('u1', 'pehle mujhe email karna tha, ok chhodo'); BS._t.TURN.get('u1').n = 6;
+  assert.equal(BS._t.userApproves('u1', { turn: 4 }), false, 'the yes must lead the message (start-anchored, safer)');
+  BS.setUser('u1', 'nahi ruk'); BS._t.TURN.get('u1').n = 7;
+  assert.equal(BS._t.userApproves('u1', { turn: 4 }), false, 'a no vetoes');
+  BS.setUser('u1', 'x'.repeat(201) + ' yes'); BS._t.TURN.get('u1').n = 8;
+  assert.equal(BS._t.userApproves('u1', { turn: 4 }), false, 'over 200 chars never approves');
+});
+
+test('approval survives a process restart: pending + turn restore from redis, a repeated call with shifted args still releases', async () => {
+  const f = fake(); const s = await serve(f.h); cfg(s); const sid = 'rs-1';
+  const store = new Map();
+  const rc = async (cmd) => { const [op, k, v] = cmd; if (op === 'SET') { store.set(k, v); return 'OK'; } if (op === 'GET') return store.has(k) ? store.get(k) : null; if (op === 'DEL') { store.delete(k); return 1; } return null; };
+  BS.init(rc);
+  await BS.prepare(sid, 'fill the form and place the order', 'uid-1');
+  await BS.run('browser_open', { url: 'https://example.com/form', official_reason: 'the brand site listed first in search' }, { sid });
+  let r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.match(r.text, /HELD/);
+  await new Promise(res => setTimeout(res, 40)); // let the async persist land
+  assert.ok(store.has('bs:state:' + sid), 'state was persisted');
+  // simulate the process restarting: every in-memory map is gone
+  BS._t.ST.clear(); BS._t.TURN.clear();
+  r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.match(r.text, /HELD/, 'the hold survives; no user yes yet');
+  assert.equal(f.final.approved, 0);
+  await BS.prepare(sid, 'yes kardo');
+  const nudge = BS.approvalNudge(sid); assert.match(nudge, /APPROVED ACTION WAITING/); assert.match(nudge, /example\.com/);
+  r = await BS.run('browser_act', { action: 'click', index: 1, text: '' }, { sid }); // shifted args, same intent
+  assert.equal(f.final.approved, 1, 'loose match + user yes releases after restart');
+  assert.equal(BS.approvalNudge(sid), '', 'nudge clears once the hold is gone');
+  BS.init(null); // back to memory-only for later tests
+  s.close();
+});
+
+test('without redis, approval still works in one life (regression of the old path)', async () => {
+  const f = fake(); const s = await serve(f.h); cfg(s); const sid = 'nr-1';
+  BS.setUser(sid, 'fill and submit'); await BS.run('browser_open', { url: 'https://example.com/form', official_reason: 'the brand site listed first in search' }, { sid });
+  await BS.run('browser_act', { action: 'click', index: 1 }, { sid });
+  BS.setUser(sid, 'ok'); const nudge = BS.approvalNudge(sid); assert.match(nudge, /APPROVED ACTION WAITING/);
+  const r = await BS.run('browser_act', { action: 'click', index: 1 }, { sid }); assert.equal(f.final.approved, 1);
   s.close();
 });

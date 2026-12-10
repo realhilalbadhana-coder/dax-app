@@ -34,7 +34,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let D = null; // deps injected by server.js: { rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract, memGet, memOff, ident }
 const GATE = require('./writegate');
 const BS = (() => { try { return require('./browsersession'); } catch { return null; } })(); // browser sessions: off unless DAX_BROWSER_SESSIONS=1
-function init(deps) { D = Object.assign(D || {}, deps); GATE.init({ rc: D.rc, ident: D.ident, I: () => CN.internal }); try { CN.setGate(GATE); } catch {} }
+function init(deps) { D = Object.assign(D || {}, deps); GATE.init({ rc: D.rc, ident: D.ident, I: () => CN.internal }); try { CN.setGate(GATE); } catch {} } try { if (BS && D.rc) BS.init(D.rc); } catch {}
 
 const WRITE_SCHEMA = {
   type: 'object',
@@ -166,7 +166,8 @@ const browserOn = () => process.env.DAX_BROWSER !== '0' && !!process.env.BROWSER
 function browseUrlOk(u) { let x; try { x = new URL(String(u || '')); } catch { return null; } if (!/^https?:$/.test(x.protocol) || x.username || x.password || x.port && !/^(80|443)$/.test(x.port)) return null; const h = x.hostname.toLowerCase(); if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || !h.includes('.') || /^\[/.test(h) || /^(\d+\.){3}\d+$/.test(h)) return null; return x.href; }
 async function browsePage(url, F) {
   const u = browseUrlOk(url); if (!u) return { ok: false, msg: 'That address cannot be opened (only public http/https pages are allowed).' };
-  let r; try { r = await (F || fetch)(String(process.env.BROWSER_URL).replace(/\/+$/, '') + '/fetch?url=' + encodeURIComponent(u), { headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN }, signal: AbortSignal.timeout(50000) }); } catch { return { ok: false, msg: 'The browser service is asleep or unreachable right now. Tell the user plainly; do not retry.' }; }
+  let r; const gb = () => (F || fetch)(String(process.env.BROWSER_URL).replace(/\/+$/, '') + '/fetch?url=' + encodeURIComponent(u), { headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN }, signal: AbortSignal.timeout(50000) });
+  try { r = await gb(); } catch { try { await new Promise(res => setTimeout(res, 20000)); r = await gb(); } catch { return { ok: false, msg: 'The browser service is asleep or unreachable right now. Tell the user plainly; do not retry.' }; } }
   if (r.status === 401 || r.status === 403) return { ok: false, msg: 'The browser service refused the request (access not set up). Tell the user plainly; do not retry.' };
   if (!r.ok) return { ok: false, msg: 'The browser service is not answering (HTTP ' + r.status + '). Tell the user plainly; do not retry.' };
   let j; try { j = await r.json(); } catch { return { ok: false, msg: 'The browser service sent an unreadable answer.' }; }
@@ -434,7 +435,8 @@ async function handleChat(o) {
   };
   const offered = new Set(['web_search', 'create_file', 'remember', 'reminder']);
   if (handlers.has('browse_page')) offered.add('browse_page');
-  if (BS) { for (const t of BS.TOOLS) if (handlers.has(t.function.name)) offered.add(t.function.name); try { BS.setUser(sid, lu.content); BS.setUid(sid, uid); } catch {} }
+  let bsNudge = '';
+  if (BS) { for (const t of BS.TOOLS) if (handlers.has(t.function.name)) offered.add(t.function.name); try { await BS.prepare(sid, lu.content, uid); bsNudge = BS.approvalNudge(sid) || ''; } catch {} }
   for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
   const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL, REMEMBER_TOOL, REMINDER_TOOL];
   let memOffU = false; try { memOffU = await D.memOff(uid); } catch {}
@@ -453,6 +455,7 @@ async function handleChat(o) {
   const memTxt = (Array.isArray(mem) && mem.length ? '\nWHAT YOU REMEMBER ABOUT THIS USER (use naturally, never list unless asked): ' + mem.slice(0, 30).map(x => String(x).slice(0, 200)).join(' | ') : '') + (Array.isArray(memc) && memc.length ? '\nWHAT YOU REMEMBER ABOUT THIS CONVERSATION/PROJECT ONLY (chat-scoped memory): ' + memc.slice(0, 20).map(x => String(x).slice(0, 200)).join(' | ') : '');
   const remTxt = (remDue.length ? '\nDUE REMINDERS (server record, exact; the user asked to be reminded of these): ' + remDue.map((x, i) => (i + 1) + '. "' + x.text + '" (was due ' + remFmt(x.dueAt) + ')').join('; ') + '. Mention them naturally at the very start of your reply, then treat them as delivered - they are already marked done and will not repeat.' : '') + (remPend ? '\nUPCOMING REMINDERS: ' + remPend + ' pending' + (remNext ? ', next "' + remNext.text + '" at ' + remFmt(remNext.dueAt) : '') + '. Answer questions about them with the reminder tool (list) for the full list.' : '');
   const sysMsgs = [{ role: 'system', content: SYS + memTxt + remTxt + (o.xsys ? '\n\n' + o.xsys : '') }];
+  if (bsNudge) sysMsgs.push({ role: 'system', content: bsNudge });
   if (artOn === true && D.artifactPrompt) sysMsgs.push({ role: 'system', content: D.artifactPrompt }); // Phase 8: artifact protocol, app asked for it
   if (hc.summary) sysMsgs.push({ role: 'system', content: 'SUMMARY OF THE EARLIER PART OF THIS CHAT: ' + hc.summary });
   if (hc.recall) sysMsgs.push({ role: 'system', content: 'RELATED THINGS FROM THE USER\'S OTHER CHATS (use only if relevant):\n' + hc.recall });

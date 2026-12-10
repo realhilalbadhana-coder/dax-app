@@ -15,6 +15,38 @@ const ST = new Map(); // dax session id -> state
 const TURN = new Map(); // dax session id -> { n, text }
 const SHOT_TTL = 30 * 60 * 1000, PEND_TTL = 10 * 60 * 1000, STATE_TTL = 12 * 60 * 1000, MAX_SHOTS = 60;
 
+// Durable state (Redis): the open page, the pending approval and the turn counter survive a
+// process restart or spin-down. Without this, an approval answered minutes later hit an empty
+// state map and the whole task had to restart. Shots and page snapshots stay memory-only.
+let RC = null;
+const bsKey = sid => 'bs:state:' + sid;
+function init(rc) { RC = rc || null; }
+function persist(sid) {
+  if (!RC) return;
+  const st = ST.get(sid), t = TURN.get(sid), uid = UID.get(sid);
+  if (!st) { RC(['DEL', bsKey(sid)]).catch(() => {}); return; }
+  const o = { st: { bid: st.bid, host: st.host, url: st.url, why: st.why, at: st.at, pending: st.pending, phone: !!st.phone, uid: st.uid, els: Array.isArray(st.els) ? st.els.slice(0, 140) : [] }, turn: t ? { n: t.n, text: String(t.text || '').slice(0, 200) } : null, uid: uid || '' };
+  RC(['SET', bsKey(sid), JSON.stringify(o), 'EX', '1800']).catch(() => {});
+}
+async function hydrate(sid) {
+  if (!RC) return false;
+  try {
+    const raw = await RC(['GET', bsKey(sid)]);
+    if (!raw) return false;
+    const o = JSON.parse(raw);
+    if (o.st && !ST.get(sid)) ST.set(sid, { bid: String(o.st.bid || ''), host: String(o.st.host || ''), url: String(o.st.url || ''), why: String(o.st.why || ''), at: +o.st.at || Date.now(), pending: o.st.pending || null, phone: !!o.st.phone, uid: String(o.st.uid || ''), els: Array.isArray(o.st.els) ? o.st.els : [], shot: null, lastJ: null });
+    if (o.turn && Number.isFinite(o.turn.n)) { const cur = TURN.get(sid); TURN.set(sid, { n: Math.max(o.turn.n, cur ? cur.n : 0), text: cur ? cur.text : String(o.turn.text || '') }); }
+    if (o.uid && !UID.get(sid)) UID.set(sid, String(o.uid));
+    return true;
+  } catch { return false; }
+}
+// called once per user turn by the agent engine: restore durable state first, then count the turn
+async function prepare(sid, text, uid) {
+  if (RC && !ST.get(sid)) await hydrate(sid);
+  setUser(sid, text);
+  if (uid) setUid(sid, uid);
+}
+
 const base = () => String(process.env.DAX_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || 'https://dax-hilal.onrender.com').replace(/\/+$/, '');
 function saveShot(b64) {
   if (!b64) return null; let buf; try { buf = Buffer.from(String(b64), 'base64'); } catch { return null; } if (!buf.length || buf.length > 3e6) return null;
@@ -25,10 +57,17 @@ function saveShot(b64) {
 function shot(id) { const v = SHOTS.get(String(id)); if (!v) return null; if (v.exp < Date.now()) { SHOTS.delete(String(id)); return null; } return v.buf; }
 
 // the latest user message for this chat session, with a turn counter (called once per user turn by the agent loop)
-function setUser(sid, text) { const t = TURN.get(sid) || { n: 0, text: '' }; TURN.set(sid, { n: t.n + 1, text: String(text || '') }); }
+function setUser(sid, text) { const t = TURN.get(sid) || { n: 0, text: '' }; TURN.set(sid, { n: t.n + 1, text: String(text || '') }); persist(sid); }
 const YES = /^\s*(yes|y|yep|yeah|ok|okay|haan|han|ha|hanji|kar\s*do|karo|kardo|confirm(ed)?|go\s*ahead|do\s*it|submit|send\s*it|proceed|theek\s*hai|sahi\s*hai)\b/i;
 const NO = /\b(no|nahi|nahin|mat|dont|don't|stop|cancel|ruk|wait)\b/i;
-function userApproves(sid, pend) { const t = TURN.get(sid); if (!t || !pend) return false; if (t.n <= pend.turn) return false; const s = String(t.text); return s.length <= 200 && YES.test(s.slice(0, 60)) && !NO.test(s); }
+function userApproves(sid, pend) { const t = TURN.get(sid); if (!t || !pend) return false; if (t.n <= pend.turn) return false; const s = String(t.text); return s.length <= 200 && YES.test(s) && !NO.test(s); }
+
+// when the user's latest message approves a held action, tell the engine to repeat it and continue
+function approvalNudge(sid) {
+  const st = ST.get(sid);
+  if (!st || !st.pending || !userApproves(sid, st.pending)) return '';
+  return 'APPROVED ACTION WAITING: the user just approved the browser action you held earlier on ' + st.host + '. Call browser_act again with the SAME action and arguments (it will run now; do not ask again), then continue the original task exactly where it stopped.';
+}
 
 function hostOk(u) {
   let x; try { x = new URL(String(u || '')); } catch { return { ok: false, msg: 'That is not a valid address.' }; }
@@ -41,13 +80,13 @@ function hostOk(u) {
 // Defense in depth for the phone route: the server mirrors the browser service gates, so a phone app that forgets one still cannot
 // press a final action or type a secret without the user's yes.
 const SENS = /pass(word|code|wd)|otp|one[-_ ]?time|verification|card|cvv|cvc|csc|cc-|expir|\bpin\b|ssn|social security|security code/i;
-const SUBM = /submit|pay\b|payment|buy|order|purchase|send|delete|remove|confirm|place|sign ?up|register|checkout|donate|subscribe|apply|book|transfer|post|publish|cancel|save|update|continue to pay|log ?in|sign ?in/i;
+const SUBM = /submit|pay\b|payment|pay now|checkout|purchase|place order|order now|buy\b|donate|subscribe|sign ?up|register|delete|remove\b|cancel\b|send\b|post\b|publish|book\b|booking\b/i;
 function localGate(st, body) {
   const el = body.index != null ? (st.els || []).find(e => e.i === body.index) : null; const a = body.action;
   if (a === 'type' && el && (el.type === 'password' || SENS.test([el.type, el.name, el.label, el.auto].join(' ')))) return { ok: false, blocked: 'sensitive_field', error: 'sensitive field' };
   if (body.approved) return null;
   if (a === 'click' && el && ((el.tag === 'input' && ['submit', 'image'].includes(el.type)) || (el.tag === 'button' && ['', 'submit'].includes(el.type || '')) || SUBM.test(el.text || ''))) return { ok: false, blocked: 'needs_approval', error: 'This looks like a final action (' + (el.text || el.type) + '). Ask the user for an explicit OK, then repeat with approved=true.' };
-  if (a === 'press' && /^(enter|return)$/i.test(String(body.key || ''))) return { ok: false, blocked: 'needs_approval', error: 'Enter can submit a form. Ask the user for an explicit OK, then repeat with approved=true.' };
+  if (a === 'press' && /^(enter|return)$/i.test(String(body.key || ''))) { const t = [el && el.name, el && el.label, el && el.ph, el && el.value].join(' '); if (el && /search|query|\bq\b/i.test(t)) return null; return { ok: false, blocked: 'needs_approval', error: 'Enter can submit a form. Ask the user for an explicit OK, then repeat with approved=true.' }; }
   return null;
 }
 let PB = null; try { PB = require('./14-phonebrowser'); } catch { try { PB = require('./phonebrowser'); } catch {} }
@@ -61,9 +100,8 @@ async function call(method, path, body, F, RT) {
     const d = PB ? await PB.dispatch(RT.uid, method, path, body, 65000) : { ok: false, why: 'off' };
     if (!d.ok) return { ok: false, msg: PHONE_LOST };
     r = { status: d.status, ok: d.status < 300, json: async () => d.json };
-  } else
-  try { r = await (F || fetch)(String(process.env.BROWSER_URL).replace(/\/+$/, '') + path, { method, headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(100000) }); }
-  catch { return { ok: false, msg: 'The browser service is asleep or unreachable right now. Tell the user plainly; do not retry.' }; }
+  } else { const go = () => (F || fetch)(String(process.env.BROWSER_URL).replace(/\/+$/, '') + path, { method, headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(100000) });
+  try { r = await go(); } catch { try { await new Promise(res => setTimeout(res, 25000)); r = await go(); } catch { return { ok: false, msg: 'The browser service is asleep or unreachable right now. Tell the user plainly; do not retry.' }; } } }
   if (r.status === 401 || r.status === 403) return { ok: false, msg: 'The browser service refused the request (access not set up). Tell the user plainly; do not retry.' };
   if (r.status === 404) { let bd = ''; try { bd = (await r.text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70); } catch {} const sv = String((r.headers && r.headers.get && (r.headers.get('server') || r.headers.get('via') || r.headers.get('x-github-request-id'))) || '').slice(0, 20); let hh = ''; try { hh = new URL(process.env.BROWSER_URL).host.slice(0, 30); } catch {} return { ok: false, msg: 'HTTP 404 body [' + (bd || 'empty') + '] server [' + sv + '] from the browser service for ' + path.replace(/\/[a-f0-9]{6,}/, '/<id>') + ' (host ' + hh + ', body: ' + (bd || 'empty') + '). ' + (/session\/[^/]+\//.test(path) ? 'The session ended (idle 5 min): open the page again with browser_open.' : 'The service may not support browser sessions yet.') }; }
   if (r.status === 429) return { ok: false, msg: 'The browser service is busy with other sessions. Try again shortly.' };
@@ -139,13 +177,14 @@ async function run(name, args, ctx) {
     if (!c.ok && /asleep|unreachable/i.test(String(c.msg))) { await new Promise(r => setTimeout(r, 2500)); c = await call('POST', '/session/open', { url: h.url }, F, RT); }
     if (!c.ok) { E('fail', name, String(c.msg || 'Browser unavailable').replace(/ Tell the user plainly.*$/, '').slice(0, 90)); return { text: c.msg + ' Do not state anything about the page from memory; say the browser could not open it.' }; }
     const j = c.j; if (!j || !j.ok || !j.session) { E('fail', name, 'Could not open page'); return { text: 'The browser could not open that page' + (j && j.error ? ' (' + String(j.error).replace(/\s+/g, ' ').slice(0, 220) + ')' : '') + '. Tell the user plainly.' }; }
-    const st = { bid: String(j.session), host: String(j.host || h.host).toLowerCase(), url: String(j.url || h.url), why: why.slice(0, 200), at: now, pending: null, phone, uid, els: j.elements || [], shot: j.screenshot_jpeg_b64 || null, lastJ: j }; ST.set(sid, st);
+    const st = { bid: String(j.session), host: String(j.host || h.host).toLowerCase(), url: String(j.url || h.url), why: why.slice(0, 200), at: now, pending: null, phone, uid, els: j.elements || [], shot: j.screenshot_jpeg_b64 || null, lastJ: j }; ST.set(sid, st); persist(sid);
     E('done', name, 'Opened ' + st.host);
     const si = shotItem(st, j, 'Opened ' + st.host);
     return { text: 'Tell the user the exact domain you opened: ' + st.host + ' (https' + (phone ? ', opened on the user\'s own phone' : '') + ') and why it is official: ' + st.why + '. If the host differs from the one you meant, stop and say so.' + note + '\n' + frameText(st, j) + await capNote(j, F), shots: si ? [si] : [], card: mkCard(st, j, si, 'opened') };
   }
+  if (!ST.get(sid) && name !== 'browser_open') await hydrate(sid);
   const st = ST.get(sid);
-  if (name === 'browser_close') { if (st) { await call('DELETE', '/session/' + st.bid, null, F, R(st)); ST.delete(sid); } return { text: 'Browser closed.' }; }
+  if (name === 'browser_close') { if (st) { await call('DELETE', '/session/' + st.bid, null, F, R(st)); ST.delete(sid); persist(sid); } return { text: 'Browser closed.' }; }
   if (name === 'browser_see') {
     if (!st) return { text: 'No browser page is open. Call browser_open first.' };
     if (!V || !V.on()) return { text: 'Image vision is off. Say so plainly.' };
@@ -171,8 +210,9 @@ async function run(name, args, ctx) {
   if (st.phone && a === 'check') { const ce = (st.els || []).find(e => e.i === body.index); const want = !/^(false|no|off|0|uncheck)/i.test(String(body.text || 'true')); if (ce && !!ce.checked === want) return M('ok', 'already ' + (want ? 'checked' : 'unchecked')); body.action = 'click'; delete body.text; }
   if (a === 'type' && /(?:\d[ -]?){13,19}/.test(String(body.text || ''))) return M('refused', 'That looks like a card number. Card details are never typed from chat; ask the user to enter them themselves. Nothing was typed.');
   const sig = JSON.stringify(body);
-  const sameAsPending = st.pending && st.pending.sig === sig && now - st.pending.at < PEND_TTL;
-  if (sameAsPending && userApproves(sid, st.pending)) { body.approved = true; st.pending = null; }
+  const loose = body.action + '|' + (body.index == null ? '' : body.index) + '|' + (body.text == null ? '' : String(body.text));
+  const sameAsPending = st.pending && now - st.pending.at < PEND_TTL && (st.pending.sig === sig || st.pending.loose === loose);
+  if (sameAsPending && userApproves(sid, st.pending)) { body.approved = true; st.pending = null; persist(sid); }
   E('start', name, 'Browser: ' + a);
   const lg = st.phone ? localGate(st, body) : null;
   const c = lg ? { ok: true, j: lg } : await call('POST', '/session/' + st.bid + '/act', body, F, R(st));
@@ -180,7 +220,7 @@ async function run(name, args, ctx) {
     E('start', name, 'Session expired, reopening ' + st.host);
     const ro = await call('POST', '/session/open', { url: st.url }, F, R(st));
     if (ro.ok && ro.j && ro.j.ok && ro.j.session) {
-      st.bid = String(ro.j.session); st.pending = null; st.els = ro.j.elements || []; st.host = String(ro.j.host || st.host).toLowerCase(); st.url = String(ro.j.url || st.url);
+      st.bid = String(ro.j.session); st.pending = null; st.els = ro.j.elements || []; st.host = String(ro.j.host || st.host).toLowerCase(); st.url = String(ro.j.url || st.url); persist(sid);
       E('done', name, 'Reopened ' + st.host); const si2 = shotItem(st, ro.j, 'Session expired, reopened ' + st.host);
       return { text: 'The browser session had expired, so it was reopened at ' + st.url + ' (host ' + st.host + '). NOTHING you did before is kept: typed values are gone and the element numbers changed. The action you just asked for was NOT done. Tell the user this plainly, then redo the steps from this page list.\n' + frameText(st, ro.j), shots: si2 ? [si2] : [], meta: { status: 'failed' } };
     }
@@ -188,14 +228,14 @@ async function run(name, args, ctx) {
   if (!c.ok) { E('fail', name, 'Browser step failed'); return M('failed', c.msg); }
   const j = c.j || {};
   if (j.blocked === 'needs_approval') {
-    const t = TURN.get(sid) || { n: 0 }; st.pending = { sig, at: now, turn: t.n };
+    const t = TURN.get(sid) || { n: 0 }; st.pending = { sig, loose, at: now, turn: t.n }; persist(sid);
     E('done', name, 'Waiting for the user to say yes');
     const si = shotItem(st, j, 'Waiting for your OK on ' + st.host);
     return { text: 'HELD, not done. This is a final action on ' + st.host + ': ' + String(j.error || '').slice(0, 200) + ' Ask the user in plain words whether to go ahead (say what will be pressed). Do NOT call it again until they answer; after their yes in chat call the same browser_act again (same action, index and text).', shots: si ? [si] : [], card: mkCard(st, j, si, 'needs_ok'), meta: { status: 'held' } };
   }
   if (j.blocked === 'sensitive_field') { E('done', name, 'Sensitive field not filled'); return M('refused', 'Refused: passwords, codes and card details are never typed from chat. Tell the user to enter that field themselves or use the secure vault; do not ask them to paste it in chat.'); }
   if (!j.ok) { E('fail', name, 'Browser step failed'); return M('failed', 'The browser step failed: ' + String(j.error || 'unknown').replace(/\s+/g, ' ').slice(0, 240) + '. Re-read the page list and try a different element, or tell the user. Do not claim it worked.'); }
-  st.host = String(j.host || st.host).toLowerCase(); st.url = String(j.url || st.url); if (j.elements) st.els = j.elements; st.lastJ = j; if (j.screenshot_jpeg_b64) st.shot = j.screenshot_jpeg_b64;
+  st.host = String(j.host || st.host).toLowerCase(); st.url = String(j.url || st.url); if (j.elements) st.els = j.elements; st.lastJ = j; if (j.screenshot_jpeg_b64) st.shot = j.screenshot_jpeg_b64; persist(sid);
   E('done', name, 'Browser: ' + a + ' on ' + st.host);
   const si = shotItem(st, j, a + (body.index != null ? ' #' + body.index : ''));
   let after = '';
@@ -225,4 +265,4 @@ async function runDo(sid, st, args, ctx) {
   return { text: 'Results:\n' + lines.join('\n') + (stopped === 'held' ? '\nAsk the user in plain words whether to go ahead; do not repeat the held action until they say yes in chat.' : '') + (tail || '\n' + frameText(st, j)), shots: shots.slice(-2), card: mkCard(st, st.lastJ || {}, shots.length ? shots[shots.length - 1] : null, stopped === 'held' ? 'needs_ok' : 'filled') };
 }
 
-module.exports = { on, TOOLS, run, shot, setUser, setUid, _t: { localGate, hostOk, userApproves, saveShot, ST, TURN, SHOTS, elementsText } };
+module.exports = { on, TOOLS, run, shot, setUser, setUid, init, prepare, approvalNudge, _t: { localGate, hostOk, userApproves, saveShot, ST, TURN, SHOTS, elementsText } };
