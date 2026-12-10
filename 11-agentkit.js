@@ -529,7 +529,7 @@ async function handleChat(o) {
   // ---- bounded loop ----
   const t0 = Date.now(); const shotsAcc = []; // browser-session screenshots shown in the chat (own-origin https URLs, 30 min)
   let calls = 0, toolRuns = 0, sawPartial = '', provider = 'groq';
-  const retryable = e => e && (e.status === 429 || e.status === 503 || (e.status >= 500 && e.status < 600) || e.name === 'TimeoutError');
+  const retryable = e => e && (e.status === 429 || e.status === 503 || (e.status >= 500 && e.status < 600) || e.name === 'TimeoutError' || (e.status === 400 && /tool_use_failed|tool call validation/i.test(e.detail || '')));
   // One model step: Groq with bounded retry (max MAX_RETRIES, backoff or Retry-After, only if it fits in the wall cap),
   // then, only when AGENTKIT_OR_FALLBACK=1 and a key exists, OpenRouter (same bounded retry). Retries do not count as
   // model steps but are limited and always inside WALL. After a switch the turn stays on OpenRouter.
@@ -600,7 +600,7 @@ async function handleChat(o) {
       if (!sseOn && calls === 0) return false; // pre-stream failure on the very first call: run the legacy pipeline instead
       if (!sseOn) return false; // nothing streamed yet and we have not made progress: legacy fallback
       const lim = e.status === 429 ? ' DAX is busy right now (the AI service is rate-limited). Please try again in a minute.' : '';
-      return finish('The model endpoint failed mid-task (' + String(e.message).slice(0, 80) + ').' + lim + ' What was done so far is shown above; nothing else was run and no result was invented.', false), true;
+      return finish('The model endpoint failed mid-task (' + String(e.message).slice(0, 220) + ').' + lim + ' What was done so far is shown above; nothing else was run and no result was invented.', false), true;
     }
     const tcs = Array.isArray(m.tool_calls) ? m.tool_calls.filter(tc => tc && tc.function && /^[a-z0-9_]{1,64}$/i.test(tc.function.name || '')) : [];
     if (!tcs.length) { sawPartial = String(m.content || ''); return finish(sawPartial, true), true; }
