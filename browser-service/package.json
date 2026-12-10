@@ -1,0 +1,10 @@
+{
+  "name": "dax-browser-service",
+  "version": "1.0.0",
+  "description": "Headless Chromium browser service for DAX browser sessions (browser_open / browser_act / browser_do)",
+  "main": "server.js",
+  "dependencies": {
+    "puppeteer": "^23.11.1",
+    "puppeteer-core": "^25.19.0"
+  }
+}
