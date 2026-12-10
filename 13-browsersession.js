@@ -28,7 +28,7 @@ function shot(id) { const v = SHOTS.get(String(id)); if (!v) return null; if (v.
 function setUser(sid, text) { const t = TURN.get(sid) || { n: 0, text: '' }; TURN.set(sid, { n: t.n + 1, text: String(text || '') }); }
 const YES = /^\s*(yes|y|yep|yeah|ok|okay|haan|han|ha|hanji|kar\s*do|karo|kardo|confirm(ed)?|go\s*ahead|do\s*it|submit|send\s*it|proceed|theek\s*hai|sahi\s*hai)\b/i;
 const NO = /\b(no|nahi|nahin|mat|dont|don't|stop|cancel|ruk|wait)\b/i;
-function userApproves(sid, pend) { const t = TURN.get(sid); if (!t || !pend) return false; if (t.n <= pend.turn) return false; const s = String(t.text); return s.length <= 80 && YES.test(s) && !NO.test(s); }
+function userApproves(sid, pend) { const t = TURN.get(sid); if (!t || !pend) return false; if (t.n <= pend.turn) return false; const s = String(t.text); return s.length <= 200 && YES.test(s.slice(0, 60)) && !NO.test(s); }
 
 function hostOk(u) {
   let x; try { x = new URL(String(u || '')); } catch { return { ok: false, msg: 'That is not a valid address.' }; }
