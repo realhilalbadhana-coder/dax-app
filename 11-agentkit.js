@@ -478,11 +478,11 @@ async function handleChat(o) {
   const loopMsgs = [...sysMsgs, ...hist];
 
   // ---- SSE plumbing (same frame contract as the legacy pipeline) ----
-  let sseOn = false, sn = 0, taskId = null, gone = false, ended = false;
+  let sseOn = false, sn = 0, taskId = null, gone = false, ended = false, kaT = null;
   const steps = [], byTool = {};
   res.on('close', () => { if (!ended) gone = true; });
   const W = s => { if (gone) return false; try { res.write(s); return true; } catch (e) { gone = true; return false; } };
-  const startSSE = () => { if (!sseOn) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); sseOn = true; } };
+  const startSSE = () => { if (!sseOn) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); sseOn = true; if (!kaT) kaT = setInterval(() => { if (ended || gone) { clearInterval(kaT); kaT = null; return; } W(': ka\n\n'); }, 10000); } };
   const act = (type, toolId, toolLabel, status, message, opId, detail) => { startSSE(); if (!taskId) taskId = 't_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const ev = { taskId, eventId: 'e' + (++sn), operationId: opId || null, sequence: sn, type, timestamp: new Date().toISOString(), tool: toolId ? { id: toolId, label: toolLabel || toolId } : null, status, message: String(message || '') }; if (detail) ev.detail = detail; W('data: ' + JSON.stringify({ activity: ev }) + '\n\n'); return ev; };
   const actStart = (id, label, detail) => { const ev = act('tool.started', id, label, 'running', label, null, detail); ev.operationId = ev.eventId; byTool[id + ':' + ev.eventId] = true; steps.push(ev); return ev.eventId; };
   const actDone = (opId, message, detail) => { const s = steps.find(x => x.eventId === opId); act('tool.completed', s && s.tool.id, s && s.tool.label, 'done', message || (s && s.message), opId, detail); if (s) { s.status = 'done'; if (message) s.message = message; } };
@@ -510,7 +510,7 @@ async function handleChat(o) {
     try { if (srcs.length && D.buildCitations) { const cit = D.buildCitations(t, srcs); if (cit) W('data: ' + JSON.stringify({ citations: cit }) + '\n\n'); } } catch {}
     agentDone(ok !== false);
     W('data: [DONE]\n\n');
-    ended = true; try { res.end(); } catch {}
+    ended = true; if (kaT) { clearInterval(kaT); kaT = null; } try { res.end(); } catch {}
     try { if (chatId) D.histSave(uid, chatId, messages, lu.content, t, steps); } catch {}
     try { if (chatId && artOn === true) ARTF.save(D.rc, uid, chatId, t).then(nArt => { if (nArt) audit(uid, { t: Date.now(), kind: 'artifact', action: 'save', ok: 'saved', n: nArt }).catch(() => {}); }).catch(() => {}); } catch {}
     try { D.memExtract(uid, lu.content).catch(() => {}); } catch {}
