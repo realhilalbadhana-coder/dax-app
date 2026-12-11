@@ -530,7 +530,7 @@ async function handleChat(o) {
 
   // ---- bounded loop ----
   const t0 = Date.now(); const shotsAcc = []; // browser-session screenshots shown in the chat (own-origin https URLs, 30 min)
-  let calls = 0, toolRuns = 0, sawPartial = '', provider = 'groq', noReply = 0, shrinkN = 0;
+  let calls = 0, toolRuns = 0, sawPartial = '', provider = (CF_ON() && process.env.AGENTKIT_CF_FIRST === '1') ? 'cloudflare' : 'groq', noReply = 0, shrinkN = 0; // AGENTKIT_CF_FIRST=1 starts the turn on the Cloudflare model (used to test that provider)
   const retryable = e => e && (e.status === 429 || e.status === 503 || (e.status >= 500 && e.status < 600) || e.name === 'TimeoutError' || (e.status === 400 && /tool_use_failed|tool call validation/i.test(e.detail || '')));
   // One model step: Groq with bounded retry (max MAX_RETRIES, backoff or Retry-After, only if it fits in the wall cap),
   // then, only when AGENTKIT_OR_FALLBACK=1 and a key exists, OpenRouter (same bounded retry). Retries do not count as
