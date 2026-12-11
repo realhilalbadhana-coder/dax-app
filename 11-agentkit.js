@@ -19,13 +19,6 @@ const OFFER_MAX = 8, REQUEST_MAX = 6, MAX_RETRIES = 2, RETRY_CAP_MS = 8000;
 const GAP_MS = () => +(process.env.AGENTKIT_GAP_MS || 350); // pacing between model calls of one turn
 const BACKOFF_MS = () => +(process.env.AGENTKIT_BACKOFF_MS || 1500); // base for 429 backoff (doubles per retry)
 const OR_ON = () => process.env.AGENTKIT_OR_FALLBACK === '1';
-// Cloudflare Workers AI: a second free provider for routine steps (free allocation 10,000 neurons/day, resets 00:00 UTC).
-// Groq stays primary; when a Groq model is busy or Groq's daily bucket is spent the turn moves here before OpenRouter,
-// and when this quota is spent the turn falls through to OpenRouter instead of failing.
-const CF_ACC = () => String(process.env.CF_ACCOUNT_ID || '').trim();
-const CF_KEY = () => String(process.env.CF_CHAT_TOKEN || process.env.CF_API_TOKEN || '').trim();
-const CF_MODEL = () => process.env.CF_CHAT_MODEL || '@cf/openai/gpt-oss-20b';
-const CF_ON = () => !!(CF_ACC() && CF_KEY());
 // Limit handling (Dec 6, Hilal: "never just tell the user a limit was hit"): (1) a 429/5xx on one Groq model switches the turn to
 // the next free Groq model (each model has its own free-tier bucket), (2) the last model waits out a Retry-After up to LONG_WAIT_MS,
 // (3) a spent step or time budget starts another SEGMENT of the same turn while the model is still making real progress.
@@ -205,29 +198,6 @@ async function orCall(messages, tools) {
   const j = await r.json();
   const m = j.choices && j.choices[0] && j.choices[0].message;
   if (!m) throw new Error('openrouter: empty response');
-  if (!String(m.content || '').trim() && String(m.reasoning || '').trim()) { m.content = String(m.reasoning).slice(0, 4000); } // gpt-oss style: answer hid in reasoning
-  try { Object.defineProperty(m, '_u', { value: j.usage || null, enumerable: false }); } catch {}
-  return m;
-}
-
-// Cloudflare Workers AI (OpenAI-compatible). When the free daily neuron allocation is spent the API answers with a
-// quota error; we mark it (e.quota) so the caller falls through to the next provider instead of retrying or waiting.
-async function cfCall(messages, tools) {
-  const body = { model: CF_MODEL(), messages, temperature: 0.2, max_tokens: 3000 };
-  if (tools && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
-  const url = 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(CF_ACC()) + '/ai/v1/chat/completions';
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + CF_KEY() }, signal: AbortSignal.timeout(CALL_MS), body: JSON.stringify(body) });
-  if (!r.ok) {
-    let det = '';
-    try { const bj = JSON.parse(await r.text()); const er = (bj && bj.errors && bj.errors[0]) || (bj && bj.error) || {}; det = String(er.code || er.type || '') + ' ' + String(er.message || '').slice(0, 160); } catch {}
-    const e = new Error('cloudflare ' + r.status + (det.trim() ? ' (' + det.trim().replace(/\s+/g, ' ') + ')' : ''));
-    e.detail = det.trim(); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0;
-    if (/allocation|neuron|quota|exceeded|limit/i.test(det)) { e.quota = true; e.status = 429; }
-    throw e;
-  }
-  const j = await r.json();
-  const m = j.choices && j.choices[0] && j.choices[0].message;
-  if (!m) throw new Error('cloudflare: empty response');
   if (!String(m.content || '').trim() && String(m.reasoning || '').trim()) { m.content = String(m.reasoning).slice(0, 4000); } // gpt-oss style: answer hid in reasoning
   try { Object.defineProperty(m, '_u', { value: j.usage || null, enumerable: false }); } catch {}
   return m;
@@ -573,12 +543,12 @@ async function handleChat(o) {
       let lastErr;
       for (let a = 0; a <= retries; a++) {
         try {
-          const m = prov === 'groq' ? await groqCall(modelId, loopMsgs, tl) : (prov === 'cloudflare' ? await cfCall(loopMsgs, tl) : await orCall(loopMsgs, tl));
-          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, model: prov === 'groq' ? modelId : (prov === 'cloudflare' ? CF_MODEL() : undefined), ok: true, attempt: a, offered: tl.map(x => x.function.name).join(',').slice(0, 400) });
+          const m = prov === 'groq' ? await groqCall(modelId, loopMsgs, tl) : await orCall(loopMsgs, tl);
+          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, model: prov === 'groq' ? modelId : undefined, ok: true, attempt: a, offered: tl.map(x => x.function.name).join(',').slice(0, 400) });
           return m;
         } catch (e) {
           lastErr = e;
-          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, model: prov === 'groq' ? modelId : (prov === 'cloudflare' ? CF_MODEL() : undefined), ok: false, status: e.status || 0, attempt: a, detail: e.detail || undefined });
+          await audit(uid, { t: Date.now(), kind: 'model', provider: prov, model: prov === 'groq' ? modelId : undefined, ok: false, status: e.status || 0, attempt: a, detail: e.detail || undefined });
           if (!retryable(e) || a === retries) break;
           const wait = Math.min(capMs, e.retryAfter ? e.retryAfter * 1000 : BACKOFF_MS() * Math.pow(2, a));
           if (e.retryAfter && e.retryAfter * 1000 > capMs) break; // asked to wait longer than we will: let the caller switch model
@@ -601,15 +571,8 @@ async function handleChat(o) {
         }
       }
       gIdx = chain.length - 1; // all Groq models are limited right now; keep the last one as the base for later steps
-      if (CF_ON()) { // Groq is busy or its daily bucket is spent: use the Cloudflare free endpoint before OpenRouter
-        try { emit('start', 'model_switch', 'Groq is limited, using the Cloudflare model'); const mm2 = await tryProvider('cloudflare', null, 0, 0); emit('done', 'model_switch', 'Cloudflare model answered'); return mm2; }
-        catch (e) { lastE = e; emit('done', 'model_switch', 'Cloudflare model unavailable'); }
-      }
       if (!(OR_ON() && D.KEYS.openrouter && retryable(lastE) && (calls > 0 || sseOn))) throw lastE;
       provider = 'openrouter'; // switch only mid-task; before any stream the legacy pipeline keeps its own behaviour
-    } else if (provider === 'cloudflare') {
-      try { return await tryProvider('cloudflare', null, 0, 0); }
-      catch (e) { if (!(OR_ON() && D.KEYS.openrouter && (calls > 0 || sseOn))) throw e; provider = 'openrouter'; }
     }
     return await tryProvider('openrouter', null, MAX_RETRIES, RETRY_CAP_MS);
   };
@@ -653,8 +616,6 @@ async function handleChat(o) {
       if (!String(m.content || '').trim() && noReply < 2) { // empty reply mid-task: never end here, switch models and redo the step
         noReply++; let moved = false;
         if (provider === 'groq' && gIdx < chain.length - 1) { gIdx++; moved = true; }
-        else if (provider === 'groq' && CF_ON()) { provider = 'cloudflare'; moved = true; }
-        else if (provider === 'cloudflare' && OR_ON() && D.KEYS.openrouter) { provider = 'openrouter'; moved = true; }
         else if (provider === 'groq' && OR_ON() && D.KEYS.openrouter) { provider = 'openrouter'; moved = true; }
         emit('start', 'model_switch', 'Model gave no reply, switching to a backup model'); emit('done', 'model_switch', moved ? 'Retrying the step with a backup model' : 'Retrying the step');
         continue;
