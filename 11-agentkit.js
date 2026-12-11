@@ -219,9 +219,9 @@ async function cfCall(messages, tools) {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + CF_KEY() }, signal: AbortSignal.timeout(CALL_MS), body: JSON.stringify(body) });
   if (!r.ok) {
     let det = '';
-    let rawBody = ''; try { rawBody = await r.text(); const bj = JSON.parse(rawBody); const er = (bj && bj.errors && bj.errors[0]) || (bj && bj.error) || {}; det = String(er.code || er.type || '') + ' ' + String(er.message || '').slice(0, 160); } catch {}
+    try { const bj = JSON.parse(await r.text()); const er = (bj && bj.errors && bj.errors[0]) || (bj && bj.error) || {}; det = String(er.code || er.type || '') + ' ' + String(er.message || '').slice(0, 160); } catch {}
     const e = new Error('cloudflare ' + r.status + (det.trim() ? ' (' + det.trim().replace(/\s+/g, ' ') + ')' : ''));
-    e.detail = det.trim(); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0; e.keyInfo = (process.env.CF_CHAT_TOKEN ? 'CF_CHAT_TOKEN' : 'CF_API_TOKEN') + ' len=' + CF_KEY().length + ' sha=' + require('crypto').createHash('sha256').update(CF_KEY()).digest('hex').slice(0, 12) + ' acc=' + CF_ACC().slice(-6) + ' body=' + String(rawBody || '').replace(/\s+/g, ' ').slice(0, 160);
+    e.detail = det.trim(); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0; 
     if (/allocation|neuron|quota|exceeded|limit/i.test(det)) { e.quota = true; e.status = 429; }
     throw e;
   }
@@ -643,7 +643,7 @@ async function handleChat(o) {
         emit('start', 'trim', 'Conversation too large, trimming and retrying'); emit('done', 'trim', 'Trimmed ' + trimmed + ' older outputs, retrying');
         continue;
       }
-      if (!sseOn && calls === 0) { console.log('[agentkit] first-step failure on ' + provider + ': ' + String(e && e.message || e).slice(0, 300) + (e && e.keyInfo ? ' [' + e.keyInfo + ']' : '')); return false; } // pre-stream failure on the very first call: run the legacy pipeline instead
+      if (!sseOn && calls === 0) { console.log('[agentkit] first-step failure on ' + provider + ': ' + String(e && e.message || e).slice(0, 300)); return false; } // pre-stream failure on the very first call: run the legacy pipeline instead
       if (!sseOn) return false; // nothing streamed yet and we have not made progress: legacy fallback
       const lim = e.status === 429 ? ' DAX is busy right now (the AI service is rate-limited). Please try again in a minute.' : '';
       return finish('The model endpoint failed mid-task (' + String(e.message).slice(0, 220) + ').' + lim + ' What was done so far is shown above; nothing else was run and no result was invented.', false), true;
