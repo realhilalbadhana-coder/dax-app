@@ -151,7 +151,7 @@ async function snapshot(state, note) {
     elements: cleanEls(els),
     captcha_suspected: await page.evaluate(IN_PAGE.captcha).catch(() => false),
     modal: !!state.dialog,
-    downloads: (state.downloads || []).slice(-5).map(d => ({ name: d.name, size: d.size })),
+    downloads: (state.downloads || []).slice(-5).map((d, k) => ({ idx: state.downloads.length - Math.min(5, state.downloads.length) + k, name: d.name, size: d.size })),
   };
   if (note) j.note = note;
   return j;
@@ -374,8 +374,10 @@ async function doFetch(url) {
 async function downloadSession(id, index) {
   const s = SESSIONS.get(id); if (!s) return { status: 404, body: { ok: false, error: 'session not found' } };
   s.at = Date.now();
-  const d = (s.downloads || [])[Number(index)];
-  if (!d) return { status: 200, body: { ok: false, error: 'no such download; use an index from the session snapshot (downloads list)' } };
+  const want = String(index == null ? '' : index).trim().toLowerCase();
+  let d = (s.downloads || [])[Number(index)];
+  if (!d && want) d = (s.downloads || []).find(x => String(x.name || '').toLowerCase() === want) || null;
+  if (!d) return { status: 200, body: { ok: false, error: 'no such download; use an index (or name) from the session snapshot (downloads list)' } };
   if (d.size > 12 * 1024 * 1024) return { status: 200, body: { ok: false, error: 'file larger than 12 MB; open it another way' } };
   try { const b = fs.readFileSync(d.file).toString('base64'); return { status: 200, body: { ok: true, name: d.name, size: d.size, b64: b } }; }
   catch { return { status: 200, body: { ok: false, error: 'the downloaded file is gone (session restarted?)' } }; }
