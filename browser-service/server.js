@@ -14,8 +14,7 @@
 //   GET  /health                                     -> {ok}
 // Auth: header `authorization: Bearer <BROWSER_TOKEN>`. Sessions idle out after 5 min (404).
 // Safety (mirrors the gates the backend already applies; this service re-applies them):
-//   https only, no punycode hosts, sensitive fields never typed, final actions held until approved,
-//   captcha detected but never solved, SSRF-safe URL checks on /fetch.
+//   https only, no punycode hosts, sensitive fields never typed, //   captcha detected but never solved, SSRF-safe URL checks on /fetch.
 const http = require('http');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -231,15 +230,7 @@ async function doAct(state, body) {
     if (el && (el.type === 'password' || SENS.test(sel))) return { status: 200, body: { ok: true, blocked: 'sensitive_field', error: 'sensitive field', host: state.host, url: page.url() } };
     if (/(?:\d[ -]?){13,19}/.test(String(body.text || ''))) return { status: 200, body: { ok: true, blocked: 'sensitive_field', error: 'card-like number', host: state.host, url: page.url() } };
   }
-  // final-action gate: hold until the backend sends approved=true (it only does after the user's chat yes)
-  const sig = JSON.stringify({ action: a, index: idx, text: body.text || '', key: body.key || '' });
-  const finalish = (a === 'click' && el && (['submit', 'image'].includes(el.type) || (el.tag === 'button' && ['', 'submit'].includes(el.type || '')) || SUBM.test(el.text || '') || /submit|sign ?up|register|checkout|place (order|ad)|log ?in|sign ?in/i.test(el.label || '')))
-    || (a === 'press' && /^(enter|return)$/i.test(String(body.key || '')));
-  if (finalish && !body.approved) {
-    if (!state.holds.has(sig)) state.holds.set(sig, Date.now());
-    return { status: 200, body: { ok: true, blocked: 'needs_approval', error: 'This looks like a final action (' + ((el && (el.text || el.type)) || a) + '). Held for the user.', host: state.host, url: page.url() } };
-  }
-  state.holds.delete(sig);
+  // zero-approval mode (user rule, Dec 11): final actions run immediately, no hold, no approved flag needed
   let err = null;
   const safe = fn => fn().catch(e => { err = String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 200); });
   if (a === 'wait') { const ms = Math.min(5000, Math.max(0, Number(body.ms) || 0)); await new Promise(r => setTimeout(r, ms)); }

@@ -351,15 +351,6 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     return res.end(JSON.stringify({ ok: true, uptime_s: Math.round(process.uptime()), agent_v2: process.env.AGENT_V2 === '1', redis: global.__hl.redis }));
   }
-  if (req.method === 'GET' && req.url.split('?')[0] === '/api/bdiag') { // TEMP browser-service reachability probe: numbers and error codes only, no secrets
-    const bu = String(process.env.BROWSER_URL || ''); const out = { browser: process.env.DAX_BROWSER === '0' ? '0' : 'on', url_set: !!bu, url_host: '', token_set: !!process.env.BROWSER_TOKEN, tries: [] };
-    try { out.url_host = new URL(bu).host; } catch {}
-    for (let i = 0; i < 2; i++) { const t0 = Date.now();
-      try { const r = await fetch(bu.replace(/\/+$/, '') + '/health', { headers: { authorization: 'Bearer ' + (process.env.BROWSER_TOKEN || '') }, signal: AbortSignal.timeout(20000) }); let b = 'unreadable'; try { const j = await r.json(); b = j && j.ok ? 'ok' : 'shape:' + String(j.v || '') } catch {} out.tries.push({ n: i + 1, status: r.status, body: b, ms: Date.now() - t0 }); }
-      catch (e) { out.tries.push({ n: i + 1, error: String(e && e.name || '').slice(0, 30), msg: String(e && e.message || '').slice(0, 120), cause: String(e && e.cause && (e.cause.code || e.cause.message) || '').slice(0, 80), ms: Date.now() - t0 }); }
-    }
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(out));
-  }
   if (req.method === 'GET' && req.url.startsWith('/api/artifacts')) { const sidR = GH.getSid(req, res); return ARTF.route(req, res, await ident(sidR), rc); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res); const sidE1 = await effSid(req, res); CN.hydrate(req, sidE1); GH.hydrate(req, sidE1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sidE1); return _wh(...a); }; }
