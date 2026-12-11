@@ -2,9 +2,13 @@
 // dax-browser: headless Chromium service the DAX backend calls for browser sessions.
 // Contract (used by 13-browsersession.js and 11-agentkit.js in the main repo):
 //   POST /session/open   {url}                       -> {ok, session, host, url, title, headings, page_text, elements[], screenshot_jpeg_b64, captcha_suspected, modal, note}
-//   POST /session/<id>/act {action, index?, text?, direction?, key?, ms?, url?, approved?}
+//   POST /session/<id>/act {action, index?, text?, direction?, key?, ms?, url?, approved?, file_b64?, filename?}
+//        v6 actions on top of the rest: upload (file_b64 into input[type=file]), tab (switch/close), waitfor (selector)
 //                                                    -> {ok, host, url, title, headings, page_text, elements?, screenshot_jpeg_b64?, blocked? ('needs_approval'|'sensitive_field'), error?, note?}
 //   GET  /session/<id>/read                          -> {ok, url, title, text, screenshot_jpeg_b64}
+//   GET  /session/<id>/download?index=N              -> {ok, name, size, b64}  (files a click downloaded, <= 12 MB)
+//   GET  /session/<id>/shot?full=1                   -> {ok, url, screenshot_jpeg_b64}  (full=1: whole page)
+//   GET  /session/<id>/pdf                           -> {ok, size, b64}        (page as A4 PDF)
 //   DELETE /session/<id>                             -> {ok}
 //   GET  /fetch?url=                                 -> {ok, url, title, text}   (read-only, for browse_page)
 //   GET  /health                                     -> {ok}
@@ -13,6 +17,7 @@
 //   https only, no punycode hosts, sensitive fields never typed, final actions held until approved,
 //   captcha detected but never solved, SSRF-safe URL checks on /fetch.
 const http = require('http');
+const fs = require('fs');
 const crypto = require('crypto');
 const { URL } = require('url');
 let puppeteer;
@@ -146,6 +151,7 @@ async function snapshot(state, note) {
     elements: cleanEls(els),
     captcha_suspected: await page.evaluate(IN_PAGE.captcha).catch(() => false),
     modal: !!state.dialog,
+    downloads: (state.downloads || []).slice(-5).map(d => ({ name: d.name, size: d.size })),
   };
   if (note) j.note = note;
   return j;
@@ -167,7 +173,13 @@ async function openSession(url) {
   const context = await B.createBrowserContext();
   const page = await context.newPage();
   page.setDefaultTimeout(25000);
-  const state = { id: crypto.randomBytes(16).toString('hex'), page, context, at: Date.now(), locators: [], dialog: null, holds: new Map(), host: v.host, url: v.url };
+  const state = { id: crypto.randomBytes(16).toString('hex'), page, context, at: Date.now(), locators: [], dialog: null, holds: new Map(), host: v.host, url: v.url, downloads: [], dlNames: {} };
+  try {
+    const cdp = await page.createCDPSession();
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: '/tmp/dax-dl-' + state.id, eventsEnabled: true });
+    cdp.on('Browser.downloadWillBegin', e => { state.dlNames[String(e.guid)] = e.suggestedFilename || 'file'; });
+    cdp.on('Browser.downloadProgress', e => { if (e.state === 'completed') { const n = state.dlNames[String(e.guid)]; const f = '/tmp/dax-dl-' + state.id + '/' + String(e.guid); let size = 0; try { size = fs.statSync(f).size; } catch { return; } if (n) state.downloads.push({ name: n, file: f, size, at: Date.now() }); } });
+  } catch {}
   page.on('dialog', async d => { state.dialog = d; try { await new Promise(r => setTimeout(r, 50)); } catch {} });
   try { await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: 55000 }); } catch (e) {
     await state.close().catch(() => {});
@@ -209,7 +221,7 @@ function elInfo(state, index) {
 async function doAct(state, body) {
   state.at = Date.now();
   const a = String(body.action || '');
-  const page = state.page;
+  let page = state.page;
   const idx = body.index != null ? Number(body.index) : null;
   const el = idx != null ? elInfo(state, idx) : null;
   const label = el ? [el.type, el.name, el.label, el.text, el.ph].filter(Boolean).join(' ') : '';
@@ -240,6 +252,27 @@ async function doAct(state, body) {
     await safe(() => page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: 45000 }));
   }
   else if (a === 'back') await safe(() => page.goBack({ waitUntil: 'domcontentloaded', timeout: 45000 }));
+  else if (a === 'waitfor') {
+    const t = String(body.text || '');
+    if (!t) err = 'waitfor needs a selector (e.g. "form" or "main")';
+    else {
+      const lim = Math.min(12000, Math.max(1000, Number(body.ms) || 8000));
+      await safe(() => page.waitForSelector(t, { visible: true, timeout: lim }));
+      if (err) err = 'did not appear within ' + Math.round(lim / 1000) + 's: ' + t.slice(0, 60);
+    }
+  }
+  else if (a === 'tab') {
+    let pages = [];
+    await safe(async () => { pages = await state.context.pages(); });
+    if (String(body.text || '').toLowerCase() === 'close') {
+      if (pages.length <= 1) err = 'only one tab open';
+      else { const cur = state.page; await safe(() => cur.close()); const np = pages.find(pg => pg !== cur) || pages[0]; if (np) { state.page = np; page = np; } }
+    } else {
+      const i = (body.text == null || body.text === '') ? pages.length - 1 : Number(body.text);
+      if (!Number.isInteger(i) || i < 0 || i >= pages.length) err = 'tab: give a tab number 0..' + Math.max(0, pages.length - 1) + ', or "close"';
+      else { state.page = pages[i]; page = pages[i]; }
+    }
+  }
   else if (a === 'press') {
     const k = String(body.key || '');
     if (!/^[A-Za-z0-9]+$/.test(k) && !['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Space', 'PageDown', 'PageUp', 'Home', 'End'].includes(k)) return { status: 200, body: { ok: false, error: 'unsupported key', host: state.host, url: page.url() } };
@@ -287,6 +320,20 @@ async function doAct(state, body) {
       if (now !== want) await safe(async () => { const h = await page.$(sel); if (!h) throw new Error('element not found'); await h.evaluate(e => e.scrollIntoViewIfNeeded ? e.scrollIntoViewIfNeeded({ block: 'center' }) : e.scrollIntoView({ block: 'center' })); await h.click(); });
       else if (!sel) return { status: 200, body: { ok: false, error: 'element not found', host: state.host, url: page.url() } };
     }
+    else if (a === 'upload') {
+      if (!body.file_b64) err = 'upload needs file_b64';
+      else if (!el || el.type !== 'file') err = 'pick an input[type=file] element index for upload';
+      else await safe(async () => {
+        const raw = Buffer.from(String(body.file_b64), 'base64');
+        if (!raw.length) throw new Error('file_b64 is not valid base64');
+        if (raw.length > 8 * 1024 * 1024) throw new Error('file larger than 8 MB');
+        const name = String(body.filename || 'file.bin').replace(/[^A-Za-z0-9._-]/g, '_').slice(-60);
+        const f = '/tmp/dax-up-' + crypto.randomBytes(6).toString('hex') + '-' + name;
+        fs.writeFileSync(f, raw);
+        const h = await page.$(sel); if (!h) throw new Error('element not found');
+        await h.uploadFile(f);
+      });
+    }
     else return { status: 200, body: { ok: false, error: 'unknown action: ' + a, host: state.host, url: page.url() } };
   }
   if (err) {
@@ -324,15 +371,39 @@ async function doFetch(url) {
   finally { FETCHING--; if (context) try { await context.close(); } catch {} }
 }
 
+async function downloadSession(id, index) {
+  const s = SESSIONS.get(id); if (!s) return { status: 404, body: { ok: false, error: 'session not found' } };
+  s.at = Date.now();
+  const d = (s.downloads || [])[Number(index)];
+  if (!d) return { status: 200, body: { ok: false, error: 'no such download; use an index from the session snapshot (downloads list)' } };
+  if (d.size > 12 * 1024 * 1024) return { status: 200, body: { ok: false, error: 'file larger than 12 MB; open it another way' } };
+  try { const b = fs.readFileSync(d.file).toString('base64'); return { status: 200, body: { ok: true, name: d.name, size: d.size, b64: b } }; }
+  catch { return { status: 200, body: { ok: false, error: 'the downloaded file is gone (session restarted?)' } }; }
+}
+async function shotSession(id, full) {
+  const s = SESSIONS.get(id); if (!s) return { status: 404, body: { ok: false, error: 'session not found' } };
+  s.at = Date.now();
+  const img = await s.page.screenshot({ type: 'jpeg', quality: 65, fullPage: !!full, encoding: 'base64' }).catch(() => null);
+  return { status: 200, body: img ? { ok: true, url: s.page.url(), screenshot_jpeg_b64: img } : { ok: false, error: 'screenshot failed' } };
+}
+async function pdfSession(id) {
+  const s = SESSIONS.get(id); if (!s) return { status: 404, body: { ok: false, error: 'session not found' } };
+  s.at = Date.now();
+  try {
+    const b = await s.page.pdf({ format: 'A4', printBackground: true });
+    if (b.length > 12 * 1024 * 1024) return { status: 200, body: { ok: false, error: 'pdf larger than 12 MB' } };
+    return { status: 200, body: { ok: true, size: b.length, b64: b.toString('base64') } };
+  } catch (e) { return { status: 200, body: { ok: false, error: String((e && e.message) || e).slice(0, 140) } }; }
+}
 const JSONH = { 'content-type': 'application/json', 'cache-control': 'no-store' };
 const send = (res, status, body) => { try { res.writeHead(status, JSONH); res.end(JSON.stringify(body)); } catch {} };
-const readBody = req => new Promise(resolve => { let d = ''; req.on('data', c => { d += c; if (d.length > 1e6) { req.destroy(); resolve({}); } }); req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch { resolve({}); } }); req.on('error', () => resolve({})); });
+const readBody = req => new Promise(resolve => { let d = ''; req.on('data', c => { d += c; if (d.length > 18e6) { req.destroy(); resolve({}); } }); req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch { resolve({}); } }); req.on('error', () => resolve({})); });
 
 setInterval(() => { const now = Date.now(); for (const [id, s] of SESSIONS) if (now - s.at > IDLE_TTL) { SESSIONS.delete(id); try { s.context.close(); } catch {} } }, 30000).unref();
 
 const server = http.createServer(async (req, res) => {
   const p = (req.url.split('?')[0] || '/');
-  if (p === '/health') return send(res, 200, { ok: true });
+  if (p === '/health') return send(res, 200, { ok: true, v: 'v6', sessions: SESSIONS.size });
   if (!authed(req)) return send(res, 401, { ok: false, error: 'unauthorized' });
   try {
     if (req.method === 'GET' && p === '/fetch') {
@@ -344,12 +415,13 @@ const server = http.createServer(async (req, res) => {
       const r = await openSession(body.url);
       return send(res, r.status, r.body);
     }
-    let m = p.match(/^\/session\/([a-f0-9]{32})\/(act|read)$/);
+    let m = p.match(/^\/session\/([a-f0-9]{32})\/(act|read|download|shot|pdf)$/);
     if (m) {
       const id = m[1], op = m[2];
       if (!SESSIONS.has(id)) return send(res, 404, { ok: false, error: 'session not found' });
       if (op === 'read' && req.method === 'GET') { const r = await readSession(id); return send(res, r.status, r.body); }
       if (op === 'act' && req.method === 'POST') { const body = await readBody(req); const s = SESSIONS.get(id); if (!s) return send(res, 404, { ok: false, error: 'session not found' }); const r = await doAct(s, body); return send(res, r.status, r.body); }
+      if (req.method === 'GET' && (op === 'download' || op === 'shot' || op === 'pdf')) { const u = new URL(req.url, 'http://x'); const r = op === 'download' ? await downloadSession(id, Number(u.searchParams.get('index'))) : op === 'shot' ? await shotSession(id, u.searchParams.get('full')) : await pdfSession(id); return send(res, r.status, r.body); }
     }
     m = p.match(/^\/session\/([a-f0-9]{32})$/);
     if (m && req.method === 'DELETE') { const r = await closeSession(m[1]); return send(res, r.status, r.body); }
