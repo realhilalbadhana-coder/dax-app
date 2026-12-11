@@ -530,7 +530,7 @@ async function handleChat(o) {
 
   // ---- bounded loop ----
   const t0 = Date.now(); const shotsAcc = []; // browser-session screenshots shown in the chat (own-origin https URLs, 30 min)
-  let calls = 0, toolRuns = 0, sawPartial = '', provider = 'groq', noReply = 0;
+  let calls = 0, toolRuns = 0, sawPartial = '', provider = 'groq', noReply = 0, shrinkN = 0;
   const retryable = e => e && (e.status === 429 || e.status === 503 || (e.status >= 500 && e.status < 600) || e.name === 'TimeoutError' || (e.status === 400 && /tool_use_failed|tool call validation/i.test(e.detail || '')));
   // One model step: Groq with bounded retry (max MAX_RETRIES, backoff or Retry-After, only if it fits in the wall cap),
   // then, only when AGENTKIT_OR_FALLBACK=1 and a key exists, OpenRouter (same bounded retry). Retries do not count as
@@ -599,6 +599,13 @@ async function handleChat(o) {
       calls++; U.calls++; if (m && m._u) { U.prompt += m._u.prompt_tokens || 0; U.completion += m._u.completion_tokens || 0; U.total += m._u.total_tokens || 0; }
     }
     catch (e) {
+      if (e && e.status === 413 && shrinkN < 2) { // payload too large: trim old tool output + history, retry the same step, never kill the task
+        shrinkN++; let trimmed = 0;
+        for (let i = 1; i < loopMsgs.length; i++) { const c = String(loopMsgs[i] && loopMsgs[i].content || ''); if ((loopMsgs[i].role === 'tool' || loopMsgs[i].role === 'user') && c.length > 500) { loopMsgs[i] = { ...loopMsgs[i], content: c.slice(0, 500) + ' [trimmed to fit]' }; trimmed++; } }
+        const cut = Math.max(0, loopMsgs.length - 24); if (cut > 0) loopMsgs.splice(1, cut); // keep all system messages + the newest turns
+        emit('start', 'trim', 'Conversation too large, trimming and retrying'); emit('done', 'trim', 'Trimmed ' + trimmed + ' older outputs, retrying');
+        continue;
+      }
       if (!sseOn && calls === 0) return false; // pre-stream failure on the very first call: run the legacy pipeline instead
       if (!sseOn) return false; // nothing streamed yet and we have not made progress: legacy fallback
       const lim = e.status === 429 ? ' DAX is busy right now (the AI service is rate-limited). Please try again in a minute.' : '';
