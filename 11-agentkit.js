@@ -22,7 +22,7 @@ const OR_ON = () => process.env.AGENTKIT_OR_FALLBACK === '1';
 // Cloudflare Workers AI: a second free provider for routine steps (free allocation 10,000 neurons/day, resets 00:00 UTC).
 // Groq stays primary; when a Groq model is busy or Groq's daily bucket is spent the turn moves here before OpenRouter,
 // and when this quota is spent the turn falls through to OpenRouter instead of failing.
-const CF_ACC = () => String(process.env.CF_ACCOUNT_ID || '').trim();
+const CF_ACC = () => String(process.env.CF_CHAT_ACCOUNT || process.env.CF_ACCOUNT_ID || '').trim(); // chat runs on the account that owns the chat token; image generation uses CF_ACCOUNT_ID
 const CF_KEY = () => String(process.env.CF_CHAT_TOKEN || process.env.CF_API_TOKEN || '').trim();
 const CF_MODEL = () => process.env.CF_CHAT_MODEL || '@cf/openai/gpt-oss-20b';
 const CF_ON = () => !!(CF_ACC() && CF_KEY());
