@@ -643,7 +643,7 @@ async function handleChat(o) {
         emit('start', 'trim', 'Conversation too large, trimming and retrying'); emit('done', 'trim', 'Trimmed ' + trimmed + ' older outputs, retrying');
         continue;
       }
-      if (!sseOn && calls === 0) return false; // pre-stream failure on the very first call: run the legacy pipeline instead
+      if (!sseOn && calls === 0) { console.log('[agentkit] first-step failure on ' + provider + ': ' + String(e && e.message || e).slice(0, 300)); return false; } // pre-stream failure on the very first call: run the legacy pipeline instead
       if (!sseOn) return false; // nothing streamed yet and we have not made progress: legacy fallback
       const lim = e.status === 429 ? ' DAX is busy right now (the AI service is rate-limited). Please try again in a minute.' : '';
       return finish('The model endpoint failed mid-task (' + String(e.message).slice(0, 220) + ').' + lim + ' What was done so far is shown above; nothing else was run and no result was invented.', false), true;
