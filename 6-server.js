@@ -131,7 +131,7 @@ if (AGV2) AGV2.init({ rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract
 if (process.env.DAX_BROWSER !== '0' && process.env.BROWSER_URL && process.env.BROWSER_TOKEN) {
   const bwarm = () => { try { fetch(String(process.env.BROWSER_URL).replace(/\/+$/, '') + '/health', { signal: AbortSignal.timeout(8000) }).catch(() => {}); } catch {} };
   setTimeout(bwarm, 15000);
-  setInterval(bwarm, 4 * 60 * 1000).unref();
+  setInterval(bwarm, 2 * 60 * 1000).unref();
 }
 const VM = { // vision-capable models, used only when a chat message has image attachments
   'groq:qwen/qwen3.8-27b': { name: 'DAX Think', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', id: 'qwen/qwen3.8-27b' },
