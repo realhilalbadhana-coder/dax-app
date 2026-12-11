@@ -219,9 +219,9 @@ async function cfCall(messages, tools) {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + CF_KEY() }, signal: AbortSignal.timeout(CALL_MS), body: JSON.stringify(body) });
   if (!r.ok) {
     let det = '';
-    try { const bj = JSON.parse(await r.text()); const er = (bj && bj.errors && bj.errors[0]) || (bj && bj.error) || {}; det = String(er.code || er.type || '') + ' ' + String(er.message || '').slice(0, 160); } catch {}
+    let rawBody = ''; try { rawBody = await r.text(); const bj = JSON.parse(rawBody); const er = (bj && bj.errors && bj.errors[0]) || (bj && bj.error) || {}; det = String(er.code || er.type || '') + ' ' + String(er.message || '').slice(0, 160); } catch {}
     const e = new Error('cloudflare ' + r.status + (det.trim() ? ' (' + det.trim().replace(/\s+/g, ' ') + ')' : ''));
-    e.detail = det.trim(); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0; e.keyInfo = (process.env.CF_CHAT_TOKEN ? 'CF_CHAT_TOKEN' : 'CF_API_TOKEN') + ' len=' + CF_KEY().length;
+    e.detail = det.trim(); e.status = r.status; e.retryAfter = +r.headers.get('retry-after') || 0; e.keyInfo = (process.env.CF_CHAT_TOKEN ? 'CF_CHAT_TOKEN' : 'CF_API_TOKEN') + ' len=' + CF_KEY().length + ' sha=' + require('crypto').createHash('sha256').update(CF_KEY()).digest('hex').slice(0, 12) + ' acc=' + CF_ACC().slice(-6) + ' body=' + String(rawBody || '').replace(/\s+/g, ' ').slice(0, 160);
     if (/allocation|neuron|quota|exceeded|limit/i.test(det)) { e.quota = true; e.status = 429; }
     throw e;
   }
