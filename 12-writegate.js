@@ -220,7 +220,7 @@ async function webConfirm(uid, sid, id, p) {
   await audit(uid, { kind: 'approve', id, action: 'browse_submit', target: String(p.url).slice(0, 200) });
   let r; try { r = await webRunner.run({ url: p.url, fields: p.fields, sid }); } catch (e) { r = { ok: false, msg: String((e && e.message) || 'failed').slice(0, 200) }; }
   await audit(uid, { kind: 'confirm', id, action: 'browse_submit', ok: r && r.ok ? 'executed' : 'failed' });
-  if (r && r.ok) return { status: 200, body: { ok: true, text: r.text, url: r.url || '', cont: 'The approved form submit has already been sent, so do not submit it again. Here is the result:\n\n' + String(r.text || '').slice(0, 1200) } };
+  if (r && r.ok) return { status: 200, body: { ok: true, text: r.text, url: r.url || '', data: r.data || null, cont: 'The approved form submit has already been sent, so do not submit it again. Here is the result:\n\n' + String(r.text || '').slice(0, 1200) } };
   return { status: 200, body: { ok: false, error: (r && r.msg) || 'The form submit did not complete.' } };
 }
 
