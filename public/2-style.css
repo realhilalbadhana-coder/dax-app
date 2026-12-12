@@ -594,3 +594,6 @@ a.cp.wk{outline:1px dashed var(--mut);outline-offset:-1px}
 
 /* model choice is disabled: DAX picks its own model automatically */
 #model{display:none!important}
+
+/* Approval cards: the payload has to be readable on a phone without scrolling inside a small box. */
+.act pre{max-height:340px}
