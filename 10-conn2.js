@@ -237,7 +237,7 @@ S.push({
   }
 });
 
-const write = /\b(create|delete|remove|write|post|publish|upload|banao|bhejo|overwrite|share)\b/i;
+const write = /\b(create|delete|remove|write|post|publish|upload|banao|banado|bana do|bhejo|bhej do|likho|daal|dal do|hata|hatao|hata do|mita|mitao|mita do|overwrite|replace|badlo|share|public kar|make public)\b/i;
 async function context(text, emit) {
   const t = String(text || ''); if (!t || t.length > 600) return null;
   const s = S.find(x => !x.dormant && x.re.test(t)); if (!s) return null;
