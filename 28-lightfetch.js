@@ -170,6 +170,27 @@ function listForms(html) {
 // A form submit is not read-only, so it carries its own guards. Only field NAMES are ever logged.
 const CRED_RE = /pass(word|wd)?|pwd|\bpin\b|otp|one[-_ ]?time|card|cvv|cvc|csc|expir|account[ _-]?(no|number)|account[ _-]?num|acct|ifsc|upi|iban|ssn|security ?code|secret|token|auth/i;
 function credField(fields) { for (const k of Object.keys(fields || {})) if (CRED_RE.test(String(k))) return k; return null; }
+// A lookup form on these sites is often a GET form: posting to it answers 405 Method Not Allowed. GET carries the
+// same values in the query string and is a read, so it is the safe fallback for a form that only answers GET.
+async function getForm(url, fields, opts = {}) {
+  const jar = opts.jar || new Jar();
+  const t0 = Date.now();
+  let u; try { u = new URL(url); } catch { return { ok: false, url, ms: 0, reason: 'bad-url' }; }
+  for (const [k, v] of Object.entries(fields || {})) u.searchParams.set(k, String(v));
+  let res;
+  try {
+    res = await fetch(u.href, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(opts.timeoutMs || 15000), headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml', ...(opts.referer ? { referer: opts.referer } : {}) } });
+  } catch (e) {
+    return { ok: false, url: u.href, ms: Date.now() - t0, reason: 'unreachable', error: String((e && e.name) || e).slice(0, 60) };
+  }
+  jar.absorb(res);
+  const body = await res.text().catch(() => '');
+  const text = htmlToText(body);
+  const title = titleOf(body);
+  const blocked = looksBlocked(res.status, title, text);
+  return { ok: !!res.ok && !blocked && text.length >= (opts.minChars || 80), url: res.url || u.href, title, text, html: body, status: res.status, ms: Date.now() - t0, jar, method: 'GET', reason: blocked ? 'blocked' : res.ok ? 'read' : 'http-' + res.status };
+}
+
 async function submitForm(url, fields, opts = {}) {
   const t0 = Date.now();
   const u = String(url || '');
@@ -180,8 +201,12 @@ async function submitForm(url, fields, opts = {}) {
   const names = Object.keys(f);
   if (!names.length) return { ok: false, path: 'light', reason: 'no-fields', ms: Date.now() - t0 };
   const bad = credField(f); if (bad) return { ok: false, path: 'light', reason: 'credential-field', field: bad, ms: Date.now() - t0 };
-  const r = await postForm(u, f, opts);
-  return Object.assign({}, r, { path: r.ok ? 'light' : 'fallback', fields: names });
+  let r = await postForm(u, f, opts);
+  if (!r.ok && (r.status === 405 || r.status === 404)) { // a GET-only lookup form: send the same values as a query
+    const g = await getForm(u, f, opts);
+    if (g.ok || g.status === 200) r = g;
+  }
+  return Object.assign({}, r, { path: r.ok ? 'light' : 'fallback', fields: names, method: r.method || 'POST' });
 }
 
 const on = () => process.env.LIGHTFETCH === '1' && process.env.LIGHTFETCH !== '0';
