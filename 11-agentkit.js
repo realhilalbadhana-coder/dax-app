@@ -13,8 +13,8 @@
 const CN = require('./connectors');
 const crypto = require('crypto');
 
-const MAX_MODEL_CALLS = 6, MAX_TOOL_RUNS = 10, CALL_MS = 20000, PROP_TTL_S = 900, RESULT_CAP = 2000;
-const WALL = () => +(process.env.AGENTKIT_WALL_MS || 90000); // env override exists for the timeout test
+const MAX_MODEL_CALLS = 10, MAX_TOOL_RUNS = 14, CALL_MS = 20000, PROP_TTL_S = 900, RESULT_CAP = 2000; // one part for a normal task: the split into parts was cutting real work in half
+const WALL = () => +(process.env.AGENTKIT_WALL_MS || 150000); // env override exists for the timeout test
 const OFFER_MAX = 8, REQUEST_MAX = 6, MAX_RETRIES = 2, RETRY_CAP_MS = 8000;
 const GAP_MS = () => +(process.env.AGENTKIT_GAP_MS || 350); // pacing between model calls of one turn
 const BACKOFF_MS = () => +(process.env.AGENTKIT_BACKOFF_MS || 1500); // base for 429 backoff (doubles per retry)
@@ -584,6 +584,7 @@ async function handleChat(o) {
   const lu = [...messages].reverse().find(x => x.role === 'user');
   let wimg = null; if (D.wikiImgs && lu && typeof lu.content === 'string') D.wikiImgs(lu.content).then(r => { wimg = r; }).catch(() => {});
   if (!lu) return false;
+  BS_UNLOCK.delete(sid); // the browser is unlocked only by a light read that failed in THIS turn
   const { tools: allTools, handlers } = buildRegistry(sid);
   const byName = new Map(allTools.map(t => [t.function.name, t]));
   // Offering is by service family: score every tool, then offer ALL tools of each service group whose best tool
