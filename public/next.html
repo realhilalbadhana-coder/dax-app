@@ -605,6 +605,14 @@ input,textarea,select{font:inherit;color:inherit}
 [data-theme="dark"] .dot.err{background:#E8655A}
 [data-theme="dark"] .step.err .st .ic{stroke:#E8655A}
 
+
+/* live-shell fixes: the shell must own the viewport so the card scrolls above the dock, at both widths */
+html,body{height:100%}
+.app{height:100dvh;overflow:hidden}
+.main{height:100%;min-height:0;display:flex;flex-direction:column}
+.scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.composer-dock{flex:0 0 auto;position:sticky;bottom:0;z-index:5}
+@media (max-width:900px){ .composer-dock{padding:8px 14px 14px} .wrap{padding:0 14px 24px} }
 </style>
 </head>
 <body>
@@ -628,6 +636,11 @@ const LOGOS = {
 /* DAX live client for the new UI shell. Same endpoint the old UI uses; no mock data. */
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const titleOf = s => {
+  const t = String(s||'').replace(/https?:\/\/\S+/g,' ').replace(/\b(open|and|the|this|site|page|check|please)\b/gi,' ').replace(/\s+/g,' ').trim();
+  const words = t.split(' ').filter(Boolean).slice(0,6).join(' ');
+  return (words || 'Opened a page').replace(/^./, c => c.toUpperCase());
+};
 const ic = (d,cls='') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const P = { globe:'M12 3.4a8.6 8.6 0 1 0 0 17.2 8.6 8.6 0 0 0 0-17.2zM3.6 12h16.8', arrow:'M4.5 12h15M13.5 6l6 6-6 6', check:'M4.8 12.6l4.4 4.4L19.2 7', up:'M12 19.5V4.8M5.8 11L12 4.8 18.2 11', alert:'M12 4.5l8.4 15H3.6L12 4.5zM12 10v4' };
 const state = { turns: [], running: false, err: '' };
@@ -657,7 +670,7 @@ function render(){
         ${trailHtml(t)}${t.text?`<div class="prose"><p>${esc(t.text)}</p></div>`:''}${t.card?cardHtml(t.card):''}${t.err?`<div class="notice"><div class="notice-title">Couldn't finish</div><p>${esc(t.err)}</p></div>`:''}</div>`).join('');
   app.innerHTML = `<aside class="rail"><a class="brand" href="/next.html"><span class="brand-name">DAX</span><span class="brand-tag">Beta</span></a>
       <nav class="nav"><a class="nav-item on" href="/next.html"><span>Chat</span></a><a class="nav-item" href="/"><span>Old UI</span></a></nav>
-      <div class="rail-sec"><span class="label">Recent</span></div><div class="recents">${state.turns.filter(t=>t.role==='user').slice(-6).reverse().map(t=>`<span class="recent"><i class="dot ${state.running?'run':'done'}"></i><span class="recent-title">${esc(t.text).slice(0,34)}</span></span>`).join('')}</div></aside><main class="main"><div class="topbar"><div class="tb-left"><span class="tb-title">DAX</span></div><div class="tb-right"><span class="mono" style="font-size:11px;color:var(--faint)">live</span></div></div>
+      <div class="rail-sec"><span class="label">Recent</span></div><div class="recents">${state.turns.filter(t=>t.role==='user').slice(-6).reverse().map(t=>`<span class="recent"><i class="dot ${state.running?'run':'done'}"></i><span class="recent-title">${esc(titleOf(t.text))}</span></span>`).join('')}</div></aside><main class="main"><div class="topbar"><div class="tb-left"><span class="tb-title">DAX</span></div><div class="tb-right"><span class="mono" style="font-size:11px;color:var(--faint)">live</span></div></div>
     <div class="scroll"><div class="wrap">${turns||`<div class="page-head"><h1>What should I do?</h1><p>Type a task. Anything that sends a form shows you a card first.</p></div>`}</div></div>
     <div class="composer-dock"><div class="composer"><form onsubmit="return send(event)" style="display:flex;align-items:flex-end;gap:8px;padding:4px 8px 8px"><textarea id="q" rows="1" placeholder="Ask DAX to do something…" style="flex:1;min-height:40px;padding:10px 8px"></textarea><button class="btn btn-primary btn-sm" type="submit" style="margin-bottom:8px">Send</button></form></div></div></main>`;
   if(state.running){ const q=$('#q'); if(q) q.placeholder='Working…'; }
