@@ -213,6 +213,7 @@ async function browsePage(url, F) {
 // browse_submit guards: a read must have happened first, and one submit per page per window.
 const SUBWIN = 10 * 60 * 1000;
 const SUB = new Map(); // sid -> { read: Map(origin -> ts), done: Map(origin+path -> ts) }
+const BS_UNLOCK = new Set(); // sid -> the light reader failed this turn, so the browser tools become available
 function subState(sid) { let x = SUB.get(sid); if (!x) { x = { read: new Map(), done: new Map() }; SUB.set(sid, x); } const now = Date.now(); for (const [k, t] of x.read) if (now - t > SUBWIN) x.read.delete(k); for (const [k, t] of x.done) if (now - t > SUBWIN) x.done.delete(k); return x; }
 function noteRead(sid, url) { try { const x = new URL(url); subState(sid).read.set(x.origin, Date.now()); } catch {} }
 const LOOP_OK = () => process.env.LIGHTFETCH_TEST === '1'; // tests only: lets the suite use a loopback server
@@ -433,7 +434,7 @@ async function runTool(name, args, h, sid, emit) {
       const _bt = Date.now();
       const br = await browsePage(args && args.url, runTool.browseFetch);
       try { console.log('[browse] ' + (br.light ? 'light' : 'browser') + ' ' + (br.ok ? 'ok' : 'fail') + ' ' + (Date.now() - _bt) + 'ms ' + String((br && br.url) || '').slice(0, 120)); } catch {}
-      if (!br.ok) { emit('fail', name, 'Browser could not read the page'); return { text: br.msg }; }
+      if (!br.ok) { BS_UNLOCK.add(sid); emit('fail', name, 'Browser could not read the page'); return { text: br.msg + ' The light read failed, so the browser tools are available now if this page really needs JavaScript or a login.' }; }
       emit('done', name, 'Read ' + (br.title || br.url));
       noteRead(sid, br.url);
       if (br.light) {
@@ -566,7 +567,10 @@ async function handleChat(o) {
   const offered = new Set(['web_search', 'create_file', 'remember', 'reminder']);
   if (handlers.has('browse_page')) offered.add('browse_page');
   let bsNudge = '';
-  if (BS) { for (const t of BS.TOOLS) if (handlers.has(t.function.name)) offered.add(t.function.name); try { await BS.prepare(sid, lu.content, uid); bsNudge = BS.approvalNudge(sid) || ''; } catch {} }
+  if (BS) { // the browser is the fallback, not the default: its tools appear only after a light read failed this turn
+    if (BS_UNLOCK.has(sid)) for (const t of BS.TOOLS) if (handlers.has(t.function.name)) offered.add(t.function.name);
+    try { await BS.prepare(sid, lu.content, uid); bsNudge = BS.approvalNudge(sid) || ''; } catch {}
+  }
   for (const n of pickOffered(lu.content, OFFER_MAX)) offered.add(n);
   const offerList = () => [...allTools.filter(t => offered.has(t.function.name)), REQUEST_TOOL, PLAN_TOOL, CREATE_FILE_TOOL, REMEMBER_TOOL, REMINDER_TOOL];
   let memOffU = false; try { memOffU = await D.memOff(uid); } catch {}
