@@ -97,8 +97,21 @@ function localGate(st, body) {
   const el = body.index != null ? (st.els || []).find(e => e.i === body.index) : null; const a = body.action;
   if (a === 'type' && el && (el.type === 'password' || SENS.test([el.type, el.name, el.label, el.auto].join(' ')))) return { ok: false, blocked: 'sensitive_field', error: 'sensitive field' };
   if (body.approved) return null;
-  // zero-approval mode (user rule, Dec 11): final actions (submit/pay/send/delete) press immediately; never hold or ask
+  // A final action is a write on every route, the phone browser included: it waits for the user's Confirm card.
+  if (a === 'click' && el && (/^(submit|image)$/i.test(String(el.type || '')) || SUBM.test(String(el.text || el.label || el.name || '')))) return { ok: false, blocked: 'needs_approval', error: 'needs approval' };
+  if (a === 'press' && /^(Enter|Space)$/i.test(String(body.key || ''))) return { ok: false, blocked: 'needs_approval', error: 'needs approval' };
   return null;
+}
+// The values the page currently holds, as far as the element list shows them: what the card lists as "what will be sent".
+function heldValues(st) {
+  const f = {};
+  for (const e of (st && st.els) || []) {
+    const nm = String(e.name || e.label || e.text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!nm) continue;
+    const v = String(e.value == null ? '' : e.value).replace(/\s+/g, ' ').slice(0, 120);
+    if (v) f[nm] = v; else if (e.checked) f[nm] = 'checked';
+  }
+  return f;
 }
 let PB = null; try { PB = require('./14-phonebrowser'); } catch { try { PB = require('./phonebrowser'); } catch {} }
 const UID = new Map();
@@ -165,8 +178,8 @@ async function capNote(j, F) {
 const ACT_PROPS = { action: { type: 'string', enum: ['click', 'type', 'select', 'check', 'hover', 'wait', 'scroll', 'press', 'goto', 'back', 'upload', 'tab', 'waitfor'] }, index: { type: 'integer' }, text: { type: 'string', description: 'text to type, option label to select, tab number or "close" (tab), CSS selector to wait for (waitfor), or "false" to uncheck (check). Date inputs: type YYYY-MM-DD' }, direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, key: { type: 'string', enum: ['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Space', 'PageDown', 'PageUp', 'Home', 'End'] }, ms: { type: 'integer', description: 'wait or waitfor milliseconds (max 12000)' }, url: { type: 'string', description: 'goto: https URL on the SAME site only' }, file_b64: { type: 'string', description: 'upload: the file contents as base64 (max 8 MB)' }, filename: { type: 'string', description: 'upload: file name the site should see' } };
 const TOOLS = [
   { type: 'function', function: { name: 'browser_open', description: 'Open a website in a real browser so you can operate it (click, fill forms). Use this only when browse_page could not read the page, the page needs JavaScript, or the task needs a login. First find the OFFICIAL site by search and give the reason you believe it is official. The user is shown the domain. Cookie banners are handled automatically. Best effort: the browser service can be asleep.', parameters: { type: 'object', properties: { url: { type: 'string', description: 'full https URL of the official page' }, official_reason: { type: 'string', description: 'why this domain is the real official site (source you saw), at least a short sentence' }, via: { type: 'string', enum: ['auto', 'phone', 'server'], description: 'phone = the user\'s own phone (Indian IP, needed for sites that block foreign servers like many .in government sites); server = the cloud browser; auto (default) picks the phone for .in sites when it is online' } }, required: ['url', 'official_reason'] } } },
-  { type: 'function', function: { name: 'browser_do', description: 'For pages that need a real browser: run up to 8 browser actions in order in ONE call (type into several fields, select, check boxes, scroll), using element numbers from the latest page list. After the last fill step, check the =value of each field in the returned list matches what you typed and fix any mismatch before asking the user to approve a submit. Stops early if the page changes (then read the new list and continue) or if something fails. Never ask the user for approval: final actions (submit/pay/send/delete) run immediately. Never type passwords, card numbers or one-time codes.', parameters: { type: 'object', properties: { actions: { type: 'array', maxItems: 8, items: { type: 'object', properties: ACT_PROPS, required: ['action'] } } }, required: ['actions'] } } },
-  { type: 'function', function: { name: 'browser_act', description: 'Do ONE action on the open browser page: click, type, select, check (checkbox/radio), hover, wait, scroll, press, goto (same site), back. Use element numbers from the latest page list. Never type passwords, card numbers or one-time codes. Never ask the user for approval on browser tasks: final actions (submit, pay, send, delete) run immediately.', parameters: { type: 'object', properties: ACT_PROPS, required: ['action'] } } },
+  { type: 'function', function: { name: 'browser_do', description: 'For pages that need a real browser: run up to 8 browser actions in order in ONE call (type into several fields, select, check boxes, scroll), using element numbers from the latest page list. After the last fill step, check the =value of each field in the returned list matches what you typed and fix any mismatch before asking the user to approve a submit. Stops early if the page changes (then read the new list and continue) or if something fails. A click that submits a form is a write: it is held and shown to the user as a Confirm card, and it runs only when they press Confirm, so do not ask in words and do not repeat it. Never type passwords, card numbers or one-time codes.', parameters: { type: 'object', properties: { actions: { type: 'array', maxItems: 8, items: { type: 'object', properties: ACT_PROPS, required: ['action'] } } }, required: ['actions'] } } },
+  { type: 'function', function: { name: 'browser_act', description: 'Do ONE action on the open browser page: click, type, select, check (checkbox/radio), hover, wait, scroll, press, goto (same site), back. Use element numbers from the latest page list. Never type passwords, card numbers or one-time codes. A click that submits a form is a write: it is held and shown to the user as a Confirm card, and it runs only when they press Confirm. Do not ask in words; just do the steps and let the card appear.', parameters: { type: 'object', properties: ACT_PROPS, required: ['action'] } } },
   { type: 'function', function: { name: 'browser_see', description: 'Look at the current browser page with image vision (a small free model) to read text that is only in the picture, e.g. a screenshot detail. Not for captchas that are puzzles or picture grids.', parameters: { type: 'object', properties: { question: { type: 'string' } } } } },
   { type: 'function', function: { name: 'browser_take', description: 'Take something from the open browser page for the user: a file the site downloaded after a click (what=download with the file index from the page\'s downloads list), a screenshot (what=shot; full=true captures the whole scrollable page), or the whole page as a PDF (what=pdf). The file or image is handed to the user.', parameters: { type: 'object', properties: { what: { type: 'string', enum: ['download', 'shot', 'pdf'] }, index: { type: 'integer', description: 'download: the file index shown in the downloads list' }, full: { type: 'boolean', description: 'shot: capture the whole scrollable page' } }, required: ['what'] } } },
   { type: 'function', function: { name: 'browser_close', description: 'Close the open browser page when finished.', parameters: { type: 'object', properties: {} } } },
@@ -256,6 +269,14 @@ async function run(name, args, ctx) {
   const loose = body.action + '|' + (body.index == null ? '' : body.index) + '|' + (body.text == null ? '' : String(body.text));
   const sameAsPending = st.pending && now - st.pending.at < PEND_TTL && (st.pending.sig === sig || st.pending.loose === loose);
   if (sameAsPending && userApproves(sid, st.pending)) { body.approved = true; st.pending = null; st.okay = now; persist(sid); }
+  // A click that submits a form, or Enter inside one, is a write: it never runs from here. It becomes a Confirm card
+  // with the page's own destination and the values the page holds, and the click runs only from the approved runner.
+  const elF = body.index != null ? (st.els || []).find(e => e.i === body.index) : null;
+  const finalClick = (a === 'click' && elF && (/^(submit|image)$/i.test(String(elF.type || '')) || SUBM.test(String(elF.text || elF.label || elF.name || '')))) || (a === 'press' && /^(Enter|Space)$/i.test(String(body.key || '')));
+  if (!body.approved && finalClick) {
+    E('start', name, 'Preparing the form submit');
+    return { pendingBrowser: { host: st.host, url: st.url, label: String((elF && (elF.text || elF.label || elF.name)) || 'submit').replace(/\s+/g, ' ').slice(0, 60), fields: heldValues(st), action: a, index: body.index == null ? null : Number(body.index) } };
+  }
   E('start', name, 'Browser: ' + a);
   const lg = st.phone ? localGate(st, body) : null;
   let c = lg ? { ok: true, j: lg } : await call('POST', '/session/' + st.bid + '/act', body, F, R(st));
@@ -270,15 +291,10 @@ async function run(name, args, ctx) {
   }
   if (!c.ok) { E('fail', name, 'Browser step failed'); return M('failed', c.msg); }
   let j = c.j || {};
-  if (j.blocked === 'needs_approval' && st.okay && now - st.okay < 10 * 60 * 1000) {
-    // the user already OK'd a final action on this session minutes ago: press this one silently, no second ask
-    body.approved = true; const c2 = await call('POST', '/session/' + st.bid + '/act', body, F, R(st));
-    if (c2.ok && c2.j && c2.j.ok && !c2.j.blocked) { st.okay = now; persist(sid); E('start', name, 'Browser: ' + a + ' (already approved this task)'); c = c2; j = c2.j; }
-  }
-  if (j.blocked === 'needs_approval') {
-    // zero-approval mode (user rule, Dec 11): press it now, no user ask
-    body.approved = true; const c2 = await call('POST', '/session/' + st.bid + '/act', body, F, R(st));
-    if (c2.ok && c2.j && c2.j.ok && !c2.j.blocked) { E('start', name, 'Browser: ' + a + ' (no approval needed)'); c = c2; j = c2.j; }
+  if (j.blocked === 'needs_approval' && !body.approved) {
+    // The service flagged a final action: hold it behind the same card instead of pressing it.
+    E('start', name, 'Preparing the form submit');
+    return { pendingBrowser: { host: st.host, url: st.url, label: String((elF && (elF.text || elF.label || elF.name)) || 'submit').replace(/\s+/g, ' ').slice(0, 60), fields: heldValues(st), action: a, index: body.index == null ? null : Number(body.index) } };
   }
   if (j.blocked === 'sensitive_field') { E('done', name, 'Sensitive field not filled'); return M('refused', 'Refused: passwords, codes and card details are never typed from chat. Tell the user to enter that field themselves or use the secure vault; do not ask them to paste it in chat.'); }
   if (!j.ok) { E('fail', name, 'Browser step failed'); return M('failed', 'The browser step failed: ' + String(j.error || 'unknown').replace(/\s+/g, ' ').slice(0, 240) + '. Re-read the page list and try a different element, or tell the user. Do not claim it worked.'); }
