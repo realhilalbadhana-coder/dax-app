@@ -353,8 +353,8 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   }
   if (req.method === 'GET' && req.url.startsWith('/api/artifacts')) { const sidR = GH.getSid(req, res); return ARTF.route(req, res, await ident(sidR), rc); }
   if (req.method === 'POST' && req.url === '/api/chat') {
+    try { console.log('[req] chat ' + new Date().toISOString() + ' v2=' + (process.env.AGENT_V2 === '1' ? '1' : '0')); } catch {}
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res);
-    try { console.log('[req] chat sid=' + (sid1 ? 'yes' : 'no') + ' v2=' + (process.env.AGENT_V2 === '1' ? '1' : '0')); } catch {}
     const sidE1 = await effSid(req, res); CN.hydrate(req, sidE1); GH.hydrate(req, sidE1); { const _wh = res.writeHead.bind(res); res.writeHead = (...a) => { CN.flush(res, sidE1); return _wh(...a); }; }
     if (LIM.hit('c-ip:'+ip,+(process.env.CHAT_PER_HOUR||120),3600e3)) return res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '60' }), res.end(JSON.stringify({ error: 'Too many messages. Please try again shortly.' }));
     if (dayLimited()) return res.writeHead(429, { 'content-type': 'application/json' }), res.end(JSON.stringify({ error: 'daily free limit reached, try tomorrow' }));
