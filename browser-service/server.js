@@ -344,7 +344,17 @@ async function doAct(state, body) {
     const j = await fullState(state).catch(() => null);
     return { status: 200, body: j || { ok: false, error: 'dialog open', host: state.host, url: page.url() } };
   }
-  const j = await fullState(state);
+  // A postback or navigation can still be painting when we snapshot: wait for the document to finish
+  // loading (bounded), then re-extract once if the element list came back empty while the page has text.
+  // An empty element list leaves the model with nothing to click, which can waste a whole task.
+  await page.waitForFunction(() => document.readyState === 'complete', { timeout: 8000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 250));
+  let j = await fullState(state);
+  if (!(j.elements || []).length && String(j.page_text || '').trim().length > 40) {
+    await new Promise(r => setTimeout(r, 800));
+    const j2 = await fullState(state).catch(() => null);
+    if (j2 && (j2.elements || []).length) j = j2;
+  }
   state.host = j.host || state.host; state.url = j.url || state.url;
   return { status: 200, body: j };
 }
