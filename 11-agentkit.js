@@ -710,6 +710,36 @@ async function handleChat(o) {
     return true;
   };
 
+  // ---- deterministic form path -------------------------------------------------------------------
+  // His message names a page with a plain form and carries the values that form asks for: read it, fill its own
+  // fields, raise the card. No model call, so nothing can wander into a browser, invent a field or split the turn.
+  try {
+    const urlIn = (String((lu && lu.content) || '').match(/https?:\/\/[^\s)"']+/) || [])[0];
+    if (urlIn && LF && LF.lightPage) {
+      const lp = await LF.lightPage(urlIn, { minChars: 50 });
+      const forms = (lp && lp.forms) || [];
+      if (forms.length) {
+        try { FORM_CACHE.set(urlIn, forms); FORM_CACHE.set(String((lp && lp.url) || urlIn), forms); } catch {}
+        noteRead(sid, urlIn);
+        const digits = (String(lu.content).match(/\b\d{5,15}\b/) || [])[0];
+        const pick = forms.find(f => (f.fields || []).some(x => /roll|reg|enrol/i.test(String(x.name)))) || forms[0];
+        const fields = {}; let complete = true;
+        for (const fd of pick.fields || []) {
+          const nm = String(fd.name);
+          if (String(fd.type || '').toLowerCase() === 'submit' || String(fd.type || '').toLowerCase() === 'button') continue;
+          if (/roll|reg|enrol/i.test(nm) && digits) fields[nm] = digits;
+          else if (fd.value) fields[nm] = fd.value;
+          else { complete = false; break; }
+        }
+        if (complete && Object.keys(fields).length) {
+          emit('start', 'browse_submit', 'Preparing the form submit');
+          const held = await proposeWeb({ url: pick.action || urlIn, fields, fromPage: [] });
+          if (held) return true;
+        }
+      }
+    }
+  } catch (e) { try { console.log('[direct] skipped: ' + String(e.message).slice(0, 120)); } catch {} }
+
   // ---- bounded loop ----
   const t0 = Date.now(); const shotsAcc = []; // browser-session screenshots shown in the chat (own-origin https URLs, 30 min)
   let calls = 0, toolRuns = 0, sawPartial = '', provider = (CF_ON() && process.env.AGENTKIT_CF_FIRST === '1') ? 'cloudflare' : 'groq', noReply = 0, shrinkN = 0; // AGENTKIT_CF_FIRST=1 starts the turn on the Cloudflare model (used to test that provider)
