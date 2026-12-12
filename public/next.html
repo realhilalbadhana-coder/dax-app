@@ -671,7 +671,8 @@ function resultHtml(d){
   const tables = (d && d.tables) || [];
   const best = tables.slice().sort((a,b)=>b.length-a.length)[0];
   if(!best || !best.length) return '';
-  const rows = best.filter(r => r.length >= 2).slice(0, 18);
+  const HDR = /^(subject|theory|practical|grace|grade|grade point|marks|total|paper|code|max|min)$/i;
+  const rows = best.filter(r => r.length >= 2 && !r.every(c => !c || HDR.test(String(c).trim()))).slice(0, 18);
   if(!rows.length) return '';
   const body = rows.map(r => r.length === 2
     ? `<div class="res-row"><span class="res-k">${esc(r[0])}</span><span class="res-v">${esc(r[1])}</span></div>`
