@@ -188,7 +188,7 @@ let webRunner = null; // set by 11-agentkit.js: { check({url,fields,sid}) -> {ok
 function setWebRunner(fn) { webRunner = fn; }
 const WEB_TTL_S = 480; // shorter than the 10 minute read window, so an approved card can still run its submit
 
-async function proposeWeb({ uid, sid, url, fields }) {
+async function proposeWeb({ uid, sid, url, fields, pageFields }) {
   const fail = async (code, message) => { await audit(uid, { kind: 'reject', phase: 'propose', code, action: 'browse_submit' }); return { ok: false, code, message }; };
   if (!sid || !uid) return fail('no_session', 'No valid session, so nothing was prepared.');
   if (!webRunner || !webRunner.check) return fail('off', 'The form submit path is switched off. Nothing was sent.');
@@ -200,7 +200,8 @@ async function proposeWeb({ uid, sid, url, fields }) {
   try { await deps.rc(['SET', KEY + id, JSON.stringify(rec), 'EX', String(WEB_TTL_S), 'NX']); } catch { return fail('store_down', 'The confirmation store is unavailable right now, so nothing was sent. Please try again in a minute.'); }
   const full = u.length > 300 ? u.slice(0, 300) + '...' : u; // scheme, host, path and query, exactly as it will be called
   let host = full; try { host = new URL(u).host; } catch {}
-  const rows = Object.entries(f).map(([k, v]) => k + ': ' + String(v).replace(/\s+/g, ' ').slice(0, 160));
+  const fromPage = Array.isArray(pageFields) ? pageFields.map(String) : [];
+  const rows = Object.entries(f).map(([k, v]) => k + ': ' + String(v).replace(/\s+/g, ' ').slice(0, 160) + (fromPage.includes(k) ? ' (from the page)' : ''));
   const summary = 'This sends a form to ' + host + ' with ' + rows.length + ' value' + (rows.length === 1 ? '' : 's') + '. Check the address and every value below, then press Confirm.';
   const preview = 'Where it goes\n  ' + full + '\n\nWhat will be sent\n' + (rows.length ? rows.map(r => '  ' + r).join('\n') : '  (no values)') + '\n\nPress Confirm to send exactly this. Nothing is sent before you do.';
   await audit(uid, { kind: 'propose', id, action: 'browse_submit', target: full.slice(0, 200), fields: Object.keys(f).join(',').slice(0, 200) });
