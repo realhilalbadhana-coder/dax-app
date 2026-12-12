@@ -167,6 +167,23 @@ function listForms(html) {
   return forms;
 }
 
+// A form submit is not read-only, so it carries its own guards. Only field NAMES are ever logged.
+const CRED_RE = /pass(word|wd)?|pwd|\bpin\b|otp|one[-_ ]?time|card|cvv|cvc|csc|expir|account ?(no|number)|acct|ifsc|upi|iban|ssn|security ?code|secret|token|auth/i;
+function credField(fields) { for (const k of Object.keys(fields || {})) if (CRED_RE.test(String(k))) return k; return null; }
+async function submitForm(url, fields, opts = {}) {
+  const t0 = Date.now();
+  const u = String(url || '');
+  let x; try { x = new URL(u); } catch { return { ok: false, path: 'light', reason: 'bad-url', ms: Date.now() - t0 }; }
+  const loop = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(x.hostname);
+  if (x.protocol !== 'https:' && !(x.protocol === 'http:' && loop)) return { ok: false, path: 'light', reason: 'not-https', ms: Date.now() - t0 };
+  const f = fields && typeof fields === 'object' && !Array.isArray(fields) ? fields : {};
+  const names = Object.keys(f);
+  if (!names.length) return { ok: false, path: 'light', reason: 'no-fields', ms: Date.now() - t0 };
+  const bad = credField(f); if (bad) return { ok: false, path: 'light', reason: 'credential-field', field: bad, ms: Date.now() - t0 };
+  const r = await postForm(u, f, opts);
+  return Object.assign({}, r, { path: r.ok ? 'light' : 'fallback', fields: names });
+}
+
 const on = () => process.env.LIGHTFETCH === '1' && process.env.LIGHTFETCH !== '0';
 
-module.exports = { on, lightPage, postForm, listForms, htmlToText, titleOf, Jar, looksBlocked };
+module.exports = { on, lightPage, postForm, submitForm, credField, listForms, htmlToText, titleOf, Jar, looksBlocked };
