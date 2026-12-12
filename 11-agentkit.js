@@ -202,11 +202,14 @@ async function browsePage(url, F) {
   const u = browseUrlOk(url); if (!u) return { ok: false, msg: 'That address cannot be opened (only public http/https pages are allowed).' };
   if (lightOn()) {
     let lp = null;
-    try { lp = await LF.lightPage(u); } catch { lp = null; }
+    // A page that never answers must not hold the turn: the plain read gets 15 s, then the browser gets one 25 s try.
+    try { lp = await withTimeout(Promise.resolve().then(() => LF.lightPage(u)), 15000, () => null); } catch { lp = null; }
     if (lp && lp.ok && lp.text) return { ok: true, light: true, ms: lp.ms, url: String(lp.url || u), title: String(lp.title || '').slice(0, 160), text: String(lp.text).replace(/\s+/g, ' ').trim().slice(0, 4000) };
   }
-  let r; const gb = () => (F || fetch)(String(process.env.BROWSER_URL).replace(/\/+$/, '') + '/fetch?url=' + encodeURIComponent(u), { headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN }, signal: AbortSignal.timeout(50000) });
-  try { r = await gb(); } catch { try { await new Promise(res => setTimeout(res, 20000)); r = await gb(); } catch { return { ok: false, msg: 'The browser service is asleep or unreachable right now. Tell the user plainly; do not retry.' }; } }
+  const gb = () => (F || fetch)(String(process.env.BROWSER_URL).replace(/\/+$/, '') + '/fetch?url=' + encodeURIComponent(u), { headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN }, signal: AbortSignal.timeout(25000) });
+  let r = null;
+  try { r = await withTimeout(gb(), 25000, () => null); } catch { r = null; }
+  if (!r) return { ok: false, msg: 'That page did not answer in time, so this step was stopped. The page may need a real browser, or the browser service is asleep. Tell the user plainly; do not retry the same page.' };
   if (r.status === 401 || r.status === 403) return { ok: false, msg: 'The browser service refused the request (access not set up). Tell the user plainly; do not retry.' };
   if (!r.ok) return { ok: false, msg: 'The browser service is not answering (HTTP ' + r.status + '). Tell the user plainly; do not retry.' };
   let j; try { j = await r.json(); } catch { return { ok: false, msg: 'The browser service sent an unreadable answer.' }; }
