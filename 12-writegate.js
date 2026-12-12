@@ -210,6 +210,7 @@ async function proposeWeb({ uid, sid, url, fields, pageFields }) {
 }
 
 async function webConfirm(uid, sid, id, p) {
+  if (p.via === 'browser') return browserConfirm(uid, sid, id, p); // same record, same confirm path, different runner
   if (Date.now() - p.at > WEB_TTL_S * 1000) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'expired', id, action: 'browse_submit' }); return { status: 404, body: { error: 'This approval expired, so nothing was sent. Ask DAX again to prepare a fresh one.' } }; }
   if (!webRunner || !webRunner.run) return { status: 503, body: { error: 'The form submit path is switched off. Nothing was sent.' } };
   const chk = webRunner.check ? await webRunner.check({ url: p.url, fields: p.fields, sid }) : { ok: true };
@@ -237,7 +238,7 @@ async function proposeBrowser({ uid, sid, host, url, label, fields, action, inde
   if (!h) return fail('no_host', 'I could not tell where that click would send, so nothing was pressed. Tell the user plainly.');
   const f = fields && typeof fields === 'object' && !Array.isArray(fields) ? fields : {};
   const id = 'ak_' + crypto.randomBytes(9).toString('hex');
-  const rec = { v: 1, kind: 'browseract', uid, sid, host: h, url: String(url || '').slice(0, 500), label: String(label || 'submit').replace(/\s+/g, ' ').slice(0, 60), fields: f, action: String(action || 'click'), index: index == null ? null : Number(index), at: Date.now() };
+  const rec = { v: 3, kind: 'webform', via: 'browser', uid, sid, url: String(url || '').slice(0, 500), host: h, label: String(label || 'submit').replace(/\s+/g, ' ').slice(0, 60), fields: f, action: String(action || 'click'), index: index == null ? null : Number(index), at: Date.now() };
   try { await deps.rc(['SET', KEY + id, JSON.stringify(rec), 'EX', String(WEB_TTL_S), 'NX']); } catch { return fail('store_down', 'The confirmation store is unavailable right now, so nothing was pressed. Please try again in a minute.'); }
   const rows = Object.entries(f).map(([k, v]) => k + ': ' + String(v).replace(/\s+/g, ' ').slice(0, 160));
   const summary = 'This presses "' + rec.label + '" on ' + h + ', which sends the form on that page. Check the page and every value below, then press Confirm.';
