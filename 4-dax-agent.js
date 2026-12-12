@@ -1,6 +1,6 @@
 const crypto=require('crypto'),fs=require('fs'),path=require('path'),puppeteer=require('puppeteer-core');
 const GKEY=process.env.GROQ_API_KEY,DATA=process.env.DATA_DIR||path.join(__dirname,'data'),CHROME=process.env.CHROME_PATH||'/usr/bin/google-chrome';
-const MODEL='openai/gpt-oss-120b',MAXSTEP=8;
+const MODEL='openai/gpt-oss-120b',MAXSTEP=5;
 const LIM=require('./lim');const sidRun=new Set();const hits={};let day={d:'',n:0};let running=0;
 function limited(ip){const h=(hits[ip]=(hits[ip]||[]).filter(t=>Date.now()-t<36e5));if(h.length>=15)return true;h.push(Date.now());return false}
 function dayLimited(){return LIM.day('agent',120)}
@@ -27,7 +27,7 @@ async function state0(page){
   return await page.evaluate(()=>{
     const els=[...document.querySelectorAll('a[href]')].filter(a=>a.offsetParent&&a.innerText.trim()).slice(0,25);
     window.__els=els;
-    return {url:location.href,title:document.title,text:document.body.innerText.replace(/\s+/g,' ').slice(0,1800),links:els.map((a,i)=>i+': '+a.innerText.trim().slice(0,70)+' -> '+a.href.slice(0,90))};
+    const LIG=new RegExp('\\b(radio_button_unchecked|radio_button_checked|check_box_outline_blank|check_box|indeterminate_check_box|expand_more|expand_less|keyboard_arrow_up|keyboard_arrow_down|keyboard_arrow_left|keyboard_arrow_right|arrow_upward|arrow_downward|arrow_back|arrow_forward|more_horiz|more_vert|star_border|favorite_border|account_circle|shopping_cart|location_on|thumb_up|thumb_down|close|search|menu|star|favorite|notifications|settings|person|home|delete|edit|share|play_arrow|visibility|refresh|add|remove|check|done|language|help_outline|info_outline|warning|error_outline)\\b','g');return {url:location.href,title:document.title,text:document.body.innerText.replace(LIG,' ').replace(/\s+/g,' ').slice(0,1800),links:els.map((a,i)=>i+': '+a.innerText.trim().slice(0,70)+' -> '+a.href.slice(0,90))};
   });
 }
 async function run(task,send){
