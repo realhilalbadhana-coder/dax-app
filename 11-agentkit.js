@@ -908,6 +908,7 @@ async function handleChat(o) {
       else await sleep(wait);
       emit('start', 'model_switch', 'Every model is busy, going back to the first free model'); emit('done', 'model_switch', 'Trying the free models again');
       provider = 'groq'; gIdx = 0;
+      CF_DOWN_UNTIL = 0; // a fresh lap is the last resort: let Cloudflare answer once instead of staying marked down
       return await modelStep();
     }
     throw orErr;
@@ -1094,11 +1095,6 @@ async function handleConfirm(req, res, sid, uid) {
   if (!D || !D.KEYS) return j(503, { error: 'agent v2 not initialised' });
   const body = await readBody(req);
   let o = {}; try { o = JSON.parse(body || '{}') } catch {}
-  if (req.url.split('?')[0] === '/api/akit/diag') { // TEMP: gated by the test token, dead without it. Removed once the provider question is settled.
-    if (!process.env.DAX_TEST_TOKEN || req.headers['x-dax-test'] !== process.env.DAX_TEST_TOKEN) return j(404, { error: 'not found' });
-    let d = {}; try { d = await diag(); } catch (e) { d = { error: String(e && e.message || e) }; }
-    return j(200, d);
-  }
   if (req.url.split('?')[0] === '/api/akit/grants') {
     if (!uid) return j(401, { error: 'no session' });
     if (req.method === 'POST') { const r = await GATE.setGrant(uid, String(o.service || '').slice(0, 30), !!o.on); return j(r.status, r.body); }
@@ -1111,19 +1107,4 @@ async function handleConfirm(req, res, sid, uid) {
   return j(r.status, r.body);
 }
 
-// TEMP diagnostics (test-token gated in server.js): is the Cloudflare rung configured and does it answer right now?
-// Returns booleans and one status, never a key. Removed from the app once the question it answers is settled.
-async function diag() {
-  const out = { cf: { on: CF_ON(), account_set: !!CF_ACC(), key_set: !!CF_KEY(), down_for_ms: Math.max(0, CF_DOWN_UNTIL - Date.now()) }, or: { on: OR_ON(), key_set: !!(D && D.KEYS && D.KEYS.openrouter) }, ring_laps: RING_LAPS(), wall_ms: WALL() };
-  if (CF_ON()) {
-    const t0 = Date.now();
-    try {
-      const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(CF_ACC()) + '/ai/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + CF_KEY() }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ model: CF_MODEL(), messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }) });
-      let det = ''; if (!r.ok) { try { const bj = JSON.parse(await r.text()); const er = (bj && bj.errors && bj.errors[0]) || {}; det = String(er.code || '') + ' ' + String(er.message || '').slice(0, 120); } catch {} }
-      out.cf.probe = { ok: r.ok, status: r.status, ms: Date.now() - t0, detail: det.trim() };
-    } catch (e) { out.cf.probe = { ok: false, err: String(e.message).slice(0, 120), ms: Date.now() - t0 }; }
-  }
-  return out;
-}
-
-module.exports = { diag, _browse: { browsePage, browseUrlOk, browserOn, lightOn, LF, submitPage, submitPrepare, submitGuard, noteRead }, splitBubbles, init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact, _reminderAct: reminderAct };
+module.exports = { _browse: { browsePage, browseUrlOk, browserOn, lightOn, LF, submitPage, submitPrepare, submitGuard, noteRead }, splitBubbles, init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact, _reminderAct: reminderAct };
