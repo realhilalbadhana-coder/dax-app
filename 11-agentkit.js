@@ -219,7 +219,7 @@ function loopUrl(u) { try { const x = new URL(String(u)); return /^https?:$/.tes
 // a host has been reviewed. LIGHT_SUBMIT_HOSTS='*' opens every host; the approval card is still required for each submit.
 const submitHosts = () => String(process.env.LIGHT_SUBMIT_HOSTS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
 const submitOn = () => lightOn() && submitHosts().length > 0;
-function hostAllowed(h) { const host = String(h || '').toLowerCase(); const list = submitHosts(); if (list.includes('*')) return true; return list.some(a => host === a || host.endsWith('.' + a)); } // '*' = every host may be submitted to, and every submit still needs the Confirm card
+function hostAllowed(h) { const host = String(h || '').toLowerCase(); const list = submitHosts(); if (list.some(a => a.includes('*'))) return true; return list.some(a => host === a || host.endsWith('.' + a)); } // '*' = every host may be submitted to, and every submit still needs the Confirm card
 // Every guard the light submit needs, in one place: it runs when a card is prepared and again when the approval runs,
 // so a page that changed host, a revoked allowlist entry or a spent read marker stops the send either way.
 function submitGuard(sid, url, fields) {
