@@ -808,6 +808,59 @@ function render(){
   if(state.running){ const q=$('#q'); if(q) q.placeholder='Working…'; }
 }
 
+async function send(ev){
+  ev.preventDefault();
+  const q = $('#q'); const text = String(q.value||'').trim(); if(!text || state.running) return false;
+  q.value=''; state.running = true;
+  state.turns.push({ role:'user', text });
+  const t = { role:'dax', steps:[], text:'', card:null, err:'', done:false, ms:0, t0:Date.now() };
+  state.turns.push(t); render();
+  try {
+    const r = await fetch('/api/chat', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ model:'groq:openai/gpt-oss-120b', messages:[{role:'user',content:text}], chatId }) });
+    const rd = r.body.getReader(); const dec = new TextDecoder(); let buf='';
+    for(;;){
+      const {value,done} = await rd.read(); if(done) break;
+      buf += dec.decode(value,{stream:true}); const lines = buf.split('\n'); buf = lines.pop();
+      for(const l of lines){
+        if(!l.startsWith('data: ')) continue; const s = l.slice(6).trim(); if(!s || s==='[DONE]') continue;
+        let e=null; try{ e = JSON.parse(s); }catch(x){ continue; }
+        if(e.activity){ const a=e.activity; const lab=(a.tool&&a.tool.label)||a.message||'step';
+          if(a.type==='tool.started') t.steps.push({label:lab,msg:a.message||'',st:'run'});
+          else if(t.steps.length){ const last=t.steps[t.steps.length-1]; last.st='ok'; last.msg=a.message||last.msg; }
+          render(); }
+        else if(e.action){ t.card=e.action; render(); }
+        else if(e.choices){ const c=e.choices[0]&&e.choices[0].delta&&e.choices[0].delta.content; if(c){ t.text+=c; render(); } }
+      }
+    }
+  } catch(err){ t.err = String(err&&err.message||err); }
+  t.done = true; t.ms = Date.now()-t.t0; state.running = false; render(); return false;
+}
+async function confirmCard(id){
+  const t = state.turns.filter(x=>x.role==='dax').pop(); if(!t) return;
+  t.card = null; t.text = 'Confirming…'; render();
+  try {
+    const r = await fetch('/api/akit/confirm', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id }) });
+    const j = await r.json();
+    const full = String(j.text || j.error || (j.ok?'Done.':'Not sent.'));
+    const res = j.ok ? resultHtml(j.data) : '';
+    if (res) { t.result = res; t.text = ''; t.raw = full.slice(0, 4000); }
+    else if (j.ok) {
+      // no fields to show: two or three lines of what it says, the rest behind a tap
+      const clean = full.replace(/^Form submitted over plain HTTP[^.]*\.\s*/, '').replace(/Result page:\s*/i, '');
+      const bits = clean.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(' ');
+      t.text = bits.slice(0, 320) || 'Done.'; t.raw = full.slice(0, 4000);
+    } else t.text = full.slice(0, 300);
+    t.done = true; t.ms = t.ms || 0;
+  } catch(err){ t.text = 'The confirm call failed: ' + String(err&&err.message||err); }
+  render();
+}
+async function cancelCard(id){
+  const t = state.turns.filter(x=>x.role==='dax').pop(); if(!t) return;
+  t.card=null; t.text='Cancelled. Nothing was sent.';
+  try { await fetch('/api/akit/cancel', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id }) }); } catch(e){}
+  render();
+}
+
 render();
 
 </script>
