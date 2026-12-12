@@ -198,12 +198,12 @@ async function proposeWeb({ uid, sid, url, fields }) {
   const id = 'ak_' + crypto.randomBytes(9).toString('hex');
   const rec = { v: 3, kind: 'webform', uid, sid, url: u, fields: f, at: Date.now() };
   try { await deps.rc(['SET', KEY + id, JSON.stringify(rec), 'EX', String(WEB_TTL_S), 'NX']); } catch { return fail('store_down', 'The confirmation store is unavailable right now, so nothing was sent. Please try again in a minute.'); }
-  let host = u, path = '';
-  try { const x = new URL(u); host = x.host; path = x.pathname + (x.search || ''); } catch {}
+  const full = u.length > 300 ? u.slice(0, 300) + '...' : u; // scheme, host, path and query, exactly as it will be called
+  let host = full; try { host = new URL(u).host; } catch {}
   const rows = Object.entries(f).map(([k, v]) => k + ': ' + String(v).replace(/\s+/g, ' ').slice(0, 160));
-  const summary = 'This sends a form to ' + host + path + ' with ' + rows.length + ' value' + (rows.length === 1 ? '' : 's') + '. Check them below, then press Confirm.';
-  const preview = 'Where it goes\n  ' + host + path + '\n\nWhat will be sent\n' + (rows.length ? rows.map(r => '  ' + r).join('\n') : '  (no values)') + '\n\nPress Confirm to send exactly this. Nothing is sent before you do.';
-  await audit(uid, { kind: 'propose', id, action: 'browse_submit', target: (host + path).slice(0, 200), fields: Object.keys(f).join(',').slice(0, 200) });
+  const summary = 'This sends a form to ' + host + ' with ' + rows.length + ' value' + (rows.length === 1 ? '' : 's') + '. Check the address and every value below, then press Confirm.';
+  const preview = 'Where it goes\n  ' + full + '\n\nWhat will be sent\n' + (rows.length ? rows.map(r => '  ' + r).join('\n') : '  (no values)') + '\n\nPress Confirm to send exactly this. Nothing is sent before you do.';
+  await audit(uid, { kind: 'propose', id, action: 'browse_submit', target: full.slice(0, 200), fields: Object.keys(f).join(',').slice(0, 200) });
   return { ok: true, id, host, summary, card: { id, kind: 'tool', title: 'Confirm form submit', summary, preview } };
 }
 
