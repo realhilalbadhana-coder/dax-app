@@ -41,7 +41,16 @@ async function hydrate(sid) {
   } catch { return false; }
 }
 // called once per user turn by the agent engine: restore durable state first, then count the turn
+// Cold start on the free host costs ~37 s. Warm the browser service as soon as a user turn arrives
+// (throttled), so the first browser_open usually meets an already-running service.
+let WARM_AT = 0;
+function warm() {
+  if (!on()) return; const now = Date.now();
+  if (now - WARM_AT < 8 * 60 * 1000) return; WARM_AT = now;
+  try { fetch(String(process.env.BROWSER_URL).replace(/\/+$/, '') + '/health', { headers: { authorization: 'Bearer ' + process.env.BROWSER_TOKEN }, signal: AbortSignal.timeout(45000) }).catch(() => {}); } catch {}
+}
 async function prepare(sid, text, uid) {
+  warm();
   if (RC && !ST.get(sid)) await hydrate(sid);
   setUser(sid, text);
   if (uid) setUid(sid, uid);
