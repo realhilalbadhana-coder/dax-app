@@ -11,7 +11,7 @@ const FGEN = require('./filegen'); // Phase 6 part 2: generated-file downloads
 const ARTF = require('./artifacts'); // Phase 8: artifact store + read API
 const EX = require('./extras');
 const AG = require('./dax-agent');
-const DAX_RESET = () => process.env.DAX_RESET !== '0'; // RESET MODE IS THE DEFAULT: no model calls, no instructions, no browser, placeholder at /. Set DAX_RESET=0 to bring the app back. // master switch for the rebuild: no model calls, no instructions, no browser while it is on
+const DAX_RESET = () => process.env.DAX_RESET === '1'; // master switch for the rebuild: no model calls, no instructions, no browser while it is on
 const AGV2 = (() => { try { return require('./agentkit'); } catch { return null } })(); // AGENT_V2 agentic engine; off unless the flag is set
 const hits = new Map(); // ip -> [timestamps]
 function limited(ip){ const now=Date.now(), a=(hits.get(ip)||[]).filter(t=>now-t<3600e3); a.push(now); hits.set(ip,a); return a.length>40; }
@@ -252,6 +252,9 @@ const DR=(()=>{try{return require('./deepresearch')}catch{return null}})(); // D
 if(DR)DR.init({KEYS,LIM,metaSrc,imgFrame,buildCitations,srcDom,readPages,readable,search:q=>webSearch(q,true),models:()=>{const ids=Object.values(MODELS).filter(m=>m&&m.key==='groq').map(m=>m.id);const first='openai/gpt-oss-120b';return [first,...ids.filter(x=>x!==first)]}});
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.apk': 'application/vnd.android.package-archive', '.mp3': 'audio/mpeg', '.json': 'application/json' };
 http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
+  // RESET MODE: every API route that could reach a model or the browser answers 503 here, before any router runs.
+  // Health and auth stay reachable so the app can be probed and signed into again.
+  if (DAX_RESET()) { const _rp = req.url.split('?')[0]; if (_rp.indexOf('/api/') === 0 && _rp !== '/api/health' && _rp.indexOf('/api/auth/') !== 0) { res.writeHead(503, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'DAX is being rebuilt. Nothing runs right now.' })); } }
   if (LEC && req.url.startsWith('/api/lectures')) { try { if (await LEC.route(req, res, await effSid(req, res))) return; } catch (e) { try { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"lectures failed"}'); } catch {} return; } }
   if (req.url === '/api/notifications' || req.url.startsWith('/api/notifications?')) req.url = req.url.replace('/api/notifications', '/api/social/notifications');
   if(req.url.startsWith('/api/')){try{const sidA=GH.getSid(req,res);const sidEA=await effSid(req,res);try{GH.hydrate(req,sidEA)}catch{}let ghA='';try{const tA=GH.tokenFor(sidEA);if(tA&&tA.login)ghA=String(tA.login).toLowerCase()}catch{}const uidA=await AU.sessUid(AU.tokenOf(req));if(uidA){AU.AUTHU.set(sidA,uidA);setTimeout(()=>AU.AUTHU.delete(sidA),20000).unref&&0;try{rc(['SET','authu:'+sidEA,uidA,'EX','86400'])}catch{}}else AU.AUTHU.delete(sidA);if(req.url.startsWith('/api/auth/logout')){try{rc(['DEL','authu:'+sidA])}catch{}const _whq=res.writeHead.bind(res);res.writeHead=(...a)=>{try{CN.clearConnCookies(res);GH.clearConnCookies(res);const cur=[].concat(res.getHeader('set-cookie')||[]);const h=a[a.length-1];if(h&&typeof h==='object'&&!Array.isArray(h)){h['set-cookie']=[].concat(h['set-cookie']||[],cur)}}catch{};return _whq(...a)}}if(req.url.startsWith('/api/auth/'))NA.wrap(req,res);if(req.url.startsWith('/api/auth/native/')||req.url.startsWith('/api/auth/gh/start')){let nb='';req.on('data',c=>{nb+=c;if(nb.length>5000)req.destroy()});return req.on('end',()=>NA.handle(req,res,nb).catch(e=>{try{res.writeHead(500,{'content-type':'application/json'});res.end(JSON.stringify({error:'native auth error'}))}catch{}}))}if(req.url.startsWith('/api/auth/')){let ab='';req.on('data',c=>{ab+=c;if(ab.length>5000)req.destroy()});return req.on('end',()=>AU.handle(req,res,ab,{gh:ghA}).catch(e=>{try{res.writeHead(500,{'content-type':'application/json'});res.end(JSON.stringify({error:'auth error'}))}catch{}}))}}catch(e){console.log('auth pre',e.message)}}
@@ -358,7 +361,6 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
     return res.end(JSON.stringify({ ok: true, uptime_s: Math.round(process.uptime()), agent_v2: process.env.AGENT_V2 === '1', redis: global.__hl.redis }));
   }
   if (req.method === 'GET' && req.url.startsWith('/api/artifacts')) { const sidR = GH.getSid(req, res); return ARTF.route(req, res, await ident(sidR), rc); }
-  if (DAX_RESET() && /^\/api\/(chat|research|akit|phonebrowser|sched)/.test(req.url.split('?')[0])) { res.writeHead(503, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'DAX is being rebuilt. Nothing runs right now.' })); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     try { console.log('[req] chat ' + new Date().toISOString() + ' v2=' + (process.env.AGENT_V2 === '1' ? '1' : '0')); } catch {}
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res);
