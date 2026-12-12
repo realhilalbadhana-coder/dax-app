@@ -1108,3 +1108,4 @@ async function handleConfirm(req, res, sid, uid) {
 }
 
 module.exports = { _browse: { browsePage, browseUrlOk, browserOn, lightOn, LF, submitPage, submitPrepare, submitGuard, noteRead }, splitBubbles, init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact, _reminderAct: reminderAct };
+// build: cf-lap-2
