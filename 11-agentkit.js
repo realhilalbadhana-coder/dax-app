@@ -426,7 +426,9 @@ async function runTool(name, args, h, sid, emit) {
     if (spec.kind === 'bsession') return await BS.run(name, args, { sid, emit, F: runTool.browseFetch });
     if (spec.kind === 'browse') {
       emit('start', name, 'Opening page in the browser');
+      const _bt = Date.now();
       const br = await browsePage(args && args.url, runTool.browseFetch);
+      try { console.log('[browse] ' + (br.light ? 'light' : 'browser') + ' ' + (br.ok ? 'ok' : 'fail') + ' ' + (Date.now() - _bt) + 'ms ' + String((br && br.url) || '').slice(0, 120)); } catch {}
       if (!br.ok) { emit('fail', name, 'Browser could not read the page'); return { text: br.msg }; }
       emit('done', name, 'Read ' + (br.title || br.url));
       noteRead(sid, br.url);
@@ -865,7 +867,9 @@ async function handleChat(o) {
       }
       if (!offered.has(tc.function.name) && !(CN.internal.WSVC[tc.function.name] && CN.internal.BLOCKED_WRITES.has(tc.function.name))) { loopMsgs.push({ role: 'tool', tool_call_id: String(tc.id || ''), content: 'Tool "' + tc.function.name + '" is not available in this step. Call request_tools with its name first, or answer without it.' }); continue; }
       toolRuns++;
+      const _t0 = Date.now();
       const r = await runTool(tc.function.name, args, handlers, sid, emit);
+      try { console.log('[tool] ' + tc.function.name + ' ' + (Date.now() - _t0) + 'ms ' + (r && r.pendingSubmit ? 'card' : r && r.pendingWrite ? 'card' : r && r.blocked ? 'blocked' : 'done')); } catch {}
       if (gone) { ended = true; try { res.end(); } catch {} return true; }
       if (r.pendingWrite) { await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: 'card' }); return await propose(r.pendingWrite); }
       if (r.pendingSubmit) { await audit(uid, { t: Date.now(), kind: 'tool', action: tc.function.name, ok: 'card' }); return await proposeWeb(r.pendingSubmit); }
