@@ -1078,6 +1078,34 @@ async function handleConfirm(req, res, sid, uid) {
     if (req.method === 'POST') { const r = await GATE.setGrant(uid, String(o.service || '').slice(0, 30), !!o.on); return j(r.status, r.body); }
     const r = await GATE.grantState(uid); return j(r.status, r.body);
   }
+  // Test session only: drive the browser submit card directly, so the Confirm -> click hop can be proven without
+  // waiting on the model to choose the browser. Off unless the test token matches.
+  if (req.url.split('?')[0] === '/api/akit/test/browser-card') {
+    const tok = String(req.headers['x-dax-test'] || '');
+    if (!process.env.DAX_TEST_TOKEN || tok !== process.env.DAX_TEST_TOKEN) return j(403, { error: 'test route off' });
+    let o2 = {}; try { o2 = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const url2 = String(o2.url || '');
+    if (!/^https:\/\//.test(url2)) return j(400, { error: 'https url needed' });
+    if (!BS) return j(503, { error: 'browser off' });
+    const op = await BS.run('browser_open', { url: url2, official_reason: 'test session driving the browser submit card directly' }, { sid, emit: () => {}, F: runTool.browseFetch });
+    const st2 = BS._t && BS._t.ST ? BS._t.ST.get(sid) : null;
+    if (!st2) return j(200, { ok: false, step: 'open', text: String((op && op.text) || '').slice(0, 300) });
+    const els = st2.els || [];
+    const sub = els.find(e => /^(submit|image)$/i.test(String(e.type || ''))) || els.find(e => /submit/i.test(String(e.text || e.label || '')));
+    if (!sub) return j(200, { ok: false, step: 'find', els: els.map(e => String(e.i) + ' ' + String(e.tag) + ' ' + String(e.text || e.label || '').slice(0, 24)).slice(0, 25) });
+    const held = {};
+    for (const e of els) {
+      const t = String(e.type || '').toLowerCase();
+      if (/^(submit|button|image|reset)$/.test(t)) continue;
+      const nm = String(e.name || e.label || e.text || '').replace(/\s+/g, ' ').replace(/[:\s]+$/, '').trim().slice(0, 40);
+      if (!nm) continue;
+      const v = String(e.value == null ? '' : e.value).replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (t === 'radio' || t === 'checkbox') { if (e.checked) held[nm] = v || String(e.label || e.text || 'chosen').slice(0, 60); continue; }
+      if (v) held[nm] = v;
+    }
+    const g2 = await GATE.proposeBrowser({ uid, sid, host: st2.host, url: st2.url, label: String(sub.text || sub.label || 'submit'), fields: held, action: 'click', index: sub.i });
+    return j(200, g2);
+  }
   const id = String(o.id || '').slice(0, 40);
   if (!/^ak_[a-f0-9]{18}$/.test(id)) return j(400, { error: 'bad id' });
   const url = req.url.split('?')[0];
