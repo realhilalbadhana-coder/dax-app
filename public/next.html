@@ -644,7 +644,7 @@ function cardHtml(c){
   return `<div class="card"><div class="card-head"><span class="label">Review before sending</span><span class="chip wait"><i class="dot wait"></i>Waiting for you</span></div>
     <div class="card-title">${esc(c.title||'Confirm form submit')}</div>
     <div class="card-sub">${esc(c.summary||'')}</div>
-    <div class="kv">${lines.map(l=>{const i=l.indexOf(':'); return `<div class="kv-row"><span class="kv-k">${esc(i>0?l.slice(0,i):'')}</span><span class="kv-v">${esc(i>0?l.slice(i+1).trim():l.trim())}</span></div>`;}).join('')}</div>
+    <div class="kv">${lines.map(l=>{ if(!/^\s\s/.test(l)) return `<div class="kv-row" style="grid-template-columns:1fr"><span class="kv-k" style="font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)">${esc(l.trim())}</span></div>`; const s=l.trim(); const i=s.indexOf(':'); return `<div class="kv-row"><span class="kv-k">${esc(i>0?s.slice(0,i):'')}</span><span class="kv-v">${esc(i>0?s.slice(i+1).trim():s)}</span></div>`;}).join('')}</div>
     <div class="card-foot"><span class="note"><i class="dot wait"></i>Nothing has been sent.</span><span class="spacer"></span>
       <button class="btn btn-ghost btn-sm" onclick="cancelCard('${esc(c.id)}')">Cancel</button>
       <button class="btn btn-primary btn-sm" onclick="confirmCard('${esc(c.id)}')">Confirm</button></div></div>`;
@@ -659,7 +659,7 @@ function render(){
       <nav class="nav"><a class="nav-item on" href="/next.html"><span>Chat</span></a><a class="nav-item" href="/"><span>Old UI</span></a></nav>
       <div class="rail-sec"><span class="label">Recent</span></div><div class="recents">${state.turns.filter(t=>t.role==='user').slice(-6).reverse().map(t=>`<span class="recent"><i class="dot ${state.running?'run':'done'}"></i><span class="recent-title">${esc(t.text).slice(0,34)}</span></span>`).join('')}</div></aside><main class="main"><div class="topbar"><div class="tb-left"><span class="tb-title">DAX</span></div><div class="tb-right"><span class="mono" style="font-size:11px;color:var(--faint)">live</span></div></div>
     <div class="scroll"><div class="wrap">${turns||`<div class="page-head"><h1>What should I do?</h1><p>Type a task. Anything that sends a form shows you a card first.</p></div>`}</div></div>
-    <div class="composer"><form onsubmit="return send(event)"><textarea id="q" rows="1" placeholder="Ask DAX to do something…"></textarea><button class="btn btn-primary" type="submit">Send</button></form></div></main>`;
+    <div class="composer-dock"><div class="composer"><form onsubmit="return send(event)" style="display:flex;align-items:flex-end;gap:8px;padding:4px 8px 8px"><textarea id="q" rows="1" placeholder="Ask DAX to do something…" style="flex:1;min-height:40px;padding:10px 8px"></textarea><button class="btn btn-primary btn-sm" type="submit" style="margin-bottom:8px">Send</button></form></div></div></main>`;
   if(state.running){ const q=$('#q'); if(q) q.placeholder='Working…'; }
 }
 async function send(ev){
