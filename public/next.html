@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0B2027">
 <title>DAX</title>
 <style>
+/* Faces live in next.css (embedded woff2) so this file stays small. */
 /* ==========================================================================
    DAX web — design system
    Palette (Hilal's template): #0B2027 ink, #AACC00 lime, #80B918 green,
@@ -13,10 +14,6 @@
    off-palette. Flat fills, hairlines, no gradients, no glow.
    ========================================================================== */
 
-@font-face{font-family:"Instrument Sans";src:url(fonts/InstrumentSans-400.woff2) format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
-@font-face{font-family:"Source Serif 4";src:url(fonts/SourceSerif4-400.woff2) format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
-@font-face{font-family:"Plex Mono";src:url(fonts/IBMPlexMono-400.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:"Plex Mono";src:url(fonts/IBMPlexMono-500.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
 
 :root{
   --ink:#0B2027;
@@ -619,6 +616,7 @@ html,body{height:100%}
 .raw summary{cursor:pointer}
 .raw pre{white-space:pre-wrap;font-family:var(--mono);font-size:11.5px;line-height:17px;max-height:240px;overflow:auto;margin:8px 0 0;color:var(--text)}
 </style>
+<link rel="stylesheet" href="next.css">
 </head>
 <body>
 <div class="app" id="app"></div>
