@@ -744,6 +744,7 @@ async function handleChat(o) {
     if (/birth|dob/.test(k)) return 'date of birth';
     if (/mobile|phone/.test(k)) return 'phone number';
     if (/email/.test(k)) return 'email address';
+    if (/query|search|keyword|^q$/.test(k)) return 'search terms';
     if (/name/.test(k)) return 'name';
     if (/application|appno/.test(k)) return 'application number';
     if (/id|number|no$/.test(k)) return 'number';
@@ -753,39 +754,50 @@ async function handleChat(o) {
   // fields, raise the card. No model call, so nothing can wander into a browser, invent a field or split the turn.
   try {
     const urlIn = (String((lu && lu.content) || '').match(/https?:\/\/[^\s)"']+/) || [])[0];
+    const msg = String((lu && lu.content) || '');
     if (urlIn && LF && LF.lightPage) {
       const lp = await LF.lightPage(urlIn, { minChars: 50 });
-      const forms = (lp && lp.forms) || [];
+      const CREDF = /pass|otp|one[-_ ]?time|card|cvv|cvc|csc|\bpin\b|ssn|security code/i;
+      // Never auto-fill a login or payment form: those fields are refused outright, so the form is left to the browser.
+      const forms = ((lp && lp.forms) || []).filter(f => !(f.fields || []).some(x => CREDF.test(String(x.name) + ' ' + String(x.type || ''))));
       if (forms.length) {
         try { FORM_CACHE.set(urlIn, forms); FORM_CACHE.set(String((lp && lp.url) || urlIn), forms); } catch {}
         noteRead(sid, urlIn);
-        const digits = (String(lu.content).match(/\b\d{5,15}\b/) || [])[0];
-        const pick = forms.find(f => (f.fields || []).some(x => /roll|reg|enrol/i.test(String(x.name)))) || forms[0];
-        const fields = {}; let missing = '';
-        for (const fd of pick.fields || []) {
-          const nm = String(fd.name);
-          if (String(fd.type || '').toLowerCase() === 'submit' || String(fd.type || '').toLowerCase() === 'button') continue;
-          if (/roll|reg|enrol/i.test(nm) && digits) fields[nm] = digits;
+        const digits = (msg.match(/\b\d{5,20}\b/) || [])[0];
+        const NUMY = /num|no\b|_no|id\b|code|roll|reg|enrol|mobile|phone|pin|zip|post|age|year|qty|quantity/i;
+        // The page's own form decides which form and which fields, by how much of it his message can fill. No page,
+        // site or field name is special-cased: digits go to the first field that reads like a number, every other
+        // value has to come from the page itself.
+        const scored = forms.map(f => {
+          const fl = (f.fields || []).filter(x => !/^(submit|button|image|reset)$/i.test(String(x.type || '')));
+          let filled = 0, usedDigit = false;
+          for (const fd of fl) {
+            if (!usedDigit && digits && (NUMY.test(String(fd.name || '')) || /^(number|tel)$/i.test(String(fd.type || '')))) { filled++; usedDigit = true; }
+            else if (fd.value) filled++;
+          }
+          return { f, fl, filled, empty: fl.length - filled };
+        }).sort((a, b) => (b.filled - a.filled) || (a.empty - b.empty) || (a.fl.length - b.fl.length));
+        const best = scored[0], pick = best.f;
+        const fields = {}; let missing = ''; let usedDigit = false;
+        for (const fd of best.fl) {
+          const nm = String(fd.name || '');
+          if (!usedDigit && digits && (NUMY.test(nm) || /^(number|tel)$/i.test(String(fd.type || '')))) { fields[nm] = digits; usedDigit = true; }
           else if (fd.value) fields[nm] = fd.value;
           else { missing = nm; break; }
         }
-        const complete = !missing;
-        if (complete && Object.keys(fields).length) {
+        // Only when he asked for something to be done on the page, not when he only asked to open or read it.
+        const wantsAction = /\b(check|find|get|look\s*up|search|track|verify|apply|submit|send|enter|fetch|download|see|show|tell)\b/i.test(msg);
+        if (!missing && Object.keys(fields).length && wantsAction) {
           emit('start', 'browse_submit', 'Preparing the form submit');
           const held = await proposeWeb({ url: pick.action || urlIn, fields, fromPage: [] });
           if (held) return true;
-        } else if (missing) {
-          // The page is a plain form and one field it needs did not come from him: that one value is the only thing
-          // worth asking for. Asking here ends the turn in about a second, where the model would search the web and
-          // open a browser for a page that already answered over plain HTTP.
-          const mfd = (pick.fields || []).find(x => String(x.name) === missing) || {};
-          const looksLikeId = /roll|reg|enrol|number|\bno\b|\bid\b/i.test(missing);
-          const lookupAsk = /result|marks?|score|grade|check|status|find|look\s*up|verify/i.test(String(lu.content));
-          if (looksLikeId && lookupAsk) {
-            const lab = String(mfd.label || mfd.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 40) || prettyField(missing);
-            finish('That page needs a ' + lab + ' before it will show a result. Send me the ' + lab + ' and I will check it.', false);
-            return true;
-          }
+        } else if (missing && wantsAction && best.fl.length <= 4 && (NUMY.test(missing) || /date|dob|birth/i.test(missing))) {
+          // A page that will not answer without one identifier he did not give: that one value is the only thing
+          // worth asking for. A free-text field is left to the model, which can put his own words in it.
+          const mfd = best.fl.find(x => String(x.name) === missing) || {};
+          const lab = String(mfd.label || mfd.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 40) || prettyField(missing);
+          finish('That page needs a ' + lab + ' before it will show anything. Send me the ' + lab + ' and I will go ahead.', false);
+          return true;
         }
       }
     }
