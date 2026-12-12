@@ -681,71 +681,125 @@ function resultHtml(d){
     : `<div class="res-row"><span class="res-k">${esc(r[0])}</span><span class="res-v">${esc(r.slice(1).filter(Boolean).join(' · '))}</span></div>`).join('');
   return `<div class="result"><div class="result-head"><span class="label">Result</span><span class="mono">${esc(d.title||'').slice(0,60)}</span></div><div class="result-body">${body}</div><div class="result-foot">Read from the page after you confirmed.</div></div>`;
 }
+
+const VIEWS = [['chat','Chat'],['tasks','Tasks'],['plugins','Plugins'],['profile','Profile'],['settings','Settings'],['search','Search']];
+state.view = 'chat'; state.data = {};
+const fmtWhen = ms => { if(!ms) return ''; try { return new Date(ms).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); } catch(e){ return ''; } };
+const row = (k,v) => `<div class="res-row"><span class="res-k">${esc(k)}</span><span class="res-v">${esc(v==null||v===''?'—':v)}</span></div>`;
+const panel = (label, meta, body, foot) => `<div class="result"><div class="result-head"><span class="label">${esc(label)}</span><span class="mono">${esc(meta||'')}</span></div><div class="result-body">${body}</div>${foot?`<div class="result-foot">${esc(foot)}</div>`:''}</div>`;
+const blank = msg => `<div class="result"><div class="result-body"><div class="res-row"><span class="res-k">Nothing here yet</span><span class="res-v">${esc(msg)}</span></div></div></div>`;
+
+async function loadView(v){
+  const d = state.data[v] || (state.data[v] = {});
+  d.loading = true; d.err = ''; render();
+  try {
+    if (v === 'tasks') {
+      const j = await (await fetch('/api/sched/list', { cache:'no-store' })).json();
+      d.tasks = Array.isArray(j.tasks) ? j.tasks : [];
+    } else if (v === 'plugins') {
+      const j = await (await fetch('/api/conn/status', { cache:'no-store' })).json();
+      d.conn = Object.keys(j || {}).map(k => ({ k, name:(j[k]&&j[k].name)||k, configured:!!(j[k]&&j[k].configured), connected:!!(j[k]&&j[k].connected) }));
+    } else if (v === 'profile') {
+      const [me, pr] = await Promise.all([
+        fetch('/api/auth/me', { cache:'no-store' }).then(r => r.json()),
+        fetch('/api/social/profile', { cache:'no-store' }).then(r => r.json())
+      ]);
+      d.me = (me && me.user) || null; d.profile = (pr && pr.profile) || null; d.loginName = (pr && pr.loginName) || '';
+    } else if (v === 'settings') {
+      const [m, ver, n, mem] = await Promise.all([
+        fetch('/api/models', { cache:'no-store' }).then(r => r.json()),
+        fetch('/api/app/version', { cache:'no-store' }).then(r => r.json()),
+        fetch('/api/notifs', { cache:'no-store' }).then(r => r.json()),
+        fetch('/api/mem', { cache:'no-store' }).then(r => r.json())
+      ]);
+      d.models = Array.isArray(m) ? m : []; d.version = ver || {}; d.notifs = n || {}; d.mem = mem || {};
+    } else if (v === 'search') {
+      d.q = d.q || ''; if (d.q) await runSearch(d.q);
+    }
+  } catch (e) { d.err = 'That screen could not load (' + String(e && e.message || e) + '). Nothing was guessed in its place.'; }
+  d.loading = false; render();
+}
+
+async function runSearch(q){
+  const d = state.data.search || (state.data.search = {});
+  d.q = q; d.results = []; d.scanned = []; d.err = '';
+  const needle = q.toLowerCase();
+  try {
+    const j = await (await fetch('/api/sched/list', { cache:'no-store' })).json();
+    (j.tasks || []).forEach(t => { if (String(t.text||'').toLowerCase().indexOf(needle) >= 0) d.results.push({ kind:'Reminder', text:t.text, when:fmtWhen(t.dueAt) }); });
+    d.scanned.push('reminders');
+  } catch (e) {}
+  try {
+    const j = await (await fetch('/api/artifacts?chatId=' + encodeURIComponent(chatId), { cache:'no-store' })).json();
+    const list = (j && (j.files || j.artifacts)) || [];
+    list.forEach(f => { const nm = String(f.name || f.title || ''); if (nm.toLowerCase().indexOf(needle) >= 0) d.results.push({ kind:'File', text:nm, when:'' }); });
+    d.scanned.push('this chat\'s files');
+  } catch (e) {}
+  state.turns.forEach(t => { if (t.text && String(t.text).toLowerCase().indexOf(needle) >= 0) d.results.push({ kind: t.role === 'user' ? 'You' : 'DAX', text: String(t.text).slice(0, 160), when:'' }); });
+  d.scanned.push('this session');
+  render();
+}
+
+function setView(v){ state.view = v; render(); if (v !== 'chat') loadView(v); }
+
+function viewHtml(){
+  const v = state.view; const d = state.data[v] || {};
+  if (v === 'chat') return null;
+  if (d.err) return `<div class="page-head"><h1>${esc(v.charAt(0).toUpperCase()+v.slice(1))}</h1></div><div class="notice"><div class="notice-title">Not available right now</div><p>${esc(d.err)}</p></div>`;
+  if (d.loading && !Object.keys(d).length) return `<div class="page-head"><h1>${esc(v.charAt(0).toUpperCase()+v.slice(1))}</h1><p>Reading the server…</p></div>`;
+  if (v === 'tasks') {
+    const ts = d.tasks || [];
+    return `<div class="page-head"><h1>Tasks</h1><p>Reminders the server has on record. ${ts.length ? ts.length + ' scheduled.' : 'Nothing scheduled.'}</p></div>` +
+      (ts.length ? ts.map(t => panel('Reminder', fmtWhen(t.dueAt), row('What', t.text) + row('When', fmtWhen(t.dueAt)) + row('Repeats', t.repeat && t.repeat !== 'none' ? t.repeat : 'no'))).join('')
+                 : blank('No reminders yet. Ask in chat: "remind me at 8 to call home".'));
+  }
+  if (v === 'plugins') {
+    const all = d.conn || [];
+    const on = all.filter(x => x.connected), off = all.filter(x => !x.connected && x.configured), noconf = all.filter(x => !x.configured);
+    return `<div class="page-head"><h1>Plugins</h1><p>${on.length} connected of ${all.length} known. Status is read from the server, not remembered here.</p></div>` +
+      (all.length ? panel('Connected', String(on.length), on.length ? on.map(x => row(x.name, 'connected')).join('') : `<div class="res-row"><span class="res-k">None</span><span class="res-v">No service is connected for this session.</span></div>`) : blank('The server did not return a connector list.')) +
+      (off.length ? panel('Available to connect', String(off.length), off.map(x => row(x.name, 'not connected')).join(''), 'Connections are set up in the old app for now.') : '') +
+      (noconf.length ? `<div class="raw"><summary>${noconf.length} not configured on this server</summary></div>` : '');
+  }
+  if (v === 'profile') {
+    const me = d.me || {}, pr = d.profile || {};
+    return `<div class="page-head"><h1>Profile</h1><p>What the server has for this session.</p></div>` +
+      panel('Account', me.email || d.loginName || '', row('Name', me.name || pr.name || '') + row('Email', me.email || '') + row('Signed in', d.me ? 'yes' : 'no') + row('Login name', d.loginName || ''), d.me ? '' : 'This browser is not signed in, so only what the server could see is shown.');
+  }
+  if (v === 'settings') {
+    const ver = d.version || {}, n = d.notifs || {}, mem = d.mem || {}, ms = d.models || [];
+    return `<div class="page-head"><h1>Settings</h1><p>Read from the server. Nothing here is stored in the page.</p></div>` +
+      panel('App', ver.versionName || '', row('Version', ver.versionName || '') + row('Build', ver.versionCode || '')) +
+      panel('Models', String(ms.length), ms.length ? ms.map(m => row(m.name || m.id, m.id)).join('') : row('None', 'the server returned no models')) +
+      panel('Notifications', String(n.unread || 0), row('Unread', n.unread || 0) + row('On record', (n.notifs || []).length)) +
+      panel('Memory', mem.enabled === false ? 'off' : 'on', row('Enabled', mem.enabled === false ? 'no' : 'yes') + row('Facts stored', (mem.facts || []).length) + row('Persistent', mem.persistent ? 'yes' : 'no'));
+  }
+  if (v === 'search') {
+    const res = d.results || [];
+    return `<div class="page-head"><h1>Search</h1><p>Searches ${esc((d.scanned||[]).join(', ') || 'reminders, this chat\'s files and this session')}. It does not search the web.</p></div>
+      <div class="result"><div class="result-body"><form onsubmit="return doSearch(event)" style="display:flex;gap:8px;padding:4px 0"><input id="sq" value="${esc(d.q||'')}" placeholder="Search your own records" style="flex:1;padding:9px 10px"><button class="btn btn-primary btn-sm" type="submit">Search</button></form></div></div>` +
+      (!d.q ? '' : (res.length ? panel('Matches', String(res.length), res.map(r => row(r.kind + (r.when ? ' · ' + r.when : ''), r.text)).join('')) : blank('No match for "' + d.q + '".')));
+  }
+  return '';
+}
+function doSearch(ev){ ev.preventDefault(); const q = String(($('#sq')||{}).value||'').trim(); if(q) runSearch(q); return false; }
+
 function render(){
   const app = $('#app');
   const turns = state.turns.map(t => t.role==='user'
     ? `<div class="turn"><div class="turn-head"><span class="label">You</span></div><div class="msg-user">${esc(t.text)}</div></div>`
     : `<div class="turn"><div class="turn-head"><span class="label">DAX</span><span class="mono" style="color:var(--faint);font-size:10.5px">${t.done?'':'working'}</span></div>
         ${trailHtml(t)}${t.result?t.result:(t.text?`<div class="prose"><p>${esc(t.text)}</p></div>`:'')}${t.raw?`<details class="raw"><summary>Raw page</summary><pre>${esc(t.raw)}</pre></details>`:''}${t.card?cardHtml(t.card):''}${t.err?`<div class="notice"><div class="notice-title">Couldn't finish</div><p>${esc(t.err)}</p></div>`:''}</div>`).join('');
+  const nav = VIEWS.map(([k,label]) => `<a class="nav-item ${state.view===k?'on':''}" href="#${k}" onclick="setView('${k}');return false"><span>${label}</span></a>`).join('') + `<a class="nav-item" href="/"><span>Old UI</span></a>`;
+  const body = viewHtml();
   app.innerHTML = `<aside class="rail"><a class="brand" href="/next.html"><span class="brand-name">DAX</span><span class="brand-tag">Beta</span></a>
-      <nav class="nav"><a class="nav-item on" href="/next.html"><span>Chat</span></a><a class="nav-item" href="/"><span>Old UI</span></a></nav>
-      <div class="rail-sec"><span class="label">Recent</span></div><div class="recents">${state.turns.filter(t=>t.role==='user').slice(-6).reverse().map(t=>`<span class="recent"><i class="dot ${state.running?'run':'done'}"></i><span class="recent-title">${esc(titleOf(t.text))}</span></span>`).join('')}</div></aside><main class="main"><div class="topbar"><div class="tb-left"><span class="tb-title">DAX</span></div><div class="tb-right"><span class="mono" style="font-size:11px;color:var(--faint)">live</span></div></div>
-    <div class="scroll"><div class="wrap">${turns||`<div class="page-head"><h1>What should I do?</h1><p>Type a task. Anything that sends a form shows you a card first.</p></div>`}</div></div>
+      <nav class="nav">${nav}</nav>
+      <div class="rail-sec"><span class="label">Recent</span></div><div class="recents">${state.turns.filter(t=>t.role==='user').slice(-6).reverse().map(t=>`<span class="recent"><i class="dot ${state.running?'run':'done'}"></i><span class="recent-title">${esc(titleOf(t.text))}</span></span>`).join('')}</div></aside><main class="main"><div class="topbar"><div class="tb-left"><span class="tb-title">${state.view==='chat'?'DAX':esc(state.view.charAt(0).toUpperCase()+state.view.slice(1))}</span></div><div class="tb-right"><span class="mono" style="font-size:11px;color:var(--faint)">live</span></div></div>
+    <div class="scroll"><div class="wrap">${body!==null?body:(turns||`<div class="page-head"><h1>What should I do?</h1><p>Type a task. Anything that sends a form shows you a card first.</p></div>`)}</div></div>
     <div class="composer-dock"><div class="composer"><form onsubmit="return send(event)" style="display:flex;align-items:flex-end;gap:8px;padding:4px 8px 8px"><textarea id="q" rows="1" placeholder="Ask DAX to do something…" style="flex:1;min-height:40px;padding:10px 8px"></textarea><button class="btn btn-primary btn-sm" type="submit" style="margin-bottom:8px">Send</button></form></div></div></main>`;
   if(state.running){ const q=$('#q'); if(q) q.placeholder='Working…'; }
 }
-async function send(ev){
-  ev.preventDefault();
-  const q = $('#q'); const text = String(q.value||'').trim(); if(!text || state.running) return false;
-  q.value=''; state.running = true;
-  state.turns.push({ role:'user', text });
-  const t = { role:'dax', steps:[], text:'', card:null, err:'', done:false, ms:0, t0:Date.now() };
-  state.turns.push(t); render();
-  try {
-    const r = await fetch('/api/chat', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ model:'groq:openai/gpt-oss-120b', messages:[{role:'user',content:text}], chatId }) });
-    const rd = r.body.getReader(); const dec = new TextDecoder(); let buf='';
-    for(;;){
-      const {value,done} = await rd.read(); if(done) break;
-      buf += dec.decode(value,{stream:true}); const lines = buf.split('\n'); buf = lines.pop();
-      for(const l of lines){
-        if(!l.startsWith('data: ')) continue; const s = l.slice(6).trim(); if(!s || s==='[DONE]') continue;
-        let e=null; try{ e = JSON.parse(s); }catch(x){ continue; }
-        if(e.activity){ const a=e.activity; const lab=(a.tool&&a.tool.label)||a.message||'step';
-          if(a.type==='tool.started') t.steps.push({label:lab,msg:a.message||'',st:'run'});
-          else if(t.steps.length){ const last=t.steps[t.steps.length-1]; last.st='ok'; last.msg=a.message||last.msg; }
-          render(); }
-        else if(e.action){ t.card=e.action; render(); }
-        else if(e.choices){ const c=e.choices[0]&&e.choices[0].delta&&e.choices[0].delta.content; if(c){ t.text+=c; render(); } }
-      }
-    }
-  } catch(err){ t.err = String(err&&err.message||err); }
-  t.done = true; t.ms = Date.now()-t.t0; state.running = false; render(); return false;
-}
-async function confirmCard(id){
-  const t = state.turns.filter(x=>x.role==='dax').pop(); if(!t) return;
-  t.card = null; t.text = 'Confirming…'; render();
-  try {
-    const r = await fetch('/api/akit/confirm', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id }) });
-    const j = await r.json();
-    const full = String(j.text || j.error || (j.ok?'Done.':'Not sent.'));
-    const res = j.ok ? resultHtml(j.data) : '';
-    if (res) { t.result = res; t.text = ''; t.raw = full.slice(0, 4000); }
-    else if (j.ok) {
-      // no fields to show: two or three lines of what it says, the rest behind a tap
-      const clean = full.replace(/^Form submitted over plain HTTP[^.]*\.\s*/, '').replace(/Result page:\s*/i, '');
-      const bits = clean.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(' ');
-      t.text = bits.slice(0, 320) || 'Done.'; t.raw = full.slice(0, 4000);
-    } else t.text = full.slice(0, 300);
-    t.done = true; t.ms = t.ms || 0;
-  } catch(err){ t.text = 'The confirm call failed: ' + String(err&&err.message||err); }
-  render();
-}
-async function cancelCard(id){
-  const t = state.turns.filter(x=>x.role==='dax').pop(); if(!t) return;
-  t.card=null; t.text='Cancelled. Nothing was sent.';
-  try { await fetch('/api/akit/cancel', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id }) }); } catch(e){}
-  render();
-}
+
 render();
 
 </script>
