@@ -211,9 +211,34 @@ async function submitForm(url, fields, opts = {}) {
     const g = await getForm(u, f, opts);
     if (g.ok || g.status === 200) r = g;
   }
-  return Object.assign({}, r, { path: r.ok ? 'light' : 'fallback', fields: names, method: r.method || 'POST' });
+  return Object.assign({}, r, { path: r.ok ? 'light' : 'fallback', fields: names, method: r.method || 'POST', tables: r.ok ? tablesOf(r.html) : [] });
+}
+
+// A result page is usually a table: labels and values, or one row per subject. Pull the tables out so the answer can
+// be shown as fields instead of a wall of page text. Site chrome (nav, menus, footers) is never a table, so it drops.
+function tablesOf(html) {
+  const out = [];
+  const src = String(html || '');
+  const tre = /<table\b[\s\S]*?<\/table>/gi;
+  let m; let guard = 0;
+  while ((m = tre.exec(src)) && guard++ < 12) {
+    const rows = [];
+    const rre = /<tr\b[\s\S]*?<\/tr>/gi; let r;
+    while ((r = rre.exec(m[0])) && rows.length < 30) {
+      const cells = [];
+      const cre = /<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi; let c;
+      while ((c = cre.exec(r[0])) && cells.length < 12) {
+        const v = htmlToText(c[1]).replace(/\s+/g, ' ').trim().slice(0, 80);
+        cells.push(v);
+      }
+      if (cells.length) rows.push(cells);
+    }
+    const wide = rows.filter(x => x.length >= 2).length;
+    if (rows.length >= 2 && wide >= 1) out.push(rows);
+  }
+  return out;
 }
 
 const on = () => process.env.LIGHTFETCH === '1' && process.env.LIGHTFETCH !== '0';
 
-module.exports = { on, lightPage, postForm, submitForm, credField, listForms, htmlToText, titleOf, Jar, looksBlocked };
+module.exports = { on, lightPage, postForm, submitForm, credField, listForms, htmlToText, titleOf, tablesOf, Jar, looksBlocked };
