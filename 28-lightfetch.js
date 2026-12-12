@@ -150,19 +150,21 @@ function listForms(html) {
   let m;
   while ((m = re.exec(String(html || '')))) {
     const attrs = m[1];
-    const action = (attrs.match(/action\s*=\s*["']([^"']*)["']/i) || [])[1] || '';
-    const method = ((attrs.match(/method\s*=\s*["']([^"']*)["']/i) || [])[1] || 'get').toLowerCase();
+    // Old ASP pages write unquoted attributes (action=result.asp), so accept quoted and bare values alike.
+    const attr = (src, name) => { const m = src.match(new RegExp(name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i')); return m ? (m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]) : ''; };
+    const action = attr(attrs, 'action');
+    const method = (attr(attrs, 'method') || 'get').toLowerCase();
     const fields = [];
     const fre = /<(input|select|textarea)\b([^>]*)>/gi;
     let f;
     while ((f = fre.exec(m[2]))) {
       const a = f[2];
-      const name = (a.match(/name\s*=\s*["']([^"']*)["']/i) || [])[1];
+      const name = attr(a, 'name');
       if (!name) continue;
       fields.push({
         name,
-        type: ((a.match(/type\s*=\s*["']([^"']*)["']/i) || [])[1] || f[1]).toLowerCase(),
-        value: (a.match(/value\s*=\s*["']([^"']*)["']/i) || [])[1] || '',
+        type: (attr(a, 'type') || f[1]).toLowerCase(),
+        value: attr(a, 'value'),
       });
     }
     forms.push({ action, method, fields });
