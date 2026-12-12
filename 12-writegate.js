@@ -149,7 +149,7 @@ async function load(uid, sid, id, op) {
   let raw = null; try { raw = await deps.rc(['GET', KEY + id]); } catch { return { status: 503, body: { error: 'confirmation store unavailable' } }; }
   if (!raw) { await audit(uid, { kind: 'expired', id, op }); return { status: 404, body: { error: 'This action expired or was already used. Ask DAX again to prepare a fresh one.' } }; }
   let p; try { p = JSON.parse(raw); } catch { return { status: 400, body: { error: 'corrupt proposal' } }; }
-  if (p.uid !== uid || p.sid !== sid) { await audit(uid, { kind: 'reject', phase: op, code: 'ownership', id, action: p.action }); return { status: 403, body: { error: 'This confirmation belongs to a different session.' } }; } // the record is NOT consumed by a stranger
+  if (p.uid !== uid || p.sid !== sid) { await audit(uid, { kind: 'reject', phase: op, code: 'ownership', id, action: p.action }); return { status: 403, body: { error: 'This confirmation belongs to a different session.', dbg: { pu: String(p.uid || '').slice(0, 12), cu: String(uid || '').slice(0, 12), ps: String(p.sid || '').slice(0, 14), cs: String(sid || '').slice(0, 14) } } }; } // the record is NOT consumed by a stranger
   return { p };
 }
 
