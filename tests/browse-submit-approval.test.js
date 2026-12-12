@@ -95,3 +95,34 @@ test('another session cannot run this approval', async () => {
   assert.equal(hits, 0);
   s.close();
 });
+
+test("'*' opens every host, and the card is still required", async () => {
+  const keep = process.env.LIGHT_SUBMIT_HOSTS;
+  process.env.LIGHT_SUBMIT_HOSTS = '*';
+  B.noteRead('p8', 'https://example.com/lookup?q=1');
+  const anyHost = B.submitGuard('p8', 'https://example.com/lookup?q=1', { name: 'Hilal' });
+  assert.equal(anyHost.ok, true, anyHost.msg); // a host that is on no list at all
+  let hits = 0; const s = await serve((q, r) => { hits++; post(q, r); });
+  const u = 'http://127.0.0.1:' + s.address().port + '/Name-Results.aspx?year=2025';
+  B.noteRead('p9', u);
+  const p = await G.proposeWeb({ uid: 'u_p9', sid: 'p9', url: u, fields: { name: 'Hilal' } });
+  assert.equal(p.ok, true, p.message);
+  assert.match(p.card.preview, /http:\/\/127\.0\.0\.1:\d+\/Name-Results\.aspx\?year=2025/, 'the card shows the full URL with its query');
+  assert.equal(hits, 0, 'still nothing sent before the card is confirmed');
+  const c = await G.confirm('u_p9', 'p9', p.id);
+  assert.equal(c.body.ok, true, JSON.stringify(c.body).slice(0, 200));
+  assert.equal(hits, 1);
+  process.env.LIGHT_SUBMIT_HOSTS = keep;
+  s.close();
+});
+
+test("'*' still refuses a credential field before any card exists", async () => {
+  const keep = process.env.LIGHT_SUBMIT_HOSTS;
+  process.env.LIGHT_SUBMIT_HOSTS = '*';
+  B.noteRead('p10', 'https://example.com/login');
+  const g = B.submitGuard('p10', 'https://example.com/login', { password: 'x' });
+  assert.equal(g.ok, false); assert.match(g.msg, /credential/i);
+  const p = await G.proposeWeb({ uid: 'u_p10', sid: 'p10', url: 'https://example.com/login', fields: { card_number: '4111' } });
+  assert.equal(p.ok, false); assert.match(p.message, /credential/i);
+  process.env.LIGHT_SUBMIT_HOSTS = keep;
+});
