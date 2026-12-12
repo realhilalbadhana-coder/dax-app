@@ -11,6 +11,7 @@ const FGEN = require('./filegen'); // Phase 6 part 2: generated-file downloads
 const ARTF = require('./artifacts'); // Phase 8: artifact store + read API
 const EX = require('./extras');
 const AG = require('./dax-agent');
+const DAX_RESET = () => process.env.DAX_RESET === '1'; // master switch for the rebuild: no model calls, no instructions, no browser while it is on
 const AGV2 = (() => { try { return require('./agentkit'); } catch { return null } })(); // AGENT_V2 agentic engine; off unless the flag is set
 const hits = new Map(); // ip -> [timestamps]
 function limited(ip){ const now=Date.now(), a=(hits.get(ip)||[]).filter(t=>now-t<3600e3); a.push(now); hits.set(ip,a); return a.length>40; }
@@ -357,6 +358,7 @@ http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
     return res.end(JSON.stringify({ ok: true, uptime_s: Math.round(process.uptime()), agent_v2: process.env.AGENT_V2 === '1', redis: global.__hl.redis }));
   }
   if (req.method === 'GET' && req.url.startsWith('/api/artifacts')) { const sidR = GH.getSid(req, res); return ARTF.route(req, res, await ident(sidR), rc); }
+  if (DAX_RESET() && /^\/api\/(chat|research|akit|phonebrowser|sched)/.test(req.url.split('?')[0])) { res.writeHead(503, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'DAX is being rebuilt. Nothing runs right now.' })); }
   if (req.method === 'POST' && req.url === '/api/chat') {
     try { console.log('[req] chat ' + new Date().toISOString() + ' v2=' + (process.env.AGENT_V2 === '1' ? '1' : '0')); } catch {}
     const ip = LIM.ip(req); const sid1 = GH.getSid(req, res);
@@ -467,7 +469,7 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
     });
     return;
   }
-  let f = path.join(__dirname, 'public', req.url.split('?')[0] === '/' ? 'index.html' : req.url.split('?')[0].replace(/\.\./g, ''));
+  let f = path.join(__dirname, 'public', req.url.split('?')[0] === '/' ? (DAX_RESET() ? 'reset.html' : 'index.html') : req.url.split('?')[0].replace(/\.\./g, ''));
   if (/[\\/]public[\\/]lecture[\\/]/.test(f) && !fs.existsSync(f)) { try { const dn = path.dirname(f), bn = path.basename(f); const m = fs.readdirSync(dn).find(n => n.endsWith('-' + bn) && /^[0-9]+$/.test(n.slice(0, n.length - bn.length - 1))); if (m) f = path.join(dn, m); } catch {} } // lecture assets uploaded through the GitHub web uploader carry an N- prefix
   // A page load must establish the session cookie: without it the streaming chat request cannot set one (its headers
   // are already on the wire), and every later call - a Confirm, for example - arrives under a different session.
