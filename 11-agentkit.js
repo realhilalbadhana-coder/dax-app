@@ -59,7 +59,7 @@ function init(deps) {
       run: async ({ url, fields, sid }) => {
         const r = await submitPage(sid, url, fields, ev => { try { console.log('[browse_submit] ' + JSON.stringify(ev)); } catch {} });
         if (!r.ok) return { ok: false, msg: r.msg };
-        return { ok: true, url: r.url, text: 'Form submitted over plain HTTP in ' + r.ms + ' ms (fields: ' + r.fields.join(', ') + '). Result page: ' + (r.title ? r.title + ' - ' : '') + String(r.text || '').slice(0, 1200) };
+        return { ok: true, url: r.url, data: { title: r.title || '', tables: r.tables || [] }, text: 'Form submitted over plain HTTP in ' + r.ms + ' ms (fields: ' + r.fields.join(', ') + '). Result page: ' + (r.title ? r.title + ' - ' : '') + String(r.text || '').slice(0, 1200) };
       },
     });
     GATE.setBrowserRunner({
