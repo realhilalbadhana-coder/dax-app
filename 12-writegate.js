@@ -155,6 +155,7 @@ async function load(uid, sid, id, op) {
 
 async function confirm(uid, sid, id) {
   const X = I(); const L = await load(uid, sid, id, 'confirm'); if (L.status) return L; const p = L.p;
+  if (p.kind === 'webform') return webConfirm(uid, sid, id, p);
   if (Date.now() - p.at > TTL_S * 1000) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'expired', id, action: p.action }); return { status: 404, body: { error: 'This action expired. Ask DAX again to prepare a fresh one.' } }; }
   if (!X.WA[p.action] || !X.services[p.svc]) return { status: 400, body: { error: 'unknown action' } };
   if (X.BLOCKED_WRITES.has(p.action) || !TIER[p.action] || TIER[p.action] === 3 && X.BLOCKED_WRITES.has(p.action)) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'blocked' }); return { status: 403, body: { error: 'This write is switched off by a server safety rule. Nothing was done.' } }; }
@@ -178,6 +179,48 @@ async function confirm(uid, sid, id) {
   }
 }
 
+// ---- web form submits (the light path) --------------------------------------------------------
+// A public form POST is a write. This approval is bound to one destination and one payload: the exact URL and the exact
+// field values are stored with the proposal, the card shows them in plain words, and the send uses only those stored
+// values. A changed destination or a changed payload therefore cannot ride an older approval - the model has to prepare
+// a fresh card. No approval, no send: the submit runs only through the runner below, which runs only from confirm().
+let webRunner = null; // set by 11-agentkit.js: { check({url,fields,sid}) -> {ok,msg}, run({url,fields,sid}) -> {ok,text,url,msg} }
+function setWebRunner(fn) { webRunner = fn; }
+const WEB_TTL_S = 480; // shorter than the 10 minute read window, so an approved card can still run its submit
+
+async function proposeWeb({ uid, sid, url, fields }) {
+  const fail = async (code, message) => { await audit(uid, { kind: 'reject', phase: 'propose', code, action: 'browse_submit' }); return { ok: false, code, message }; };
+  if (!sid || !uid) return fail('no_session', 'No valid session, so nothing was prepared.');
+  if (!webRunner || !webRunner.check) return fail('off', 'The form submit path is switched off. Nothing was sent.');
+  const u = String(url || ''); const f = fields && typeof fields === 'object' && !Array.isArray(fields) ? fields : {};
+  const chk = await webRunner.check({ url: u, fields: f, sid });
+  if (!chk || !chk.ok) return fail('guard', (chk && chk.msg) || 'This form cannot be submitted. Nothing was sent.');
+  const id = 'ak_' + crypto.randomBytes(9).toString('hex');
+  const rec = { v: 3, kind: 'webform', uid, sid, url: u, fields: f, at: Date.now() };
+  try { await deps.rc(['SET', KEY + id, JSON.stringify(rec), 'EX', String(WEB_TTL_S), 'NX']); } catch { return fail('store_down', 'The confirmation store is unavailable right now, so nothing was sent. Please try again in a minute.'); }
+  let host = u, path = '';
+  try { const x = new URL(u); host = x.host; path = x.pathname + (x.search || ''); } catch {}
+  const rows = Object.entries(f).map(([k, v]) => k + ': ' + String(v).replace(/\s+/g, ' ').slice(0, 160));
+  const summary = 'This sends a form to ' + host + path + ' with ' + rows.length + ' value' + (rows.length === 1 ? '' : 's') + '. Check them below, then press Confirm.';
+  const preview = 'Where it goes\n  ' + host + path + '\n\nWhat will be sent\n' + (rows.length ? rows.map(r => '  ' + r).join('\n') : '  (no values)') + '\n\nPress Confirm to send exactly this. Nothing is sent before you do.';
+  await audit(uid, { kind: 'propose', id, action: 'browse_submit', target: (host + path).slice(0, 200), fields: Object.keys(f).join(',').slice(0, 200) });
+  return { ok: true, id, host, summary, card: { id, kind: 'tool', title: 'Confirm form submit', summary, preview } };
+}
+
+async function webConfirm(uid, sid, id, p) {
+  if (Date.now() - p.at > WEB_TTL_S * 1000) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'expired', id, action: 'browse_submit' }); return { status: 404, body: { error: 'This approval expired, so nothing was sent. Ask DAX again to prepare a fresh one.' } }; }
+  if (!webRunner || !webRunner.run) return { status: 503, body: { error: 'The form submit path is switched off. Nothing was sent.' } };
+  const chk = webRunner.check ? await webRunner.check({ url: p.url, fields: p.fields, sid }) : { ok: true };
+  if (!chk || !chk.ok) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'confirm', id, action: 'browse_submit', ok: 'refused' }); return { status: 403, body: { error: (chk && chk.msg) || 'This form cannot be submitted any more. Nothing was sent.' } }; }
+  let n = 0; try { n = Number(await deps.rc(['DEL', KEY + id])); } catch { return { status: 503, body: { error: 'confirmation store unavailable' } }; }
+  if (n !== 1) { await audit(uid, { kind: 'reject', phase: 'confirm', code: 'replay', id, action: 'browse_submit' }); return { status: 404, body: { error: 'This approval expired or was already used, so nothing was sent. Ask DAX again to prepare a fresh one.' } }; }
+  await audit(uid, { kind: 'approve', id, action: 'browse_submit', target: String(p.url).slice(0, 200) });
+  let r; try { r = await webRunner.run({ url: p.url, fields: p.fields, sid }); } catch (e) { r = { ok: false, msg: String((e && e.message) || 'failed').slice(0, 200) }; }
+  await audit(uid, { kind: 'confirm', id, action: 'browse_submit', ok: r && r.ok ? 'executed' : 'failed' });
+  if (r && r.ok) return { status: 200, body: { ok: true, text: r.text, url: r.url || '' } };
+  return { status: 200, body: { ok: false, error: (r && r.msg) || 'The form submit did not complete.' } };
+}
+
 async function cancel(uid, sid, id) {
   const L = await load(uid, sid, id, 'cancel'); if (L.status === 403 || L.status === 503) return L; if (L.status) return { status: 200, body: { ok: true } };
   try { await deps.rc(['DEL', KEY + id]); } catch {}
@@ -185,4 +228,4 @@ async function cancel(uid, sid, id) {
   return { status: 200, body: { ok: true } };
 }
 
-module.exports = { init, propose, confirm, cancel, grantState, setGrant, grantsEnforced, TIER, TTL_S, _internal: { als, hashOf, labelsFor, sigOf } };
+module.exports = { init, propose, proposeWeb, setWebRunner, confirm, cancel, grantState, setGrant, grantsEnforced, TIER, TTL_S, WEB_TTL_S, _internal: { als, hashOf, labelsFor, sigOf } };
