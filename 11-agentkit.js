@@ -1100,6 +1100,8 @@ async function handleConfirm(req, res, sid, uid) {
     if (req.method === 'POST') { const r = await GATE.setGrant(uid, String(o.service || '').slice(0, 30), !!o.on); return j(r.status, r.body); }
     const r = await GATE.grantState(uid); return j(r.status, r.body);
   }
+  const known = /\/(confirm|cancel|grants)$/.test(req.url.split('?')[0]);
+  if (!known) return j(404, { error: 'not found' });
   const id = String(o.id || '').slice(0, 40);
   if (!/^ak_[a-f0-9]{18}$/.test(id)) return j(400, { error: 'bad id' });
   const url = req.url.split('?')[0];
@@ -1108,4 +1110,3 @@ async function handleConfirm(req, res, sid, uid) {
 }
 
 module.exports = { _browse: { browsePage, browseUrlOk, browserOn, lightOn, LF, submitPage, submitPrepare, submitGuard, noteRead }, splitBubbles, init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact, _reminderAct: reminderAct };
-// build: cf-lap-2
