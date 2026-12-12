@@ -396,7 +396,12 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
         if(_gone){cancelAll('Cancelled by user');try{if(lu&&chS)histSave(uid0,chS,messages,lu.content,'(stopped)',_steps)}catch{};return}let rt={route:'chat'};if(!ghc&&lu&&!AT0){rt=await route(messages);console.log('route:',rt.route,JSON.stringify(rt).slice(0,200));}
         const sse=(o)=>{startSSE();res.write('data: '+JSON.stringify(o)+'\n\n')};
         const say=(t)=>{startSSE();W('data: '+JSON.stringify({choices:[{delta:{content:t}}]})+'\n\n');agentDone(true);W('data: [DONE]\n\n');_ended=true;res.end()};
-        if(rt.route==='browse'&&rt.task&&process.env.AGENT_V2!=='1'){startSSE();sse({route:'agent',task:String(rt.task).slice(0,300)});return res.end()} // with AGENT_V2 the same task runs in the server agent loop, where the light reader and the approval card live
+        if(rt.route==='browse'&&rt.task&&process.env.AGENT_V2==='1'){
+          // "open this site and check X" runs in the server agent loop, where the light reader and the approval card live.
+          // If the loop cannot take it, the old client-side agent still gets the task exactly as before.
+          try { const _v2b = await AGV2.handleChat({ req, res, model, messages, chatId: chS, sid: sidE1, uid: uid0, artOn: artOn === true, xsys }); if (_v2b !== false) return; } catch (e) { console.log('agentkit v2 browse error, using the client agent:', e.message); }
+        }
+        if(rt.route==='browse'&&rt.task){startSSE();sse({route:'agent',task:String(rt.task).slice(0,300)});return res.end()}
         if(rt.route==='message_other')return say('I cannot send messages, emails or calls to other people right now because no messaging connector is connected to DAX. Tell me the text here and I will draft it for you to send yourself.');
         if(rt.route==='remind'){let mins=null;const rx=String(lu.content).toLowerCase().match(/(\d+(?:\.\d+)?)\s*(sec|second|seconds|min|mins|minute|minutes|ghanta|ghante|ghanta|hour|hours|hr|hrs)\b/);if(rx){const n=+rx[1];mins=/^s/.test(rx[2])?n/60:/^(m)/.test(rx[2])?n:n*60}if(mins===null&&rt.in_minutes&&+rt.in_minutes>0)mins=+rt.in_minutes;else if(rt.at){const d=new Date(String(rt.at).slice(0,16)+':00+05:30');if(!isNaN(d))mins=(d-Date.now())/60000}
           if(!mins||mins<0.3)return say('The reminder time is unclear or already passed. At what time (or in how many minutes) should I remind you?');
