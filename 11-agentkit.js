@@ -30,6 +30,7 @@ const CF_ON = () => !!(CF_ACC() && CF_KEY());
 // the next free Groq model (each model has its own free-tier bucket), (2) the last model waits out a Retry-After up to LONG_WAIT_MS,
 // (3) a spent step or time budget starts another SEGMENT of the same turn while the model is still making real progress.
 const SEG_MAX = () => Math.max(1, +(process.env.AGENTKIT_SEGMENTS || 3));
+const RING_LAPS = () => Math.max(1, +(process.env.AGENTKIT_RING_LAPS || 2)); // how many times one step may walk the whole provider ring
 const LONG_WAIT_MS = () => +(process.env.AGENTKIT_LONG_WAIT_MS || 25000);
 const groqChain = (D0, primary) => {
   const e = process.env.AGENTKIT_GROQ_FALLBACKS;
@@ -804,15 +805,19 @@ async function handleChat(o) {
           return { f, fl, filled, empty: fl.length - filled };
         }).sort((a, b) => (b.filled - a.filled) || (a.empty - b.empty) || (a.fl.length - b.fl.length));
         const best = scored[0], pick = best.f;
-        const fields = {}; let missing = ''; let usedDigit = false;
+        const fields = {}; const empties = []; let usedDigit = false;
         for (const fd of best.fl) {
           const nm = String(fd.name || '');
           if (!usedDigit && digits && (NUMY.test(nm) || /^(number|tel)$/i.test(String(fd.type || '')))) { fields[nm] = digits; usedDigit = true; }
           else if (fd.value) fields[nm] = fd.value;
-          else { missing = nm; break; }
+          else empties.push(nm);
         }
+        // The value worth asking for is the identifier the page itself needs, even when another field comes first.
+        const missing = empties.find(n => NUMY.test(n) || /date|dob|birth/i.test(n)) || empties[0] || '';
         // Only when he asked for something to be done on the page, not when he only asked to open or read it.
-        const wantsAction = /\b(check|find|get|look\s*up|search|track|verify|apply|submit|send|enter|fetch|download|see|show|tell)\b/i.test(msg);
+        // Hinglish and Urdu verbs count: "dekho", "batao", "nikaalo" are the same ask as "check" or "show", and a
+        // message like "yeh site open kro aur result dekho" is a lookup, not a model task.
+        const wantsAction = /\b(check|find|get|look\s*up|search|track|verify|apply|submit|send|enter|fetch|download|see|show|tell|result|dekho|dekh|dekhna|dekh\s*lo|dikhao|dikha|dikha\s*do|batao|bata|bata\s*do|nikaalo|nikalo|nikal|dhoondo|dhundo|jaanch|chahiye|chahie|pata)\b/i.test(msg);
         if (!missing && Object.keys(fields).length && wantsAction) {
           emit('start', 'browse_submit', 'Preparing the form submit');
           const held = await proposeWeb({ url: pick.action || urlIn, fields, fromPage: [] });
@@ -836,7 +841,7 @@ async function handleChat(o) {
   // One model step: Groq with bounded retry (max MAX_RETRIES, backoff or Retry-After, only if it fits in the wall cap),
   // then, only when AGENTKIT_OR_FALLBACK=1 and a key exists, OpenRouter (same bounded retry). Retries do not count as
   // model steps but are limited and always inside WALL. After a switch the turn stays on OpenRouter.
-  const chain = groqChain(D, mm.id); let gIdx = 0;
+  const chain = groqChain(D, mm.id); let gIdx = 0, laps = 0;
   // Reliability over cleverness: the first (planning) call uses the primary model; the tool-result steps use the small,
   // fast Groq model, which answers in about a second and is far less likely to be busy.
   const SMALLG = (() => { const ids = Object.values((D && D.MODELS) || {}).filter(m => m && m.key === 'groq').map(m => m.id); return ids.find(x => /gpt-oss-20b/.test(x)) || chain[1] || chain[0]; })();
@@ -890,7 +895,22 @@ async function handleChat(o) {
       try { return await tryProvider('cloudflare', null, 0, 0); }
       catch (e) { if (!(OR_ON() && D.KEYS.openrouter && (calls > 0 || sseOn))) throw e; provider = 'openrouter'; }
     }
-    return await tryProvider('openrouter', null, MAX_RETRIES, RETRY_CAP_MS);
+    // OpenRouter is one rung, not the end of the line. When it is busy too, the ring starts again at the free Groq
+    // models (each has its own daily bucket) and Cloudflare, for a bounded number of laps, before the turn gives up.
+    let orErr = null;
+    try { return await tryProvider('openrouter', null, MAX_RETRIES, RETRY_CAP_MS); }
+    catch (e) { orErr = e; }
+    if (retryable(orErr) && laps < RING_LAPS() - 1) {
+      laps++;
+      const wait = Math.min(LONG_WAIT_MS(), (orErr.retryAfter ? orErr.retryAfter * 1000 : BACKOFF_MS() * 2));
+      if (Date.now() - segT0 + wait + 1500 > WALL()) throw orErr; // no room for another lap inside this part
+      if (wait >= 3000) { emit('start', 'rate_wait', 'Rate limit, waiting ' + Math.ceil(wait / 1000) + 's'); await sleep(wait); emit('done', 'rate_wait', 'Resumed after rate limit'); }
+      else await sleep(wait);
+      emit('start', 'model_switch', 'Every model is busy, going back to the first free model'); emit('done', 'model_switch', 'Trying the free models again');
+      provider = 'groq'; gIdx = 0;
+      return await modelStep();
+    }
+    throw orErr;
   };
   // Segments: when a step or time budget is spent but the model is still doing NEW real work (at least 2 distinct tool calls this
   // segment; repeats and bookkeeping do not count), start the next segment with older tool output trimmed, instead of stopping.
@@ -924,8 +944,9 @@ async function handleChat(o) {
       }
       if (!sseOn && calls === 0) { console.log('[agentkit] first-step failure on ' + provider + ': ' + String(e && e.message || e).slice(0, 300)); return false; } // pre-stream failure on the very first call: run the legacy pipeline instead
       if (!sseOn) return false; // nothing streamed yet and we have not made progress: legacy fallback
-      const lim = e.status === 429 ? ' DAX is busy right now (the AI service is rate-limited). Please try again in a minute.' : '';
-      return finish('The model endpoint failed mid-task (' + String(e.message).slice(0, 220) + ').' + lim + ' What was done so far is shown above; nothing else was run and no result was invented.', false), true;
+      // His words, not the provider's: never show a model name or a raw status here. The detail is in the audit log.
+      const busy = e && (e.status === 429 || e.quota);
+      return finish((busy ? 'DAX is busy right now: every free AI model is rate-limited at this moment. Please try again in a minute.' : 'The AI service failed mid-task. Please try again in a minute.') + ' What was done so far is shown above; nothing else was run and no result was invented.', false), true;
     }
     const tcs = Array.isArray(m.tool_calls) ? m.tool_calls.filter(tc => tc && tc.function && /^[a-z0-9_]{1,64}$/i.test(tc.function.name || '')) : [];
     if (!tcs.length) {
@@ -1073,6 +1094,11 @@ async function handleConfirm(req, res, sid, uid) {
   if (!D || !D.KEYS) return j(503, { error: 'agent v2 not initialised' });
   const body = await readBody(req);
   let o = {}; try { o = JSON.parse(body || '{}') } catch {}
+  if (req.url.split('?')[0] === '/api/akit/diag') { // TEMP: gated by the test token, dead without it. Removed once the provider question is settled.
+    if (!process.env.DAX_TEST_TOKEN || req.headers['x-dax-test'] !== process.env.DAX_TEST_TOKEN) return j(404, { error: 'not found' });
+    let d = {}; try { d = await diag(); } catch (e) { d = { error: String(e && e.message || e) }; }
+    return j(200, d);
+  }
   if (req.url.split('?')[0] === '/api/akit/grants') {
     if (!uid) return j(401, { error: 'no session' });
     if (req.method === 'POST') { const r = await GATE.setGrant(uid, String(o.service || '').slice(0, 30), !!o.on); return j(r.status, r.body); }
@@ -1085,4 +1111,19 @@ async function handleConfirm(req, res, sid, uid) {
   return j(r.status, r.body);
 }
 
-module.exports = { _browse: { browsePage, browseUrlOk, browserOn, lightOn, LF, submitPage, submitPrepare, submitGuard, noteRead }, splitBubbles, init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact, _reminderAct: reminderAct };
+// TEMP diagnostics (test-token gated in server.js): is the Cloudflare rung configured and does it answer right now?
+// Returns booleans and one status, never a key. Removed from the app once the question it answers is settled.
+async function diag() {
+  const out = { cf: { on: CF_ON(), account_set: !!CF_ACC(), key_set: !!CF_KEY(), down_for_ms: Math.max(0, CF_DOWN_UNTIL - Date.now()) }, or: { on: OR_ON(), key_set: !!(D && D.KEYS && D.KEYS.openrouter) }, ring_laps: RING_LAPS(), wall_ms: WALL() };
+  if (CF_ON()) {
+    const t0 = Date.now();
+    try {
+      const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(CF_ACC()) + '/ai/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + CF_KEY() }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ model: CF_MODEL(), messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }) });
+      let det = ''; if (!r.ok) { try { const bj = JSON.parse(await r.text()); const er = (bj && bj.errors && bj.errors[0]) || {}; det = String(er.code || '') + ' ' + String(er.message || '').slice(0, 120); } catch {} }
+      out.cf.probe = { ok: r.ok, status: r.status, ms: Date.now() - t0, detail: det.trim() };
+    } catch (e) { out.cf.probe = { ok: false, err: String(e.message).slice(0, 120), ms: Date.now() - t0 }; }
+  }
+  return out;
+}
+
+module.exports = { diag, _browse: { browsePage, browseUrlOk, browserOn, lightOn, LF, submitPage, submitPrepare, submitGuard, noteRead }, splitBubbles, init, handleChat, handleConfirm, buildRegistry, runTool, WRITE_SCHEMAS, _rememberFact: rememberFact, _reminderAct: reminderAct };
