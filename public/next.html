@@ -710,7 +710,8 @@ async function confirmCard(id){
     const r = await fetch('/api/akit/confirm', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id }) });
     const j = await r.json();
     t.text = String(j.text || j.error || (j.ok?'Done.':'Not sent.')).slice(0,1200);
-    if(j.cont) state.turns.push({ role:'dax', steps:[], text:'', card:null, err:'', done:false });
+    if (j.cont) t.text += '\n\n' + String(j.cont).slice(0, 400);
+    t.done = true; t.ms = t.ms || 0;
   } catch(err){ t.text = 'The confirm call failed: ' + String(err&&err.message||err); }
   render();
 }
