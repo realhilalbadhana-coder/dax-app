@@ -38,6 +38,10 @@ const groqChain = (D0, primary) => {
   return [primary, ...ids.filter(x => x !== primary)].slice(0, 3);
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Cloudflare is the free second rung, but once it answers 'unavailable' we stop asking it every turn: the parent
+// asked for free tiers only and for rungs that proved dead to be dropped instead of burning the clock each turn.
+let CF_DOWN_UNTIL = 0;
+const cfReady = () => CF_ON() && Date.now() > CF_DOWN_UNTIL;
 let D = null; // deps injected by server.js: { rc, KEYS, MODELS, webSearch, histCtx, histSave, memExtract, memGet, memOff, ident }
 const GATE = require('./writegate');
 const BS = (() => { try { return require('./browsersession'); } catch { return null; } })(); // browser sessions: off unless DAX_BROWSER_SESSIONS=1
@@ -667,6 +671,9 @@ async function handleChat(o) {
   // then, only when AGENTKIT_OR_FALLBACK=1 and a key exists, OpenRouter (same bounded retry). Retries do not count as
   // model steps but are limited and always inside WALL. After a switch the turn stays on OpenRouter.
   const chain = groqChain(D, mm.id); let gIdx = 0;
+  // Reliability over cleverness: the first (planning) call uses the primary model; the tool-result steps use the small,
+  // fast Groq model, which answers in about a second and is far less likely to be busy.
+  const SMALLG = (() => { const ids = Object.values((D && D.MODELS) || {}).filter(m => m && m.key === 'groq').map(m => m.id); return ids.find(x => /gpt-oss-20b/.test(x)) || chain[1] || chain[0]; })();
   let seg = 1, segT0 = t0, segBase = 0;
   const modelStep = async () => {
     const tl = offerList();
@@ -694,17 +701,22 @@ async function handleChat(o) {
       let lastE;
       for (; gIdx < chain.length; gIdx++) {
         const last = gIdx === chain.length - 1;
-        try { return await tryProvider('groq', chain[gIdx], last ? MAX_RETRIES : 0, last ? LONG_WAIT_MS() : RETRY_CAP_MS); }
+        const useModel = (toolRuns > 0 && SMALLG) ? SMALLG : chain[gIdx];
+        try { return await tryProvider('groq', useModel, last ? MAX_RETRIES : 0, last ? LONG_WAIT_MS() : RETRY_CAP_MS); }
         catch (e) {
           lastE = e;
           if (!retryable(e) && !(e && e.status === 400 && !last && process.env.AGENTKIT_400_SWITCH !== '0')) throw e;
+          if (cfReady()) { // second rung: the free Cloudflare endpoint, before trying more Groq models
+            try { emit('start', 'model_switch', 'Groq busy, using the Cloudflare model'); const m2 = await tryProvider('cloudflare', null, 0, 0); emit('done', 'model_switch', 'Cloudflare model answered'); return m2; }
+            catch (e2) { lastE = e2; CF_DOWN_UNTIL = Date.now() + 15 * 60 * 1000; emit('done', 'model_switch', 'Cloudflare model unavailable, skipping it for 15 minutes'); }
+          }
           if (!last) { emit('start', 'model_switch', 'Model busy, switching to a backup model'); emit('done', 'model_switch', 'Using ' + chain[gIdx + 1]); }
         }
       }
       gIdx = chain.length - 1; // all Groq models are limited right now; keep the last one as the base for later steps
-      if (CF_ON()) { // Groq is busy or its daily bucket is spent: use the Cloudflare free endpoint before OpenRouter
+      if (cfReady()) { // Groq is busy or its daily bucket is spent: use the Cloudflare free endpoint before OpenRouter
         try { emit('start', 'model_switch', 'Groq is limited, using the Cloudflare model'); const mm2 = await tryProvider('cloudflare', null, 0, 0); emit('done', 'model_switch', 'Cloudflare model answered'); return mm2; }
-        catch (e) { lastE = e; emit('done', 'model_switch', 'Cloudflare model unavailable'); }
+        catch (e) { lastE = e; CF_DOWN_UNTIL = Date.now() + 15 * 60 * 1000; emit('done', 'model_switch', 'Cloudflare model unavailable, skipping it for 15 minutes'); }
       }
       if (!(OR_ON() && D.KEYS.openrouter && retryable(lastE) && (calls > 0 || sseOn))) throw lastE;
       provider = 'openrouter'; // switch only mid-task; before any stream the legacy pipeline keeps its own behaviour
