@@ -168,7 +168,7 @@ function listForms(html) {
 }
 
 // A form submit is not read-only, so it carries its own guards. Only field NAMES are ever logged.
-const CRED_RE = /pass(word|wd)?|pwd|\bpin\b|otp|one[-_ ]?time|card|cvv|cvc|csc|expir|account ?(no|number)|acct|ifsc|upi|iban|ssn|security ?code|secret|token|auth/i;
+const CRED_RE = /pass(word|wd)?|pwd|\bpin\b|otp|one[-_ ]?time|card|cvv|cvc|csc|expir|account[ _-]?(no|number)|account[ _-]?num|acct|ifsc|upi|iban|ssn|security ?code|secret|token|auth/i;
 function credField(fields) { for (const k of Object.keys(fields || {})) if (CRED_RE.test(String(k))) return k; return null; }
 async function submitForm(url, fields, opts = {}) {
   const t0 = Date.now();
