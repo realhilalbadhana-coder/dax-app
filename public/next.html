@@ -655,7 +655,9 @@ function render(){
     ? `<div class="turn"><div class="turn-head"><span class="label">You</span></div><div class="msg-user">${esc(t.text)}</div></div>`
     : `<div class="turn"><div class="turn-head"><span class="label">DAX</span><span class="mono" style="color:var(--faint);font-size:10.5px">${t.done?'':'working'}</span></div>
         ${trailHtml(t)}${t.text?`<div class="prose"><p>${esc(t.text)}</p></div>`:''}${t.card?cardHtml(t.card):''}${t.err?`<div class="notice"><div class="notice-title">Couldn't finish</div><p>${esc(t.err)}</p></div>`:''}</div>`).join('');
-  app.innerHTML = `<main class="main"><div class="topbar"><div class="tb-left"><span class="tb-title">DAX</span></div><div class="tb-right"><a class="btn btn-ghost btn-sm" href="/">Old UI</a></div></div>
+  app.innerHTML = `<aside class="rail"><a class="brand" href="/next.html"><span class="brand-name">DAX</span><span class="brand-tag">Beta</span></a>
+      <nav class="nav"><a class="nav-item on" href="/next.html"><span>Chat</span></a><a class="nav-item" href="/"><span>Old UI</span></a></nav>
+      <div class="rail-sec"><span class="label">Recent</span></div><div class="recents">${state.turns.filter(t=>t.role==='user').slice(-6).reverse().map(t=>`<span class="recent"><i class="dot ${state.running?'run':'done'}"></i><span class="recent-title">${esc(t.text).slice(0,34)}</span></span>`).join('')}</div></aside><main class="main"><div class="topbar"><div class="tb-left"><span class="tb-title">DAX</span></div><div class="tb-right"><span class="mono" style="font-size:11px;color:var(--faint)">live</span></div></div>
     <div class="scroll"><div class="wrap">${turns||`<div class="page-head"><h1>What should I do?</h1><p>Type a task. Anything that sends a form shows you a card first.</p></div>`}</div></div>
     <div class="composer"><form onsubmit="return send(event)"><textarea id="q" rows="1" placeholder="Ask DAX to do something…"></textarea><button class="btn btn-primary" type="submit">Send</button></form></div></main>`;
   if(state.running){ const q=$('#q'); if(q) q.placeholder='Working…'; }
