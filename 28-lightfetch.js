@@ -94,10 +94,13 @@ async function lightPage(url, opts = {}) {
   const title = isHtml ? titleOf(body) : '';
   const blocked = looksBlocked(res.status, title, text);
   const ok = !!res.ok && !blocked && text.length >= minChars;
+  let forms = [];
+  try { if (isHtml) forms = listForms(body).map(f => ({ action: f.action ? new URL(f.action, res.url || url).href : (res.url || url), method: f.method, fields: f.fields.map(x => ({ name: x.name, type: x.type, value: x.value, req: false })) })); } catch {}
   return {
     ok,
     url: res.url || url,
     title,
+    forms,
     text,
     status: res.status,
     ms: Date.now() - t0,
