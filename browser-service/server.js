@@ -99,6 +99,8 @@ const EXTRACT = () => {
     if (!text && (tag === 'input' && /submit|button|reset/i.test(type || 'text'))) text = el.value || '';
     if (!text) text = (aria || title).slice(0, 70) || '';
     const e = { i: out.length, tag, type: type || undefined, text: text || undefined, label: lab(el) };
+    if (el.name) e.name = String(el.name).slice(0, 30);
+    if (el.id && el.id !== el.name) e.id = String(el.id).slice(0, 30);
     if (tag === 'input' && /text|search|email|tel|url|number|date|password/i.test(type || 'text')) e.ph = (el.placeholder || '').slice(0, 30) || undefined;
     if (el.value !== undefined && el.value !== '' && !/submit|button|reset/.test(type || '')) e.value = String(el.value).slice(0, 30);
     if (el.checked !== undefined) e.checked = !!el.checked;
@@ -112,7 +114,7 @@ const EXTRACT = () => {
   }
   return out.slice(0, 140);
 };
-function cleanEls(els) { return (els || []).map(e => { const o = {}; for (const k of ['i', 'tag', 'type', 'text', 'label', 'ph', 'value', 'options', 'checked', 'required', 'disabled', 'expanded', 'inView', 'role']) if (e[k] !== undefined) o[k] = e[k]; return o; }); }
+function cleanEls(els) { return (els || []).map(e => { const o = {}; for (const k of ['i', 'tag', 'type', 'text', 'label', 'ph', 'value', 'options', 'checked', 'required', 'disabled', 'expanded', 'inView', 'role', 'name', 'id']) if (e[k] !== undefined) o[k] = e[k]; return o; }); }
 const EXTRACT_OPTS = () => { const sels = document.querySelectorAll('select'); const m = {}; sels.forEach(s => { m['#' + (s.id || '')] = undefined; }); return m; };
 
 const IN_PAGE = {
@@ -132,7 +134,11 @@ const IN_PAGE = {
     const e = Array.from(document.querySelectorAll('[class*="captcha"],[id*="captcha"],[name*="captcha"],img[src*="captcha"]')).length > 0;
     return f || e;
   },
-  text: () => { const b = document.body; return b ? (b.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 5000) : ''; },
+  text: () => { const b = document.body; if (!b) return '';
+    // icon fonts (Material Icons and friends) put their ligature names in innerText, e.g. "radio_button_unchecked";
+    // drop those tokens so the model never mistakes an icon for a label.
+    const LIG = /\b(radio_button_unchecked|radio_button_checked|check_box_outline_blank|check_box|indeterminate_check_box|expand_more|expand_less|keyboard_arrow_up|keyboard_arrow_down|keyboard_arrow_left|keyboard_arrow_right|arrow_upward|arrow_downward|arrow_back|arrow_forward|more_horiz|more_vert|star_border|favorite_border|account_circle|shopping_cart|location_on|thumb_up|thumb_down|close|search|menu|star|favorite|notifications|settings|person|home|delete|edit|share|play_arrow|visibility|refresh|add|remove|check|done|language|help_outline|info_outline|warning|error_outline)\b/g;
+    return (b.innerText || '').replace(LIG, ' ').replace(/\s+/g, ' ').trim().slice(0, 5000); },
   headings: () => Array.from(document.querySelectorAll('h1,h2,h3')).slice(0, 8).map(h => (h.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 8).join(' | ').slice(0, 200),
   title: () => document.title || '',
 };
