@@ -26,7 +26,12 @@ const effSid = async (req, res) => { const s0 = GH.getSid(req, res); try { const
 let LEC=null;try{LEC=require('./lectures');LEC.init(rc,effSid,KEYS)}catch(e){console.log('lectures off',e.message)} // DAX Lecture (26-lectures.js)
 AG.init(rc,SO.notifFeed);const NA=require('./native');NA.init(rc,AU,GH,effSid);
 const IDC=new Map(),MIGD=new Set();
-async function ident(sid){{const au=AU.AUTHU.get(sid);if(au)return au}
+async function ident(sid){
+ // The auth-identity map is per process and lives 20 s, so two requests from the same page can land on two instances
+ // and get two different identities - which is exactly how a card raised by the chat failed to confirm. Keep the
+ // mapping in Redis as well, so the identity follows the session and not the worker.
+ {const au=AU.AUTHU.get(sid);if(au){try{await rc(['SET','authu:'+sid,au,'EX','86400'])}catch{}return au}}
+ try{const pv=await rc(['GET','authu:'+sid]);if(pv){AU.AUTHU.set(sid,pv);setTimeout(()=>AU.AUTHU.delete(sid),20000);return pv}}catch{}
  const sk='sid:'+require('crypto').createHash('sha256').update(sid).digest('hex').slice(0,32);
  try{const t=GH.tokenFor(sid);if(t&&t.login){const v='gh:'+String(t.login).toLowerCase();if(!MIGD.has(v)){MIGD.add(v);try{for(const p of ['mem','chats']){const has=await rc(['EXISTS',p+':'+v]);if(!has){const old=await rc(['GET',p+':'+sk]);if(old)await rc(['SET',p+':'+v,old])}}}catch{MIGD.delete(v)}}return v}}catch{}
  return sk}
@@ -248,7 +253,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 http.createServer({ maxHeaderSize: 65536 }, async (req, res) => {
   if (LEC && req.url.startsWith('/api/lectures')) { try { if (await LEC.route(req, res, await effSid(req, res))) return; } catch (e) { try { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"lectures failed"}'); } catch {} return; } }
   if (req.url === '/api/notifications' || req.url.startsWith('/api/notifications?')) req.url = req.url.replace('/api/notifications', '/api/social/notifications');
-  if(req.url.startsWith('/api/')){try{const sidA=GH.getSid(req,res);const sidEA=await effSid(req,res);try{GH.hydrate(req,sidEA)}catch{}let ghA='';try{const tA=GH.tokenFor(sidEA);if(tA&&tA.login)ghA=String(tA.login).toLowerCase()}catch{}const uidA=await AU.sessUid(AU.tokenOf(req));if(uidA){AU.AUTHU.set(sidA,uidA);setTimeout(()=>AU.AUTHU.delete(sidA),20000).unref&&0}else AU.AUTHU.delete(sidA);if(req.url.startsWith('/api/auth/logout')){const _whq=res.writeHead.bind(res);res.writeHead=(...a)=>{try{CN.clearConnCookies(res);GH.clearConnCookies(res);const cur=[].concat(res.getHeader('set-cookie')||[]);const h=a[a.length-1];if(h&&typeof h==='object'&&!Array.isArray(h)){h['set-cookie']=[].concat(h['set-cookie']||[],cur)}}catch{};return _whq(...a)}}if(req.url.startsWith('/api/auth/'))NA.wrap(req,res);if(req.url.startsWith('/api/auth/native/')||req.url.startsWith('/api/auth/gh/start')){let nb='';req.on('data',c=>{nb+=c;if(nb.length>5000)req.destroy()});return req.on('end',()=>NA.handle(req,res,nb).catch(e=>{try{res.writeHead(500,{'content-type':'application/json'});res.end(JSON.stringify({error:'native auth error'}))}catch{}}))}if(req.url.startsWith('/api/auth/')){let ab='';req.on('data',c=>{ab+=c;if(ab.length>5000)req.destroy()});return req.on('end',()=>AU.handle(req,res,ab,{gh:ghA}).catch(e=>{try{res.writeHead(500,{'content-type':'application/json'});res.end(JSON.stringify({error:'auth error'}))}catch{}}))}}catch(e){console.log('auth pre',e.message)}}
+  if(req.url.startsWith('/api/')){try{const sidA=GH.getSid(req,res);const sidEA=await effSid(req,res);try{GH.hydrate(req,sidEA)}catch{}let ghA='';try{const tA=GH.tokenFor(sidEA);if(tA&&tA.login)ghA=String(tA.login).toLowerCase()}catch{}const uidA=await AU.sessUid(AU.tokenOf(req));if(uidA){AU.AUTHU.set(sidA,uidA);setTimeout(()=>AU.AUTHU.delete(sidA),20000).unref&&0;try{rc(['SET','authu:'+sidEA,uidA,'EX','86400'])}catch{}}else AU.AUTHU.delete(sidA);if(req.url.startsWith('/api/auth/logout')){try{rc(['DEL','authu:'+sidA])}catch{}const _whq=res.writeHead.bind(res);res.writeHead=(...a)=>{try{CN.clearConnCookies(res);GH.clearConnCookies(res);const cur=[].concat(res.getHeader('set-cookie')||[]);const h=a[a.length-1];if(h&&typeof h==='object'&&!Array.isArray(h)){h['set-cookie']=[].concat(h['set-cookie']||[],cur)}}catch{};return _whq(...a)}}if(req.url.startsWith('/api/auth/'))NA.wrap(req,res);if(req.url.startsWith('/api/auth/native/')||req.url.startsWith('/api/auth/gh/start')){let nb='';req.on('data',c=>{nb+=c;if(nb.length>5000)req.destroy()});return req.on('end',()=>NA.handle(req,res,nb).catch(e=>{try{res.writeHead(500,{'content-type':'application/json'});res.end(JSON.stringify({error:'native auth error'}))}catch{}}))}if(req.url.startsWith('/api/auth/')){let ab='';req.on('data',c=>{ab+=c;if(ab.length>5000)req.destroy()});return req.on('end',()=>AU.handle(req,res,ab,{gh:ghA}).catch(e=>{try{res.writeHead(500,{'content-type':'application/json'});res.end(JSON.stringify({error:'auth error'}))}catch{}}))}}catch(e){console.log('auth pre',e.message)}}
   if (req.url.startsWith('/api/social/')) { let sb = ''; req.on('data', c => { sb += c; if (sb.length > 1600000) req.destroy() }); return req.on('end', () => SO.handle(req, res, sb).catch(e => { try { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'social error' })) } catch {} })) }
   if (/^\/api\/(agent|sched|notifs)/.test(req.url)) {
     const sid = await effSid(req, res); let ab = ''; req.on('data', c => ab += c);
@@ -396,6 +401,11 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
         if(_gone){cancelAll('Cancelled by user');try{if(lu&&chS)histSave(uid0,chS,messages,lu.content,'(stopped)',_steps)}catch{};return}let rt={route:'chat'};if(!ghc&&lu&&!AT0){rt=await route(messages);console.log('route:',rt.route,JSON.stringify(rt).slice(0,200));}
         const sse=(o)=>{startSSE();res.write('data: '+JSON.stringify(o)+'\n\n')};
         const say=(t)=>{startSSE();W('data: '+JSON.stringify({choices:[{delta:{content:t}}]})+'\n\n');agentDone(true);W('data: [DONE]\n\n');_ended=true;res.end()};
+        if(rt.route==='browse'&&rt.task&&process.env.AGENT_V2==='1'){
+          // "open this site and check X" runs in the server agent loop, where the light reader and the approval card live.
+          // If the loop cannot take it, the old client-side agent still gets the task exactly as before.
+          try { const _v2b = await AGV2.handleChat({ req, res, model, messages, chatId: chS, sid: sidE1, uid: uid0, artOn: artOn === true, xsys }); if (_v2b !== false) return; } catch (e) { console.log('agentkit v2 browse error, using the client agent:', e.message); }
+        }
         if(rt.route==='browse'&&rt.task){startSSE();sse({route:'agent',task:String(rt.task).slice(0,300)});return res.end()}
         if(rt.route==='message_other')return say('I cannot send messages, emails or calls to other people right now because no messaging connector is connected to DAX. Tell me the text here and I will draft it for you to send yourself.');
         if(rt.route==='remind'){let mins=null;const rx=String(lu.content).toLowerCase().match(/(\d+(?:\.\d+)?)\s*(sec|second|seconds|min|mins|minute|minutes|ghanta|ghante|ghanta|hour|hours|hr|hrs)\b/);if(rx){const n=+rx[1];mins=/^s/.test(rx[2])?n/60:/^(m)/.test(rx[2])?n:n*60}if(mins===null&&rt.in_minutes&&+rt.in_minutes>0)mins=+rt.in_minutes;else if(rt.at){const d=new Date(String(rt.at).slice(0,16)+':00+05:30');if(!isNaN(d))mins=(d-Date.now())/60000}
@@ -459,5 +469,16 @@ const agentDone=(ok)=>{if(!_sseOn||!_steps.length)return;_act(ok?'task.completed
   }
   let f = path.join(__dirname, 'public', req.url.split('?')[0] === '/' ? 'index.html' : req.url.split('?')[0].replace(/\.\./g, ''));
   if (/[\\/]public[\\/]lecture[\\/]/.test(f) && !fs.existsSync(f)) { try { const dn = path.dirname(f), bn = path.basename(f); const m = fs.readdirSync(dn).find(n => n.endsWith('-' + bn) && /^[0-9]+$/.test(n.slice(0, n.length - bn.length - 1))); if (m) f = path.join(dn, m); } catch {} } // lecture assets uploaded through the GitHub web uploader carry an N- prefix
+  // A page load must establish the session cookie: without it the streaming chat request cannot set one (its headers
+  // are already on the wire), and every later call - a Confirm, for example - arrives under a different session.
+  if (/\.html?$/.test(f) || req.url.split('?')[0] === '/') { try {
+    // Set the session cookie on the page itself. A streaming response cannot set it (its headers are already on the
+    // wire), so without this the chat request invents one session and the Confirm arrives under another.
+    if (!/(?:^|; )pvsid=[a-f0-9]{64}/.test(req.headers.cookie || '')) {
+      const pv = require('crypto').randomBytes(32).toString('hex');
+      const sec = (req.headers['x-forwarded-proto'] || '') === 'https' ? '; Secure' : '';
+      res.setHeader('Set-Cookie', 'pvsid=' + pv + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000' + sec);
+    }
+  } catch {} }
   fs.readFile(f, (e, d) => e ? (res.writeHead(404), res.end('not found')) : /\.mp3$/.test(f) ? (() => { const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); const h = { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=3600' }; if (m && (m[1] || m[2])) { let s = m[1] ? +m[1] : Math.max(0, d.length - +m[2]), en = m[1] && m[2] ? Math.min(+m[2], d.length - 1) : d.length - 1; if (s >= d.length || s > en) { res.writeHead(416, { 'content-range': 'bytes */' + d.length }); return res.end(); } res.writeHead(206, Object.assign(h, { 'content-range': 'bytes ' + s + '-' + en + '/' + d.length, 'content-length': en - s + 1 })); return res.end(d.subarray(s, en + 1)); } res.writeHead(200, Object.assign(h, { 'content-length': d.length })); res.end(d); })() : (res.writeHead(200, Object.assign({ 'content-type': types[path.extname(f)] || 'application/octet-stream' }, /\.(html|js|css)$/.test(f) ? { 'cache-control': 'no-cache' } : {})), res.end(d)));
 }).listen(PORT, () => { console.log('DAX on :' + PORT); try { if (SXS) SXS.start() } catch (e) { console.log('sx start failed', e.message) } });
