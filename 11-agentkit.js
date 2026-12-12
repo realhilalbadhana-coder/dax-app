@@ -1078,6 +1078,14 @@ async function handleConfirm(req, res, sid, uid) {
     if (req.method === 'POST') { const r = await GATE.setGrant(uid, String(o.service || '').slice(0, 30), !!o.on); return j(r.status, r.body); }
     const r = await GATE.grantState(uid); return j(r.status, r.body);
   }
+  // Test session only: echo the session the server sees, so a card raised by one request and confirmed by another can be
+  // compared. Dead without the test token; removed once the confirm identity is fixed.
+  if (req.url.split('?')[0] === '/api/akit/test/who') {
+    const tok = String(req.headers['x-dax-test'] || '');
+    if (!process.env.DAX_TEST_TOKEN || tok !== process.env.DAX_TEST_TOKEN) return j(403, { error: 'test route off' });
+    const ck = String(req.headers.cookie || '');
+    return j(200, { sid: String(sid || '').slice(0, 16), sidLen: String(sid || '').length, uid: String(uid || '').slice(0, 16), uidLen: String(uid || '').length, cookie: ck.slice(0, 60), hasPv: /pvsid=[a-f0-9]{64}/.test(ck) });
+  }
   // Test session only: drive the browser submit card directly, so the Confirm -> click hop can be proven without
   // waiting on the model to choose the browser. Off unless the test token matches.
   if (req.url.split('?')[0] === '/api/akit/test/browser-card') {
