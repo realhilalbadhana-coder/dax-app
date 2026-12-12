@@ -156,6 +156,7 @@ async function load(uid, sid, id, op) {
 async function confirm(uid, sid, id) {
   const X = I(); const L = await load(uid, sid, id, 'confirm'); if (L.status) return L; const p = L.p;
   if (p.kind === 'webform') return webConfirm(uid, sid, id, p);
+  if (p.kind === 'browseract') return browserConfirm(uid, sid, id, p);
   if (Date.now() - p.at > TTL_S * 1000) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'expired', id, action: p.action }); return { status: 404, body: { error: 'This action expired. Ask DAX again to prepare a fresh one.' } }; }
   if (!X.WA[p.action] || !X.services[p.svc]) return { status: 400, body: { error: 'unknown action' } };
   if (X.BLOCKED_WRITES.has(p.action) || !TIER[p.action] || TIER[p.action] === 3 && X.BLOCKED_WRITES.has(p.action)) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'confirm', id, action: p.action, ok: 'blocked' }); return { status: 403, body: { error: 'This write is switched off by a server safety rule. Nothing was done.' } }; }
@@ -222,6 +223,41 @@ async function webConfirm(uid, sid, id, p) {
   return { status: 200, body: { ok: false, error: (r && r.msg) || 'The form submit did not complete.' } };
 }
 
+// ---- browser form submits ---------------------------------------------------------------------
+// A click that submits a form in the real browser is the same write as a light form post, so it goes behind the same
+// card: destination, the values the page currently holds, one use, and the click runs only from here.
+let browserRunner = null; // set by 11-agentkit.js: { run({sid, action, index}) -> {ok, text, url, msg} }
+function setBrowserRunner(fn) { browserRunner = fn; }
+
+async function proposeBrowser({ uid, sid, host, url, label, fields, action, index }) {
+  const fail = async (code, message) => { await audit(uid, { kind: 'reject', phase: 'propose', code, action: 'browser_submit' }); return { ok: false, code, message }; };
+  if (!sid || !uid) return fail('no_session', 'No valid session, so nothing was prepared.');
+  if (!browserRunner || !browserRunner.run) return fail('off', 'The browser submit path is switched off. Nothing was pressed.');
+  const h = String(host || '').toLowerCase();
+  if (!h) return fail('no_host', 'I could not tell where that click would send, so nothing was pressed. Tell the user plainly.');
+  const f = fields && typeof fields === 'object' && !Array.isArray(fields) ? fields : {};
+  const id = 'ak_' + crypto.randomBytes(9).toString('hex');
+  const rec = { v: 1, kind: 'browseract', uid, sid, host: h, url: String(url || '').slice(0, 500), label: String(label || 'submit').replace(/\s+/g, ' ').slice(0, 60), fields: f, action: String(action || 'click'), index: index == null ? null : Number(index), at: Date.now() };
+  try { await deps.rc(['SET', KEY + id, JSON.stringify(rec), 'EX', String(WEB_TTL_S), 'NX']); } catch { return fail('store_down', 'The confirmation store is unavailable right now, so nothing was pressed. Please try again in a minute.'); }
+  const rows = Object.entries(f).map(([k, v]) => k + ': ' + String(v).replace(/\s+/g, ' ').slice(0, 160));
+  const summary = 'This presses "' + rec.label + '" on ' + h + ', which sends the form on that page. Check the page and every value below, then press Confirm.';
+  const preview = 'Where it goes\n  ' + h + (rec.url ? ' - ' + rec.url : '') + '\n\nWhat will be sent\n' + (rows.length ? rows.map(r => '  ' + r).join('\n') : '  (the form on that page, with no values I can list)') + '\n\nPress Confirm to send exactly this. Nothing is sent before you do.';
+  await audit(uid, { kind: 'propose', id, action: 'browser_submit', target: h.slice(0, 200) });
+  return { ok: true, id, host: h, summary, card: { id, kind: 'tool', title: 'Confirm form submit', summary, preview } };
+}
+
+async function browserConfirm(uid, sid, id, p) {
+  if (Date.now() - p.at > WEB_TTL_S * 1000) { try { await deps.rc(['DEL', KEY + id]); } catch {} await audit(uid, { kind: 'expired', id, action: 'browser_submit' }); return { status: 404, body: { error: 'This approval expired, so nothing was pressed. Ask DAX again to prepare a fresh one.' } }; }
+  if (!browserRunner || !browserRunner.run) return { status: 503, body: { error: 'The browser submit path is switched off. Nothing was pressed.' } };
+  let n = 0; try { n = Number(await deps.rc(['DEL', KEY + id])); } catch { return { status: 503, body: { error: 'confirmation store unavailable' } }; }
+  if (n !== 1) { await audit(uid, { kind: 'reject', phase: 'confirm', code: 'replay', id, action: 'browser_submit' }); return { status: 404, body: { error: 'This approval expired or was already used, so nothing was pressed. Ask DAX again to prepare a fresh one.' } }; }
+  await audit(uid, { kind: 'approve', id, action: 'browser_submit', target: String(p.host || '').slice(0, 200) });
+  let r; try { r = await browserRunner.run({ sid, action: p.action, index: p.index }); } catch (e) { r = { ok: false, msg: String((e && e.message) || 'failed').slice(0, 200) }; }
+  await audit(uid, { kind: 'confirm', id, action: 'browser_submit', ok: r && r.ok ? 'executed' : 'failed' });
+  if (r && r.ok) return { status: 200, body: { ok: true, text: String(r.text || ''), url: r.url || '', cont: 'The approved form submit has already been sent, so do not press it again. Here is the result:\n\n' + String(r.text || '').slice(0, 1200) } };
+  return { status: 200, body: { ok: false, error: (r && r.msg) || 'The form submit did not complete.' } };
+}
+
 async function cancel(uid, sid, id) {
   const L = await load(uid, sid, id, 'cancel'); if (L.status === 403 || L.status === 503) return L; if (L.status) return { status: 200, body: { ok: true } };
   try { await deps.rc(['DEL', KEY + id]); } catch {}
@@ -229,4 +265,4 @@ async function cancel(uid, sid, id) {
   return { status: 200, body: { ok: true } };
 }
 
-module.exports = { init, propose, proposeWeb, setWebRunner, confirm, cancel, grantState, setGrant, grantsEnforced, TIER, TTL_S, WEB_TTL_S, _internal: { als, hashOf, labelsFor, sigOf } };
+module.exports = { init, propose, proposeWeb, proposeBrowser, setBrowserRunner, setWebRunner, confirm, cancel, grantState, setGrant, grantsEnforced, TIER, TTL_S, WEB_TTL_S, _internal: { als, hashOf, labelsFor, sigOf } };
