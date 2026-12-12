@@ -319,7 +319,7 @@ async function submitPage(sid, url, fields, log) {
       ? 'It may or may not have reached the site, so do NOT submit again anywhere. Read the page with browse_page, then tell the user plainly what you can and cannot confirm.'
       : 'Nothing was sent. Tell the user plainly; if the site needs it done in a browser, they can ask for the browser path, but do not resubmit this form yourself.') };
   }
-  return { ok: true, light: true, ms: r.ms, url: String(r.url || u), title: String(r.title || '').slice(0, 160), text: String(r.text || '').replace(/\s+/g, ' ').trim().slice(0, 4000), fields: names };
+  return { ok: true, light: true, ms: r.ms, url: String(r.url || u), title: String(r.title || '').slice(0, 160), text: String(r.text || '').replace(/\s+/g, ' ').trim().slice(0, 4000), fields: names, tables: r.tables || [] };
 }
 
 async function groqCall(modelId, messages, tools) {
