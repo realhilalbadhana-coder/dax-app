@@ -11,7 +11,7 @@ const FGEN = require('./filegen'); // Phase 6 part 2: generated-file downloads
 const ARTF = require('./artifacts'); // Phase 8: artifact store + read API
 const EX = require('./extras');
 const AG = require('./dax-agent');
-const DAX_RESET = () => process.env.DAX_RESET === '1'; // master switch for the rebuild: no model calls, no instructions, no browser while it is on
+const DAX_RESET = () => process.env.DAX_RESET !== '0'; // RESET MODE IS THE DEFAULT: no model calls, no instructions, no browser, placeholder at /. Set DAX_RESET=0 to bring the app back. // master switch for the rebuild: no model calls, no instructions, no browser while it is on
 const AGV2 = (() => { try { return require('./agentkit'); } catch { return null } })(); // AGENT_V2 agentic engine; off unless the flag is set
 const hits = new Map(); // ip -> [timestamps]
 function limited(ip){ const now=Date.now(), a=(hits.get(ip)||[]).filter(t=>now-t<3600e3); a.push(now); hits.set(ip,a); return a.length>40; }
