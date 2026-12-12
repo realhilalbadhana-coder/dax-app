@@ -49,6 +49,8 @@ test('confirming sends exactly the shown payload, once', async () => {
   const c = await G.confirm('u_p2', 'p2', p.id);
   assert.equal(c.status, 200, JSON.stringify(c.body));
   assert.equal(c.body.ok, true, JSON.stringify(c.body).slice(0,300));
+  assert.match(c.body.cont, /already been sent/, 'the app is told to continue the same conversation');
+  assert.match(c.body.cont, /do not submit it again/);
   assert.equal(got[0], 'name=Hilal+Ahmad+Badana', 'the value that was on the card is the value sent');
   const again = await G.confirm('u_p2', 'p2', p.id);
   assert.equal(again.status, 404, 'one approval, one send');
