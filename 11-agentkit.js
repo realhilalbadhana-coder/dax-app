@@ -735,6 +735,20 @@ async function handleChat(o) {
   };
 
   // ---- deterministic form path -------------------------------------------------------------------
+  // A field's raw name is not something to show a person: "rollno" is the page's vocabulary, not his.
+  const prettyField = s => {
+    const k = String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (/roll/.test(k)) return 'roll number';
+    if (/enrol/.test(k)) return 'enrolment number';
+    if (/reg|registration/.test(k)) return 'registration number';
+    if (/birth|dob/.test(k)) return 'date of birth';
+    if (/mobile|phone/.test(k)) return 'phone number';
+    if (/email/.test(k)) return 'email address';
+    if (/name/.test(k)) return 'name';
+    if (/application|appno/.test(k)) return 'application number';
+    if (/id|number|no$/.test(k)) return 'number';
+    return String(s || '').replace(/[_\-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim().toLowerCase();
+  };
   // His message names a page with a plain form and carries the values that form asks for: read it, fill its own
   // fields, raise the card. No model call, so nothing can wander into a browser, invent a field or split the turn.
   try {
@@ -768,7 +782,7 @@ async function handleChat(o) {
           const looksLikeId = /roll|reg|enrol|number|\bno\b|\bid\b/i.test(missing);
           const lookupAsk = /result|marks?|score|grade|check|status|find|look\s*up|verify/i.test(String(lu.content));
           if (looksLikeId && lookupAsk) {
-            const lab = String(mfd.label || mfd.placeholder || missing).replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+            const lab = String(mfd.label || mfd.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 40) || prettyField(missing);
             finish('That page needs a ' + lab + ' before it will show a result. Send me the ' + lab + ' and I will check it.', false);
             return true;
           }
