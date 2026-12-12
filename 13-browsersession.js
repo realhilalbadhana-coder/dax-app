@@ -106,10 +106,14 @@ function localGate(st, body) {
 function heldValues(st) {
   const f = {};
   for (const e of (st && st.els) || []) {
-    const nm = String(e.name || e.label || e.text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const t = String(e.type || '').toLowerCase();
+    if (/^(submit|button|image|reset)$/.test(t)) continue;
+    const nm = String(e.name || e.label || e.text || '').replace(/\s+/g, ' ').replace(/[:\s]+$/, '').trim().slice(0, 40);
     if (!nm) continue;
-    const v = String(e.value == null ? '' : e.value).replace(/\s+/g, ' ').slice(0, 120);
-    if (v) f[nm] = v; else if (e.checked) f[nm] = 'checked';
+    const v = String(e.value == null ? '' : e.value).replace(/\s+/g, ' ').trim().slice(0, 120);
+    // A radio or checkbox group is one field with one chosen option, not one field per option label.
+    if (t === 'radio' || t === 'checkbox') { if (e.checked) f[nm] = v || String(e.label || e.text || 'chosen').replace(/\s+/g, ' ').trim().slice(0, 60); continue; }
+    if (v) f[nm] = v;
   }
   return f;
 }
