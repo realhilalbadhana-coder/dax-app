@@ -614,6 +614,10 @@ html,body{height:100%}
 .scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .composer-dock{flex:0 0 auto;position:sticky;bottom:0;z-index:5}
 @media (max-width:900px){ .composer-dock{padding:8px 14px 14px} .wrap{padding:0 14px 24px} }
+
+.raw{margin:10px 0 0;font-size:12.5px;color:var(--faint)}
+.raw summary{cursor:pointer}
+.raw pre{white-space:pre-wrap;font-family:var(--mono);font-size:11.5px;line-height:17px;max-height:240px;overflow:auto;margin:8px 0 0;color:var(--text)}
 </style>
 </head>
 <body>
@@ -663,12 +667,23 @@ function cardHtml(c){
       <button class="btn btn-ghost btn-sm" onclick="cancelCard('${esc(c.id)}')">Cancel</button>
       <button class="btn btn-primary btn-sm" onclick="confirmCard('${esc(c.id)}')">Confirm</button></div></div>`;
 }
+function resultHtml(d){
+  const tables = (d && d.tables) || [];
+  const best = tables.slice().sort((a,b)=>b.length-a.length)[0];
+  if(!best || !best.length) return '';
+  const rows = best.filter(r => r.length >= 2).slice(0, 18);
+  if(!rows.length) return '';
+  const body = rows.map(r => r.length === 2
+    ? `<div class="res-row"><span class="res-k">${esc(r[0])}</span><span class="res-v">${esc(r[1])}</span></div>`
+    : `<div class="res-row"><span class="res-k">${esc(r[0])}</span><span class="res-v">${esc(r.slice(1).filter(Boolean).join(' · '))}</span></div>`).join('');
+  return `<div class="result"><div class="result-head"><span class="label">Result</span><span class="mono">${esc(d.title||'').slice(0,60)}</span></div><div class="result-body">${body}</div><div class="result-foot">Read from the page after you confirmed.</div></div>`;
+}
 function render(){
   const app = $('#app');
   const turns = state.turns.map(t => t.role==='user'
     ? `<div class="turn"><div class="turn-head"><span class="label">You</span></div><div class="msg-user">${esc(t.text)}</div></div>`
     : `<div class="turn"><div class="turn-head"><span class="label">DAX</span><span class="mono" style="color:var(--faint);font-size:10.5px">${t.done?'':'working'}</span></div>
-        ${trailHtml(t)}${t.text?`<div class="prose"><p>${esc(t.text)}</p></div>`:''}${t.card?cardHtml(t.card):''}${t.err?`<div class="notice"><div class="notice-title">Couldn't finish</div><p>${esc(t.err)}</p></div>`:''}</div>`).join('');
+        ${trailHtml(t)}${t.result?t.result:(t.text?`<div class="prose"><p>${esc(t.text)}</p></div>`:'')}${t.raw?`<details class="raw"><summary>Raw page</summary><pre>${esc(t.raw)}</pre></details>`:''}${t.card?cardHtml(t.card):''}${t.err?`<div class="notice"><div class="notice-title">Couldn't finish</div><p>${esc(t.err)}</p></div>`:''}</div>`).join('');
   app.innerHTML = `<aside class="rail"><a class="brand" href="/next.html"><span class="brand-name">DAX</span><span class="brand-tag">Beta</span></a>
       <nav class="nav"><a class="nav-item on" href="/next.html"><span>Chat</span></a><a class="nav-item" href="/"><span>Old UI</span></a></nav>
       <div class="rail-sec"><span class="label">Recent</span></div><div class="recents">${state.turns.filter(t=>t.role==='user').slice(-6).reverse().map(t=>`<span class="recent"><i class="dot ${state.running?'run':'done'}"></i><span class="recent-title">${esc(titleOf(t.text))}</span></span>`).join('')}</div></aside><main class="main"><div class="topbar"><div class="tb-left"><span class="tb-title">DAX</span></div><div class="tb-right"><span class="mono" style="font-size:11px;color:var(--faint)">live</span></div></div>
@@ -709,8 +724,15 @@ async function confirmCard(id){
   try {
     const r = await fetch('/api/akit/confirm', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id }) });
     const j = await r.json();
-    t.text = String(j.text || j.error || (j.ok?'Done.':'Not sent.')).slice(0,1200);
-    if (j.cont) t.text += '\n\n' + String(j.cont).slice(0, 400);
+    const full = String(j.text || j.error || (j.ok?'Done.':'Not sent.'));
+    const res = j.ok ? resultHtml(j.data) : '';
+    if (res) { t.result = res; t.text = ''; t.raw = full.slice(0, 4000); }
+    else if (j.ok) {
+      // no fields to show: two or three lines of what it says, the rest behind a tap
+      const clean = full.replace(/^Form submitted over plain HTTP[^.]*\.\s*/, '').replace(/Result page:\s*/i, '');
+      const bits = clean.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(' ');
+      t.text = bits.slice(0, 320) || 'Done.'; t.raw = full.slice(0, 4000);
+    } else t.text = full.slice(0, 300);
     t.done = true; t.ms = t.ms || 0;
   } catch(err){ t.text = 'The confirm call failed: ' + String(err&&err.message||err); }
   render();
